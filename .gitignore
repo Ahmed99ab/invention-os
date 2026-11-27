@@ -1,0 +1,6 @@
+node_modules/
+dist/
+*.sqlite
+demo-state.json
+.wrangler/
+.dev.vars

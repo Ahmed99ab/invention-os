@@ -1,0 +1,189 @@
+// Persistent research memory. Thin typed layer over SqlDb; JSON columns are (de)serialised here.
+import type { SqlDb } from './sql.js';
+import type {
+  MethodChange, Metrics,
+  Approval, Claim, Critique, EngineEvent, EventType, Experiment, Gap, Hypothesis, Mission, Source,
+} from '../types.js';
+import { now, uid } from '../util.js';
+
+const JSON_COLS: Record<string, string[]> = {
+  missions: ['constraints', 'policy', 'domains', 'projects'],
+  method_changes: ['baseline'],
+  claims: ['source_ids'],
+  hypotheses: ['parent_ids', 'required_capabilities', 'implementation', 'validation', 'proof', 'scores'],
+  critiques: ['claim_ids'],
+  events: ['payload'],
+  history: ['next_questions'],
+};
+
+function decode<T>(table: string, row: any): T {
+  for (const c of JSON_COLS[table] ?? []) if (typeof row[c] === 'string') row[c] = JSON.parse(row[c]);
+  return row as T;
+}
+function encode(table: string, obj: Record<string, unknown>) {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) out[k] = (JSON_COLS[table] ?? []).includes(k) ? JSON.stringify(v) : v;
+  return out;
+}
+
+export class Store {
+  constructor(readonly db: SqlDb) {}
+
+  async migrate(schemaSql: string) { await this.db.exec(schemaSql); }
+
+  // ---------- generic ----------
+  async insert(table: string, obj: Record<string, unknown>) {
+    const e = encode(table, obj);
+    const cols = Object.keys(e);
+    await this.db.run(
+      `INSERT INTO ${table} (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`,
+      Object.values(e),
+    );
+  }
+  async update(table: string, id: string, patch: Record<string, unknown>) {
+    const e = encode(table, patch);
+    const cols = Object.keys(e);
+    if (!cols.length) return;
+    await this.db.run(`UPDATE ${table} SET ${cols.map(c => `${c}=?`).join(',')} WHERE id=?`, [...Object.values(e), id]);
+  }
+  async list<T>(table: string, where = '1=1', params: unknown[] = [], order = 'rowid'): Promise<T[]> {
+    const rows = await this.db.all(`SELECT * FROM ${table} WHERE ${where} ORDER BY ${order}`, params);
+    return rows.map(r => decode<T>(table, r));
+  }
+  async get<T>(table: string, id: string): Promise<T | null> {
+    return (await this.list<T>(table, 'id=?', [id]))[0] ?? null;
+  }
+
+  // ---------- missions ----------
+  async createMission(m: Omit<Mission, 'id' | 'created_at' | 'updated_at' | 'cycle' | 'status' | 'projects'> & { id?: string; projects?: Mission['projects'] }) {
+    const mission: Mission = { status: 'active', cycle: 0, created_at: now(), updated_at: now(), projects: [], ...m, id: m.id ?? uid('mis') };
+    await this.insert('missions', mission as any);
+    return mission;
+  }
+  mission(id: string) { return this.get<Mission>('missions', id); }
+  missions() { return this.list<Mission>('missions'); }
+
+  // ---------- evidence ----------
+  async addSource(s: Omit<Source, 'id' | 'retrieved_at'>) {
+    const existing = (await this.list<Source>('sources', `url=? AND IFNULL(content_hash,'')=IFNULL(?,'')`, [s.url, s.content_hash]))[0];
+    if (existing) return existing;
+    const src: Source = { ...s, id: uid('src'), retrieved_at: now() };
+    await this.insert('sources', src as any);
+    return src;
+  }
+  async addClaim(c: Omit<Claim, 'id' | 'created_at' | 'updated_at'>) {
+    const claim: Claim = { ...c, id: uid('clm'), created_at: now(), updated_at: now() };
+    await this.insert('claims', claim as any);
+    return claim;
+  }
+  claims(missionId: string) { return this.list<Claim>('claims', 'mission_id=?', [missionId]); }
+  claimsFor(missionId: string, capability: string) {
+    return this.list<Claim>('claims', 'mission_id=? AND capability=?', [missionId, capability]);
+  }
+
+  async openGap(missionId: string, question: string, capability: string | null, cycle: number) {
+    const dup = (await this.list<Gap>('gaps', "mission_id=? AND status='open' AND (question=? OR (capability IS NOT NULL AND capability=?))",
+      [missionId, question, capability]))[0];
+    if (dup) return dup;
+    const g: Gap = { id: uid('gap'), mission_id: missionId, question, capability, status: 'open', created_cycle: cycle, resolved_cycle: null };
+    await this.insert('gaps', g as any);
+    return g;
+  }
+  openGaps(missionId: string) { return this.list<Gap>('gaps', "mission_id=? AND status='open'", [missionId]); }
+
+  // ---------- hypotheses ----------
+  async addHypothesis(h: Hypothesis) { await this.insert('hypotheses', h as any); return h; }
+  hypotheses(missionId: string, where = '1=1', params: unknown[] = []) {
+    return this.list<Hypothesis>('hypotheses', `mission_id=? AND ${where}`, [missionId, ...params]);
+  }
+  async patchHypothesis(id: string, patch: Partial<Hypothesis>) {
+    await this.update('hypotheses', id, { ...patch, updated_at: now() } as any);
+  }
+  async addCritique(c: Omit<Critique, 'id' | 'created_at'>) {
+    const cr: Critique = { ...c, id: uid('crt'), created_at: now() };
+    await this.insert('critiques', cr as any);
+    return cr;
+  }
+  critiques(hypothesisId: string) { return this.list<Critique>('critiques', 'hypothesis_id=?', [hypothesisId]); }
+
+  // ---------- experiments & approvals ----------
+  async addExperiment(e: Omit<Experiment, 'id' | 'created_at' | 'updated_at'>) {
+    const ex: Experiment = { ...e, id: uid('exp'), created_at: now(), updated_at: now() };
+    await this.insert('experiments', ex as any);
+    return ex;
+  }
+  experiments(missionId: string) { return this.list<Experiment>('experiments', 'mission_id=?', [missionId]); }
+  async requestApproval(a: Omit<Approval, 'id' | 'status' | 'decided_at' | 'note'>) {
+    const ap: Approval = { ...a, id: uid('apr'), status: 'pending', decided_at: null, note: null };
+    await this.insert('approvals', ap as any);
+    return ap;
+  }
+  approvals(status?: Approval['status']) {
+    return status ? this.list<Approval>('approvals', 'status=?', [status]) : this.list<Approval>('approvals');
+  }
+
+  // ---------- audit ----------
+  async decide(missionId: string | null, cycle: number | null, agent: string, action: string, rationale: string) {
+    await this.insert('decisions', { id: uid('dec'), mission_id: missionId, cycle, agent, action, rationale, created_at: now() });
+  }
+  async addCost(c: { mission_id: string | null; cycle: number | null; role: string; provider: string; model: string; tokens_in: number; tokens_out: number; usd: number }) {
+    await this.insert('costs', { id: uid('cst'), created_at: now(), ...c });
+  }
+  async spent(sinceIso: string, missionId?: string, cycle?: number): Promise<{ usd: number; calls: number }> {
+    let where = 'created_at >= ?'; const p: unknown[] = [sinceIso];
+    if (missionId) { where += ' AND mission_id=?'; p.push(missionId); }
+    if (cycle !== undefined) { where += ' AND cycle=?'; p.push(cycle); }
+    const r = (await this.db.all<{ usd: number | null; calls: number }>(`SELECT SUM(usd) usd, COUNT(*) calls FROM costs WHERE ${where}`, p))[0];
+    return { usd: r?.usd ?? 0, calls: r?.calls ?? 0 };
+  }
+  async addArtifact(a: { mission_id: string; hypothesis_id: string | null; kind: string; name: string; content: string }) {
+    await this.insert('artifacts', { id: uid('art'), created_at: now(), ...a });
+  }
+  async addHistory(missionId: string, cycle: number, summary: string, nextQuestions: string[]) {
+    await this.insert('history', { id: uid('his'), mission_id: missionId, cycle, summary, next_questions: nextQuestions, created_at: now() });
+  }
+
+  // ---------- self-improvement & metrics ----------
+  methodChanges(missionId: string, status?: string) {
+    return status ? this.list<MethodChange>('method_changes', 'mission_id=? AND status=?', [missionId, status])
+                  : this.list<MethodChange>('method_changes', 'mission_id=?', [missionId], 'rowid DESC');
+  }
+  /** Prompt addenda in force for a role: adopted changes plus the one on trial. */
+  async activeAddenda(missionId: string, role: string): Promise<string[]> {
+    return (await this.list<MethodChange>('method_changes', "mission_id=? AND role=? AND status IN ('adopted','trial')", [missionId, role])).map(c => c.content);
+  }
+  async metrics(missionId: string, sinceCycle = 0): Promise<Metrics> {
+    const one = async (sql: string, p: unknown[] = []) => Number((await this.db.all<{ n: number }>(sql, [missionId, ...p]))[0]?.n ?? 0);
+    const sinceIso = sinceCycle > 0
+      ? ((await this.db.all<{ t: string }>('SELECT MIN(created_at) t FROM decisions WHERE mission_id=? AND cycle>=?', [missionId, sinceCycle]))[0]?.t ?? now())
+      : '1970-01-01';
+    const verified = await one(`SELECT COUNT(*) n FROM claims c WHERE mission_id=? AND status='verified' AND updated_at>=?
+      AND NOT EXISTS (SELECT 1 FROM sources s WHERE s.kind='seed' AND c.source_ids LIKE '%'||s.id||'%' AND c.quote IS NULL)`, [sinceIso]);
+    const cost = (await this.db.all<{ usd: number | null; calls: number }>('SELECT SUM(usd) usd, COUNT(*) calls FROM costs WHERE mission_id=? AND created_at>=?', [missionId, sinceIso]))[0];
+    const calls = cost?.calls ?? 0;
+    return {
+      verified_discoveries: verified,
+      experiments_passed: await one(`SELECT COUNT(*) n FROM experiments WHERE mission_id=? AND status='passed' AND updated_at>=?`, [sinceIso]),
+      experiments_failed: await one(`SELECT COUNT(*) n FROM experiments WHERE mission_id=? AND status='failed' AND updated_at>=?`, [sinceIso]),
+      validated_hypotheses: await one(`SELECT COUNT(*) n FROM hypotheses WHERE mission_id=? AND status='validated' AND updated_at>=?`, [sinceIso]),
+      prototypes: await one(`SELECT COUNT(*) n FROM artifacts WHERE mission_id=? AND kind='prototype' AND created_at>=?`, [sinceIso]),
+      infeasibility_proofs: await one(`SELECT COUNT(*) n FROM hypotheses WHERE mission_id=? AND status='blocked' AND proof!='[]' AND updated_at>=?`, [sinceIso]),
+      model_calls: calls,
+      usd: cost?.usd ?? 0,
+      discoveries_per_10_calls: calls ? +((verified * 10) / calls).toFixed(3) : 0,
+    };
+  }
+
+  // ---------- event queue ----------
+  async emit(missionId: string, type: EventType, payload: Record<string, unknown> = {}, delayMs = 0) {
+    const ev: EngineEvent = {
+      id: uid('evt'), mission_id: missionId, type, payload, status: 'pending', attempts: 0, error: null,
+      run_after: new Date(Date.now() + delayMs).toISOString(), created_at: now(),
+    };
+    await this.insert('events', ev as any);
+    return ev;
+  }
+  pendingEvents(limit: number) {
+    return this.list<EngineEvent>('events', "status='pending' AND run_after <= ?", [now()], `run_after LIMIT ${Math.floor(limit)}`);
+  }
+}

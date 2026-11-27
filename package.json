@@ -1,0 +1,20 @@
+{
+  "name": "invention-engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Autonomous research and invention engine: evidence ledger, hypothesis search (MCTS + MAP-Elites), multi-agent debate, gated experiments.",
+  "scripts": {
+    "build": "tsc -p .",
+    "test": "tsc -p . && node --no-warnings --test dist/test/*.test.js",
+    "cycle": "tsc -p . && node --no-warnings dist/scripts/run-cycle.js",
+    "prototypes": "tsc -p . && node --no-warnings dist/scripts/run-prototypes.js",
+    "deploy": "wrangler deploy"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "@cloudflare/workers-types": "4.20241127.0",
+    "@types/node": "22.10.1",
+    "typescript": "5.6.3"
+  }
+}

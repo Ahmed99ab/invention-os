@@ -1,0 +1,19 @@
+name: Run approved prototypes
+on:
+  schedule: [{ cron: '17 */6 * * *' }]
+  workflow_dispatch: {}
+permissions: { contents: read }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci && npx tsc -p .
+      - run: node dist/scripts/run-prototypes.js
+        env:
+          ENGINE_URL: ${{ secrets.ENGINE_URL }}
+          ENGINE_TOKEN: ${{ secrets.ENGINE_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

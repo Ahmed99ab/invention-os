@@ -1,0 +1,21 @@
+{
+  "mission": {
+    "title": "Short mission name",
+    "problem": "One paragraph: what must be true when this is solved, and how success is measured.",
+    "constraints": ["Hard human constraints, one per line."],
+    "policy": {
+      "forbiddenCapabilities": [],
+      "paidCapabilities": [],
+      "budget": { "usdPerCycle": 0, "usdPerDay": 0, "maxModelCallsPerCycle": 40 },
+      "gatedExperimentKinds": ["live", "prototype"],
+      "fetchAllowlist": ["github.com", "api.github.com", "export.arxiv.org", "arxiv.org"],
+      "hypothesesPerCycle": 6,
+      "debateRounds": 1
+    },
+    "domains": ["niche-a", "niche-b", "niche-c"]
+  },
+  "claims": [
+    { "text": "A starting belief to verify.", "capability": "domain.capability_key", "effect": "enables", "verify_url": "https://example.org/docs" }
+  ],
+  "gaps": [{ "question": "A factual question whose answer changes what is feasible.", "capability": null }]
+}
