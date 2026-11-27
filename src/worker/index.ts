@@ -14,6 +14,9 @@ import { Evolution } from '../evolution/evolution.js';
 import { PROTECTED, AUTONOMOUS_SURFACES } from '../evolution/policy.js';
 import { Security, machineAllowed, verifyAccess } from '../security/auth.js';
 import { LOGIN_PAGE } from '../security/login-page.js';
+import { claimLab, enqueueLab, finishLab, labCatalogue, type LabRun } from '../lab/queue.js';
+import { comparePredictions, type Observation } from '../lab/experiment.js';
+import { PLATFORMS } from '../lab/platforms.js';
 
 const notifierFor = (env: Env) => env.OWNER_TELEGRAM_BOT_TOKEN && env.OWNER_CHAT_ID ? telegramOwner(env.OWNER_TELEGRAM_BOT_TOKEN, env.OWNER_CHAT_ID) : silent;
 
@@ -202,6 +205,26 @@ export default {
       await store.setSystem('emergency_stop', b.on === false ? 'off' : 'on');
       return json({ emergency_stop: await store.getSystem('emergency_stop') });
     }
+    // ---------------- hypothesis and simulation lab (virtual experiments; never real-world evidence)
+    if (url.pathname === '/api/lab') {
+      const pf = url.searchParams.get('project');
+      const runs = await store.list<LabRun>('lab_runs', pf ? 'project_id=?' : '1=1', pf ? [pf] : [], 'created_at DESC LIMIT 50');
+      return json({
+        simulated: true,
+        runs: runs.map(r => ({ id: r.id, title: r.title, status: r.status, verdict: r.verdict, model: r.spec.model, platform: r.spec.platform ?? null, project_id: r.project_id, mission_id: r.mission_id, experiment_id: r.experiment_id, hypothesis: r.spec.hypothesis.text, cost: r.report?.cost ?? null, error: r.error, created_at: r.created_at, updated_at: r.updated_at })),
+        queued: runs.filter(r => r.status === 'queued' || r.status === 'running').length,
+        observations: (await store.list<any>('lab_observations', '1=1', [], 'created_at DESC LIMIT 100')).length,
+        catalogue: labCatalogue(),
+      });
+    }
+    if (url.pathname === '/api/lab/platforms') return json(Object.values(PLATFORMS).map(p => ({ id: p.id, name: p.name, docs: p.docs, rate_limits: p.rateLimits, rules: p.rules, params: p.params, cost_per_request_usd: p.costPerRequestUsd })));
+    if (url.pathname === '/api/lab/queue') return json(await claimLab(store, Number(url.searchParams.get('limit')) || 5));
+    if ((m = url.pathname.match(/^\/api\/lab\/runs\/([\w-]+)$/))) {
+      const r = await store.get<LabRun>('lab_runs', m[1]); if (!r) return json({ error: 'no such lab run' }, 404);
+      const obs = await store.list<any>('lab_observations', 'run_id=?', [r.id], 'created_at');
+      const comparisons = r.report ? [...new Set(obs.map(o => o.arm))].flatMap(arm => comparePredictions(r.report!, obs.filter(o => o.arm === arm).map(o => ({ ...o, consented: !!o.consented })) as Observation[], arm).map(c => ({ arm, ...c }))) : [];
+      return json({ ...r, observations: obs, comparisons });
+    }
     if (url.pathname === '/api/experiments/ready') {
       // Approved prototype experiments with their code, for the sandbox runner.
       const ready = await store.list<any>('experiments', "status='ready' AND kind='prototype'");
@@ -215,6 +238,31 @@ export default {
     if (req.method !== 'POST') return json({ error: 'not found' }, 404);
     const body: any = await req.json().catch(() => ({}));
 
+    // ---------------- lab writes
+    if (url.pathname === '/api/lab/runs') {
+      try { const q = await enqueueLab(store, body.spec ?? body, { project_id: body.project_id ?? null }); return json({ ok: true, id: q.run.id, reused: q.reused, status: q.run.status }); }
+      catch (e) { return json({ error: (e as Error).message }, 400); }
+    }
+    if ((m = url.pathname.match(/^\/api\/lab\/runs\/([\w-]+)\/report$/))) {
+      let r: LabRun | null;
+      try { r = await finishLab(store, m[1], body); } catch (e) { return json({ error: (e as Error).message }, 400); }
+      if (!r) return json({ error: 'no such lab run' }, 404);
+      if (r.experiment_id && r.mission_id && r.report) {
+        await store.emit(r.mission_id, 'experiment.result', { experiment_id: r.experiment_id, passed: r.report.verdict === 'supported', metric_value: r.report.comparison.diff, result: `${r.report.verdict}: ${r.report.verdict_reason}`, source_url: `lab:${r.id}`, simulated: true });
+        await engine.tick(1);
+      }
+      return json({ ok: true, status: r.status, verdict: r.verdict });
+    }
+    if (url.pathname === '/api/lab/observations') {
+      // Real observations, for comparing predictions and calibrating. Only consented, owner-supplied data.
+      if (body.consented !== true) return json({ error: 'only observations from consented participants or the owner\'s own accounts are accepted (consented: true)' }, 400);
+      const value = Number(body.value); if (!Number.isFinite(value) || !body.metric || !body.source) return json({ error: 'metric, value and source are required' }, 400);
+      const run = body.run_id ? await store.get<LabRun>('lab_runs', String(body.run_id)) : null;
+      if (body.run_id && !run) return json({ error: 'no such lab run' }, 404);
+      const id = `obs_${crypto.randomUUID().slice(0, 12)}`;
+      await store.insert('lab_observations', { id, project_id: run?.project_id ?? body.project_id ?? null, run_id: run?.id ?? null, arm: body.arm ?? null, metric: String(body.metric), value, n: body.n ?? null, source: String(body.source).slice(0, 500), consented: 1, note: body.note ? String(body.note).slice(0, 1000) : null, observed_at: body.observed_at ?? null, created_at: new Date().toISOString() });
+      return json({ ok: true, id });
+    }
     // ---------------- projects (workspaces)
     if (url.pathname === '/api/projects') {
       const name = String(body.name ?? '').trim();

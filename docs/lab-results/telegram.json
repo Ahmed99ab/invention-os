@@ -1,0 +1,475 @@
+{
+ "id": "lab_1llb7d6_mwz4eoln",
+ "spec_hash": "1llb7d6",
+ "version": "lab-1.0",
+ "created_at": "2026-11-27T15:12:44.555Z",
+ "simulated": true,
+ "evidence_status": "simulated",
+ "title": "50,000-message Telegram broadcast: naive workers versus a per-chat queue",
+ "hypothesis": {
+  "text": "A client that mirrors Telegram's documented limits (per-chat queue) gets far fewer 429 refusals than 30 naive concurrent workers when delivering 50,000 messages to opted-in users.",
+  "metric": "http_429",
+  "treatment": "per_chat_queue",
+  "control": "naive",
+  "direction": "lower",
+  "minEffect": 0.5,
+  "relative": true
+ },
+ "model": {
+  "id": "api_workload",
+  "title": {
+   "ar": "حمل واجهة برمجية افتراضي",
+   "en": "Virtual API workload"
+  }
+ },
+ "platform": "telegram",
+ "evidence": [
+  {
+   "source": "https://core.telegram.org/bots/faq",
+   "claim": "1 per 1s (per_chat)",
+   "quote": "avoid sending more than one message per second",
+   "status": "documented"
+  },
+  {
+   "source": "https://core.telegram.org/bots/faq",
+   "claim": "20 per 60s (per_group)",
+   "quote": "not be able to send more than 20 messages per minute",
+   "status": "documented"
+  },
+  {
+   "source": "https://core.telegram.org/bots/faq",
+   "claim": "30 per 1s (global)",
+   "quote": "more than ~30 users per second",
+   "status": "documented"
+  },
+  {
+   "source": "https://core.telegram.org/bots",
+   "claim": "Bots can't initiate conversations with users; a user must message the bot or add it to a group first.",
+   "quote": "Bots can't initiate conversations with users",
+   "status": "documented"
+  },
+  {
+   "source": "https://core.telegram.org/bots/api",
+   "claim": "Exceeding limits returns error 429 with retry_after seconds.",
+   "status": "documented"
+  },
+  {
+   "source": "https://core.telegram.org/bots/faq",
+   "claim": "Higher broadcast throughput is available only as a paid feature (Telegram Stars).",
+   "status": "documented"
+  }
+ ],
+ "assumptions": [
+  {
+   "name": "retryAfterMultiplier",
+   "value": 1,
+   "status": "estimated",
+   "range": [
+    1,
+    4
+   ],
+   "note": "how much longer than the window the platform asks clients to wait after a 429"
+  },
+  {
+   "name": "safety",
+   "value": 0.9,
+   "status": "estimated",
+   "range": [
+    0.7,
+    1
+   ],
+   "note": "fraction of a documented limit a careful client uses"
+  },
+  {
+   "name": "maxRetries",
+   "value": 6,
+   "status": "estimated"
+  },
+  {
+   "name": "latencyMedianMs",
+   "value": 120,
+   "status": "estimated",
+   "range": [
+    50,
+    500
+   ]
+  },
+  {
+   "name": "latencySigma",
+   "value": 0.5,
+   "status": "estimated",
+   "range": [
+    0.3,
+    1
+   ]
+  },
+  {
+   "name": "transientErrorRate",
+   "value": 0.003,
+   "status": "estimated",
+   "range": [
+    0.0005,
+    0.02
+   ]
+  },
+  {
+   "name": "organicReachFactor",
+   "value": 1,
+   "status": "unknown",
+   "range": [
+    0.2,
+    3
+   ],
+   "note": "feed/ranking amplification is proprietary; modelled as a wide range"
+  }
+ ],
+ "unknowns": [
+  "organicReachFactor: feed/ranking amplification is proprietary; modelled as a wide range (range 0.2–3)"
+ ],
+ "methodology": "Discrete-event simulation. A virtual platform enforces the documented rate limits as sliding windows and answers 429 with retry_after when a window is full; requests have log-normal latency and a transient error rate. The client strategy is the treatment: naive (concurrent workers, retry on 429), paced (one global token rate), or per_chat_queue (a local mirror of every documented window). 5 replications per arm with common random numbers (seed 21); Welch comparison of http_429; verdict rule fixed before running (minimum effect 24764); one-at-a-time sensitivity at both ends of the range of 6 of 6 estimated or unknown parameters.",
+ "parameters": {
+  "seed": 21,
+  "replications": 5,
+  "base": {
+   "events": 50000,
+   "concurrency": 30
+  },
+  "arms": [
+   {
+    "name": "naive",
+    "inputs": {
+     "strategy": "naive"
+    }
+   },
+   {
+    "name": "paced",
+    "inputs": {
+     "strategy": "paced"
+    }
+   },
+   {
+    "name": "per_chat_queue",
+    "inputs": {
+     "strategy": "per_chat_queue"
+    }
+   }
+  ],
+  "overrides": {}
+ },
+ "arms": [
+  {
+   "name": "naive",
+   "replications": 5,
+   "metrics": {
+    "makespan_s": {
+     "mean": 2119.2869778436357,
+     "lo": 2118.942916648285,
+     "hi": 2119.6310390389863
+    },
+    "throughput_per_s": {
+     "mean": 23.553393993423047,
+     "lo": 23.544725257292388,
+     "hi": 23.562062729553706
+    },
+    "http_429": {
+     "mean": 49527.4,
+     "lo": 49490.6072487574,
+     "hi": 49564.192751242605
+    },
+    "rate_limit_ratio": {
+     "mean": 0.496558068570239,
+     "lo": 0.4963146871579426,
+     "hi": 0.4968014499825354
+    },
+    "transient_errors": {
+     "mean": 297.6,
+     "lo": 284.3082272062753,
+     "hi": 310.8917727937247
+    },
+    "failed": {
+     "mean": 83.6,
+     "lo": 70.3082272062753,
+     "hi": 96.89177279372468
+    },
+    "delivered": {
+     "mean": 49916.4,
+     "lo": 49903.10822720628,
+     "hi": 49929.691772793725
+    },
+    "p95_delay_s": {
+     "mean": 2012.8426039972678,
+     "lo": 2011.8623833130587,
+     "hi": 2013.822824681477
+    },
+    "p50_delay_s": {
+     "mean": 1059.0545986326138,
+     "lo": 1058.5212563230252,
+     "hi": 1059.5879409422023
+    },
+    "requests": {
+     "mean": 99741.4,
+     "lo": 99714.4813301963,
+     "hi": 99768.31866980369
+    },
+    "cost_usd": {
+     "mean": 0,
+     "lo": 0,
+     "hi": 0
+    }
+   },
+   "compliance": []
+  },
+  {
+   "name": "paced",
+   "replications": 5,
+   "metrics": {
+    "makespan_s": {
+     "mean": 1852.2629423769008,
+     "lo": 1851.9788694164438,
+     "hi": 1852.5470153373578
+    },
+    "throughput_per_s": {
+     "mean": 26.99400795897474,
+     "lo": 26.989868368571415,
+     "hi": 26.998147549378068
+    },
+    "http_429": {
+     "mean": 120.6,
+     "lo": 98.75266643271998,
+     "hi": 142.44733356728
+    },
+    "rate_limit_ratio": {
+     "mean": 0.0023990664824832465,
+     "lo": 0.0019658072023996617,
+     "hi": 0.0028323257625668314
+    },
+    "transient_errors": {
+     "mean": 146.4,
+     "lo": 134.3590372477945,
+     "hi": 158.4409627522055
+    },
+    "failed": {
+     "mean": 0,
+     "lo": 0,
+     "hi": 0
+    },
+    "delivered": {
+     "mean": 50000,
+     "lo": 50000,
+     "hi": 50000
+    },
+    "p95_delay_s": {
+     "mean": 1759.4435448453241,
+     "lo": 1759.40574062393,
+     "hi": 1759.4813490667184
+    },
+    "p50_delay_s": {
+     "mean": 926.0839490655411,
+     "lo": 926.0487019498562,
+     "hi": 926.119196181226
+    },
+    "requests": {
+     "mean": 50267,
+     "lo": 50237.6449902061,
+     "hi": 50296.3550097939
+    },
+    "cost_usd": {
+     "mean": 0,
+     "lo": 0,
+     "hi": 0
+    }
+   },
+   "compliance": []
+  },
+  {
+   "name": "per_chat_queue",
+   "replications": 5,
+   "metrics": {
+    "makespan_s": {
+     "mean": 1858.5029898777411,
+     "lo": 1857.884803509079,
+     "hi": 1859.1211762464034
+    },
+    "throughput_per_s": {
+     "mean": 26.903374993772616,
+     "lo": 26.89442460247002,
+     "hi": 26.91232538507521
+    },
+    "http_429": {
+     "mean": 24,
+     "lo": 17.973103617947295,
+     "hi": 30.026896382052705
+    },
+    "rate_limit_ratio": {
+     "mean": 0.0004782875949608615,
+     "lo": 0.00035825730128640827,
+     "hi": 0.0005983178886353148
+    },
+    "transient_errors": {
+     "mean": 153.4,
+     "lo": 139.4833299960084,
+     "hi": 167.31667000399162
+    },
+    "failed": {
+     "mean": 0,
+     "lo": 0,
+     "hi": 0
+    },
+    "delivered": {
+     "mean": 50000,
+     "lo": 50000,
+     "hi": 50000
+    },
+    "p95_delay_s": {
+     "mean": 1765.599288438902,
+     "lo": 1764.9563419442106,
+     "hi": 1766.2422349335934
+    },
+    "p50_delay_s": {
+     "mean": 929.2414775093963,
+     "lo": 928.9559197159308,
+     "hi": 929.5270353028618
+    },
+    "requests": {
+     "mean": 50177.4,
+     "lo": 50159.870562359276,
+     "hi": 50194.92943764073
+    },
+    "cost_usd": {
+     "mean": 0,
+     "lo": 0,
+     "hi": 0
+    }
+   },
+   "compliance": []
+  }
+ ],
+ "comparison": {
+  "metric": "http_429",
+  "diff": -49503.4,
+  "ci": [
+   -49529.68593114196,
+   -49477.11406885804
+  ],
+  "p": 0,
+  "d": -2334.5207012130577,
+  "minEffect": 24763.7
+ },
+ "baseline_verdict": "supported",
+ "verdict": "supported",
+ "verdict_reason": "\"per_chat_queue\" is lower than \"naive\" by 49503 (difference -49503, 95% CI -49530 to -49477), at least the pre-registered 24764, and no tested parameter range reverses this (6 of 6 estimated or unknown parameters tested at both ends).",
+ "robustness": [
+  {
+   "param": "retryAfterMultiplier",
+   "status": "estimated",
+   "at": 1,
+   "verdict": "supported",
+   "diff": -49493
+  },
+  {
+   "param": "retryAfterMultiplier",
+   "status": "estimated",
+   "at": 4,
+   "verdict": "supported",
+   "diff": -43576
+  },
+  {
+   "param": "safety",
+   "status": "estimated",
+   "at": 0.7,
+   "verdict": "supported",
+   "diff": -49519
+  },
+  {
+   "param": "safety",
+   "status": "estimated",
+   "at": 1,
+   "verdict": "supported",
+   "diff": -46409.666666666664
+  },
+  {
+   "param": "latencyMedianMs",
+   "status": "estimated",
+   "at": 50,
+   "verdict": "supported",
+   "diff": -49542
+  },
+  {
+   "param": "latencyMedianMs",
+   "status": "estimated",
+   "at": 500,
+   "verdict": "supported",
+   "diff": -15962.666666666668
+  },
+  {
+   "param": "latencySigma",
+   "status": "estimated",
+   "at": 0.3,
+   "verdict": "supported",
+   "diff": -49577.333333333336
+  },
+  {
+   "param": "latencySigma",
+   "status": "estimated",
+   "at": 1,
+   "verdict": "supported",
+   "diff": -44048.666666666664
+  },
+  {
+   "param": "transientErrorRate",
+   "status": "estimated",
+   "at": 0.0005,
+   "verdict": "supported",
+   "diff": -49851.66666666667
+  },
+  {
+   "param": "transientErrorRate",
+   "status": "estimated",
+   "at": 0.02,
+   "verdict": "supported",
+   "diff": -46952.666666666664
+  },
+  {
+   "param": "organicReachFactor",
+   "status": "unknown",
+   "at": 0.2,
+   "verdict": "supported",
+   "diff": -49493
+  },
+  {
+   "param": "organicReachFactor",
+   "status": "unknown",
+   "at": 3,
+   "verdict": "supported",
+   "diff": -49493
+  }
+ ],
+ "depends_on": [],
+ "weakened_by": [],
+ "uncertainty": [
+  "Monte Carlo uncertainty: 95% interval for the difference -49530 to -49477 over 5 replications.",
+  "Parameter uncertainty: 7 of 7 parameters are estimated or unknown; 0 change the verdict within their ranges.",
+  "Model uncertainty: the mechanism itself is a simplification; see limitations."
+ ],
+ "limitations": [
+  "Platform limits beyond the documented ones (hidden flood controls, per-IP limits) are not modelled.",
+  "retry_after lengths after repeated violations are estimated, not documented.",
+  "This is a simulation. It is not evidence about the real world until compared with real observations."
+ ],
+ "recommendations": [
+  "Among compliant arms, \"per_chat_queue\" has the best http_429 in simulation (24.00).",
+  "Treat this as a hypothesis worth a small consented real-world test, not as a fact."
+ ],
+ "validation": [
+  "Send a small consented batch (for example 200 messages to opted-in test accounts) with each strategy and record 429 counts and retry_after values; compare with the predicted ratio.",
+  "Record real latency percentiles from the bot's own logs and calibrate latencyMedianMs and latencySigma."
+ ],
+ "compliance": [],
+ "cost": {
+  "compute_ms": 21896,
+  "simulated_events": 18530721,
+  "model_calls": 0,
+  "usd": 0,
+  "stopped_by_budget": false
+ }
+}

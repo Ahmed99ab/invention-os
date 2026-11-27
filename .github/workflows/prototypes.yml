@@ -1,4 +1,4 @@
-name: Run approved prototypes
+name: Run approved prototypes and virtual lab experiments
 on:
   schedule: [{ cron: '17 */6 * * *' }]
   workflow_dispatch: {}
@@ -12,7 +12,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm ci && npm run build
-      - run: . scripts/machine-auth.sh ci && node dist/scripts/run-prototypes.js; s=$?; bash scripts/machine-auth.sh cleanup; exit $s
+      - run: . scripts/machine-auth.sh ci && node dist/scripts/run-prototypes.js && node dist/scripts/run-lab.js; s=$?; bash scripts/machine-auth.sh cleanup; exit $s
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}

@@ -15,6 +15,9 @@ import { checkFeasibility, infeasibilityReport } from './feasibility.js';
 import { backprop, composite, duplicateOfRejected, elites, maxSimilarity, signature, uctSelect } from './search.js';
 import { BudgetExceeded, type Role, type Supervisor } from './supervisor.js';
 import { ResourcesExhausted } from '../models/router.js';
+import { enqueueLab, labCatalogue } from '../lab/queue.js';
+import { validateSpec, type ExperimentSpec } from '../lab/experiment.js';
+import { hashSeed } from '../lab/rng.js';
 import { DEFAULT_STRATEGY, sampleDomains, type StrategyParams } from './strategy.js';
 import { similarity } from './search.js';
 import { silent, type Notifier } from '../tools/notify.js';
@@ -621,13 +624,31 @@ Return {"ratings":[{"id","feasibility","impact","cost","rationale"}]}.`,
       .sort((a, b) => (b.scores.composite ?? 0) - (a.scores.composite ?? 0))
       .slice(0, this.opts.maxExperimentsPerCycle ?? 2);
     for (const h of candidates) {
-      const plan = await ask<{ kind: ExperimentKind; plan: string; metric: string; success_threshold: string; environment: string; control: string; prototype_code?: string }>(
+      const plan = await ask<{ kind: ExperimentKind; plan: string; metric: string; success_threshold: string; environment: string; control: string; prototype_code?: string; lab_spec?: ExperimentSpec }>(
         this.sup, 'experimenter', m,
         `Design the cheapest controlled experiment that could falsify this hypothesis. kind: desk (documentation check), simulation, prototype (code in a sandbox), or live (real platform, consenting test accounts only).
-Fix the success threshold now. If kind is prototype or simulation, include prototype_code: a self-contained Node.js (ES module) script with no secrets and no network access to third-party platforms, which runs in under 60 seconds and prints, as its LAST stdout line, JSON {"passed": boolean, "metric_value": number, "result": string}.
-Return {"kind","plan","metric","success_threshold","environment","control","prototype_code"?}.`,
-        { hypothesis: h }, 3000);
+Fix the success threshold now. Prefer the cheapest method that can decide: desk, then the virtual lab, then a prototype, then live.
+For a simulation, use the virtual lab if one of its models fits: return lab_spec (shape and models in "lab"). Lab experiments are virtual (synthetic people and platform models built from official documentation), need no approval, and their results are never real-world evidence. Use at least two arms with treatment and control, a pre-registered minEffect, and only opted-in, consented audiences: never plan fake accounts, unsolicited messages or limit bypasses.
+If no lab model fits and kind is prototype or simulation, include prototype_code instead: a self-contained Node.js (ES module) script with no secrets and no network access to third-party platforms, which runs in under 60 seconds and prints, as its LAST stdout line, JSON {"passed": boolean, "metric_value": number, "result": string}.
+Return {"kind","plan","metric","success_threshold","environment","control","lab_spec"?,"prototype_code"?}.`,
+        { hypothesis: h, lab: labCatalogue() }, 3000);
       let kind: ExperimentKind = (['desk', 'simulation', 'prototype', 'live'] as const).includes(plan.kind) ? plan.kind : 'live';
+      const labSpec = plan.lab_spec && typeof plan.lab_spec === 'object' ? { ...plan.lab_spec, seed: plan.lab_spec.seed ?? hashSeed(h.id), mission_id: m.id, project_id: m.project_id ?? undefined } : null;
+      const labErr = labSpec ? validateSpec(labSpec) : 'none';
+      if (labSpec && !labErr) {
+        // Virtual lab experiment: queued for the runner, no approval needed (nothing leaves the simulation).
+        const ex = await this.store.addExperiment({
+          hypothesis_id: h.id, mission_id: m.id, kind: 'simulation', plan: `${plan.plan}\nControl: ${plan.control ?? labSpec.hypothesis.control}\nVirtual lab: ${labSpec.model}${labSpec.platform ? ' on ' + labSpec.platform : ''}`,
+          metric: labSpec.hypothesis.metric, success_threshold: `${labSpec.hypothesis.treatment} ${labSpec.hypothesis.direction} than ${labSpec.hypothesis.control} by >= ${labSpec.hypothesis.minEffect ?? 0}${labSpec.hypothesis.relative ? ' (relative)' : ''}, robust to parameter ranges`,
+          environment: 'virtual lab (simulation)', status: 'ready', approval_id: null, result: null, metric_value: null,
+        });
+        const q = await enqueueLab(this.store, labSpec, { mission_id: m.id, project_id: m.project_id ?? null, experiment_id: ex.id });
+        await this.store.decide(m.id, m.cycle, 'experimenter', 'queued virtual experiment', `${labSpec.model} for "${h.title}"${q.reused ? ' (identical spec already ran; result reused)' : ''}`);
+        if (q.reused && q.run.report) await this.store.emit(m.id, 'experiment.result', { experiment_id: ex.id, passed: q.run.report.verdict === 'supported', metric_value: q.run.report.comparison.diff, result: `${q.run.report.verdict}: ${q.run.report.verdict_reason}`, source_url: `lab:${q.run.id}`, simulated: true });
+        await this.store.patchHypothesis(h.id, { status: 'testing' });
+        continue;
+      }
+      if (labSpec && labErr) await this.store.decide(m.id, m.cycle, 'experimenter', 'lab spec refused', labErr);
       if ((kind === 'simulation' || kind === 'prototype') && !plan.prototype_code) {
         // Program synthesis: the Engineer writes the executable test from the Experimenter's design.
         const code = await ask<{ prototype_code: string }>(this.sup, 'engineer', m,
@@ -719,7 +740,7 @@ Return {"summary": string, "next_questions":[{"question","capability"}]}.`,
   private async notifySignificant(m: Mission, infeasible: boolean) {
     const sinceIso = (await this.store.list<any>('decisions', 'mission_id=? AND cycle=?', [m.id, m.cycle], 'rowid LIMIT 1'))[0]?.created_at ?? now();
     const claims = (await this.store.claims(m.id)).filter(c => c.status === 'verified' && c.updated_at >= sinceIso && c.quote);
-    const passed = (await this.store.experiments(m.id)).filter(e => e.status === 'passed' && e.updated_at >= sinceIso);
+    const passed = (await this.store.experiments(m.id)).filter(e => e.status === 'passed' && e.kind !== 'simulation' && e.updated_at >= sinceIso);
     if (!claims.length && !passed.length && !infeasible) return;
     const ar = missionLanguage(m) === 'ar';
     const lines = [`${m.title} · ${ar ? 'الدورة' : 'cycle'} ${m.cycle}`];
@@ -789,9 +810,10 @@ Return {"role": <agent role>, "content": <one instruction sentence to add>, "rat
   }
 
   /** Results come from a human, a CI run or a sandbox. They are recorded as experiment evidence. */
-  private async experimentResult(m: Mission, p: { experiment_id: string; passed: boolean; metric_value?: number; result: string; source_url?: string }) {
+  private async experimentResult(m: Mission, p: { experiment_id: string; passed: boolean; metric_value?: number; result: string; source_url?: string; simulated?: boolean }) {
     const ex = await this.store.get<Experiment>('experiments', p.experiment_id); if (!ex) return;
     if (ex.status === 'awaiting_approval' || ex.status === 'cancelled') throw new Error(`experiment ${ex.id} is ${ex.status}; result refused`);
+    if (ex.kind === 'simulation' || p.simulated) return this.simulationResult(m, ex, p);
     await this.store.update('experiments', ex.id, { status: p.passed ? 'passed' : 'failed', result: p.result, metric_value: p.metric_value ?? null, updated_at: now() });
     const h = await this.store.get<Hypothesis>('hypotheses', ex.hypothesis_id); if (!h) return;
     await this.store.patchHypothesis(h.id, { status: p.passed ? 'validated' : 'failed', status_reason: `${ex.metric}: ${p.metric_value ?? 'n/a'} vs ${ex.success_threshold} — ${p.result}` });
@@ -799,6 +821,23 @@ Return {"role": <agent role>, "content": <one instruction sentence to add>, "rat
     await this.store.addClaim({ mission_id: m.id, text: `Experiment on "${h.title}" ${p.passed ? 'passed' : 'failed'}: ${p.result}`, status: 'verified', capability: null, effect: null, quote: null, source_ids: [src.id], verify_url: null });
     for (const [id, patch] of backprop(h.id, p.passed ? 1 : 0, await this.store.hypotheses(m.id))) await this.store.patchHypothesis(id, patch);
     // New evidence is a reason to think again.
+    await this.store.emit(m.id, 'cycle.start');
+  }
+
+  /** Virtual lab results guide the search but are never verified evidence: the claim is a hypothesis, the
+   *  hypothesis stays under test until a real observation confirms it, and the owner is not told it "passed". */
+  private async simulationResult(m: Mission, ex: Experiment, p: { passed: boolean; metric_value?: number; result: string; source_url?: string }) {
+    const verdict = p.result.split(':')[0];
+    await this.store.update('experiments', ex.id, { status: p.passed ? 'passed' : 'failed', result: `SIMULATED: ${p.result}`, metric_value: p.metric_value ?? null, updated_at: now() });
+    const h = await this.store.get<Hypothesis>('hypotheses', ex.hypothesis_id); if (!h) return;
+    const ar = missionLanguage(m) === 'ar';
+    await this.store.patchHypothesis(h.id, verdict === 'rejected'
+      ? { status: 'rejected', status_reason: `${ar ? 'رُفضت في المحاكاة (افتراضية، ليست دليلاً واقعياً)' : 'Rejected in simulation (virtual, not real-world evidence)'}: ${p.result}` }
+      : { status: 'testing', status_reason: `${ar ? 'نتيجة المحاكاة (تحتاج تحققاً واقعياً)' : 'Simulation result (needs real-world validation)'}: ${p.result}` });
+    const src = await this.store.addSource({ mission_id: m.id, url: p.source_url ?? `lab:${ex.id}`, title: `Simulation ${ex.id}`, kind: 'experiment', content_hash: null, excerpt: p.result.slice(0, 300) });
+    await this.store.addClaim({ mission_id: m.id, text: `${ar ? 'محاكاة' : 'Simulation'} (${verdict}) "${h.title}": ${p.result}`, status: 'hypothesis', capability: null, effect: null, quote: null, source_ids: [src.id], verify_url: null });
+    const reward = verdict === 'supported' ? 0.6 : verdict === 'rejected' ? 0.15 : 0.4;   // a weaker signal than a real experiment
+    for (const [id, patch] of backprop(h.id, reward, await this.store.hypotheses(m.id))) await this.store.patchHypothesis(id, patch);
     await this.store.emit(m.id, 'cycle.start');
   }
 }

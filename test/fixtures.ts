@@ -42,7 +42,7 @@ const H = (title: string, mechanism: string, caps: string[], niche: string, extr
   ...extra,
 });
 
-export function lab(opts: { fabricate?: boolean; cycle2?: boolean } = {}) {
+export function lab(opts: { fabricate?: boolean; cycle2?: boolean; labSpec?: boolean } = {}) {
   let ideationRound = 0;
   return scripted((system, user) => {
     const role = /TASK \[(\w+)\]/.exec(user)?.[1];
@@ -104,6 +104,11 @@ export function lab(opts: { fabricate?: boolean; cycle2?: boolean } = {}) {
     }
     if (role === 'evolution') {
       return JSON.stringify({ children: [H(`${c.A.title} v2`, `${c.A.mechanism} Adds a one-question consent step before approval.`, c.A.required_capabilities, c.A.niche)] });
+    }
+    if (role === 'experimenter' && opts.labSpec && /Epidemic/.test(c.hypothesis.title)) {
+      return JSON.stringify({ kind: 'simulation', plan: 'Virtual lab: seed the referral card through well-connected members versus random members.', metric: 'reach_rate', success_threshold: 'hubs higher by 20%', environment: 'virtual lab', control: 'random seeds',
+        lab_spec: { title: 'Referral seeding: hubs versus random', hypothesis: { text: 'Seeding a share card through well-connected members reaches more people than random members.', metric: 'reach_rate', treatment: 'hubs', control: 'random', direction: 'higher', minEffect: 0.2, relative: true },
+          model: 'propagation', base: { population: 800, seeds: 10, topic: 'pets', lang: 'ar', quality: 0.8 }, arms: [{ name: 'random', inputs: { seedStrategy: 'random' } }, { name: 'hubs', inputs: { seedStrategy: 'hubs' } }], replications: { min: 5, max: 10 }, sensitivity: { skip: true } } });
     }
     if (role === 'experimenter' && /Epidemic/.test(c.hypothesis.title)) {
       // A real, runnable simulation: branching-process model of opt-in referral sharing.

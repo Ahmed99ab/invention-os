@@ -1,0 +1,145 @@
+{
+ "best": {
+  "inputs": {
+   "perDay": 1,
+   "quality": 0.9,
+   "targeting": "interested"
+  },
+  "metrics": {
+   "targeted": 640.6,
+   "messages": 8607,
+   "act_rate": 0.8174117007536255,
+   "open_rate": 0.6710463948270815,
+   "spam_rate": 0.006124045576119624,
+   "retained": 0.9177293094071283,
+   "shares_per_100": 155.03780072635328,
+   "paid_rate": 0,
+   "acts_per_1k_msgs": 242.60214658196205
+  },
+  "feasible": true
+ },
+ "ranked": [
+  {
+   "inputs": {
+    "perDay": 1,
+    "quality": 0.9,
+    "targeting": "interested"
+   },
+   "metrics": {
+    "targeted": 640.6,
+    "messages": 8607,
+    "act_rate": 0.8174117007536255,
+    "open_rate": 0.6710463948270815,
+    "spam_rate": 0.006124045576119624,
+    "retained": 0.9177293094071283,
+    "shares_per_100": 155.03780072635328,
+    "paid_rate": 0,
+    "acts_per_1k_msgs": 242.60214658196205
+   },
+   "feasible": true
+  },
+  {
+   "inputs": {
+    "perDay": 1,
+    "quality": 0.7,
+    "targeting": "interested"
+   },
+   "metrics": {
+    "targeted": 640.6,
+    "messages": 8616,
+    "act_rate": 0.7708709592038935,
+    "open_rate": 0.6748398502030505,
+    "spam_rate": 0.005994356855014177,
+    "retained": 0.9193905719077234,
+    "shares_per_100": 109.6672621465943,
+    "paid_rate": 0,
+    "acts_per_1k_msgs": 205.5322325365807
+   },
+   "feasible": true
+  },
+  {
+   "inputs": {
+    "perDay": 1,
+    "quality": 0.9,
+    "targeting": "all"
+   },
+   "metrics": {
+    "targeted": 1000,
+    "messages": 13116.2,
+    "act_rate": 0.6424000000000001,
+    "open_rate": 0.5740889944764588,
+    "spam_rate": 0.010026844219734446,
+    "retained": 0.8686,
+    "shares_per_100": 98.92,
+    "paid_rate": 0,
+    "acts_per_1k_msgs": 171.60783720205586
+   },
+   "feasible": true
+  },
+  {
+   "inputs": {
+    "perDay": 1,
+    "quality": 0.4,
+    "targeting": "interested"
+   },
+   "metrics": {
+    "targeted": 640.6,
+    "messages": 8621.6,
+    "act_rate": 0.7104610535771986,
+    "open_rate": 0.6741204648175863,
+    "spam_rate": 0.006381207986089194,
+    "retained": 0.9141782977603414,
+    "shares_per_100": 62.2244549137004,
+    "paid_rate": 0,
+    "acts_per_1k_msgs": 151.90478502097423
+   },
+   "feasible": true
+  },
+  {
+   "inputs": {
+    "perDay": 1,
+    "quality": 0.7,
+    "targeting": "all"
+   },
+   "metrics": {
+    "targeted": 1000,
+    "messages": 13124,
+    "act_rate": 0.5946,
+    "open_rate": 0.5773157951042192,
+    "spam_rate": 0.009831568332753261,
+    "retained": 0.8709999999999999,
+    "shares_per_100": 72.53999999999999,
+    "paid_rate": 0,
+    "acts_per_1k_msgs": 145.27396197555058
+   },
+   "feasible": true
+  },
+  {
+   "inputs": {
+    "perDay": 1,
+    "quality": 0.4,
+    "targeting": "all"
+   },
+   "metrics": {
+    "targeted": 1000,
+    "messages": 13036.4,
+    "act_rate": 0.5204000000000001,
+    "open_rate": 0.5752392569786177,
+    "spam_rate": 0.010281651440338876,
+    "retained": 0.866,
+    "shares_per_100": 41.519999999999996,
+    "paid_rate": 0,
+    "acts_per_1k_msgs": 107.28033250729973
+   },
+   "feasible": true
+  }
+ ],
+ "infeasible": 18,
+ "candidates": 24,
+ "simulated": true,
+ "cost": {
+  "compute_ms": 990,
+  "simulated_events": 2540113,
+  "usd": 0
+ }
+}

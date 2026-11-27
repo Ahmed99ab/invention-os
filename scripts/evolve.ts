@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { PLATFORMS } from '../src/lab/platforms.js';
 // Evolution runner (scheduled in GitHub Actions, so it runs with the owner's computer off).
 // 1. Radar: new models on the connected Workers AI account, free models elsewhere, new open-source tools and
 //    research-method papers. No model calls.
@@ -68,6 +70,19 @@ for (const q of ['automated scientific discovery large language models', 'LLM ag
   try {
     for (const h of await tools.searchPapers(q, 4)) radar.push({ key: h.url, title: `Paper: ${h.title}`, detail: { source: 'papers', query: q, summary: h.summary.slice(0, 500), ...(h.meta ?? {}) } });
   } catch (e) { (summary.errors as string[]).push(`papers: ${(e as Error).message}`); }
+}
+// Platform documentation watch: the lab's platform models cite these pages. A changed page, or a cited quote that is
+// no longer on it, puts the platform model on the radar for review (its values stay as they are until reviewed).
+for (const pl of Object.values(PLATFORMS)) for (const url of pl.docs) {
+  try {
+    const r = await fetch(url, { headers: { 'user-agent': 'invention-os-docwatch' } });
+    if (!r.ok) { (summary.errors as string[]).push(`docs ${url}: ${r.status}`); continue; }
+    const text = (await r.text()).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').toLowerCase();
+    const hash = createHash('sha256').update(text).digest('hex').slice(0, 16);
+    const cited = [...pl.rateLimits, ...pl.rules].filter(x => x.source === url && x.quote);
+    const missing = cited.filter(x => !text.includes(x.quote!.toLowerCase().replace(/\s+/g, ' '))).map(x => x.quote);
+    radar.push({ key: `docs:${url}#${hash}`, title: `${missing.length ? 'Review' : 'Docs snapshot'}: ${pl.name} ${url}`, detail: { source: 'platform-docs', platform: pl.id, url, hash, quotes_checked: cited.length, quotes_missing: missing, action: missing.length ? 'platform model needs review: a cited quote is no longer on the page' : 'snapshot; a new hash later means the page changed' } });
+  } catch (e) { (summary.errors as string[]).push(`docs ${url}: ${(e as Error).message}`); }
 }
 summary.radar = (await api('/api/evolution/radar', { items: radar })).added;
 log(`radar: ${radar.length} findings, ${summary.radar} new`);

@@ -12,7 +12,7 @@ It is deliberately not a general-purpose assistant. The evolution policy refuses
 
 | Area | Status | Tested how |
 |---|---|---|
-| Research loop: evidence ledger, deep multi-hop research, contradictions, value-of-information ordering, debate, UCT + MAP-Elites, evolution, adaptive stopping | Built | 30 automated tests; offline scripted agents plus the Worker over HTTP |
+| Research loop: evidence ledger, deep multi-hop research, contradictions, value-of-information ordering, debate, UCT + MAP-Elites, evolution, adaptive stopping | Built | 38 automated tests; offline scripted agents plus the Worker over HTTP |
 | Blind-spot detector, novelty detector, uncertainty detector | Built | Tests |
 | Patent prior-art checks (USPTO PatentsView) | Built. Needs a free key; without it the engine records "patent check unavailable" | Tests with a fake patent source. The live API format is not verified yet: this sandbox cannot reach it |
 | Arabic: default language, Arabic outputs and notifications, English queries for papers and patents, Arabic-aware search and novelty | Built | Tests |
@@ -21,6 +21,8 @@ It is deliberately not a general-purpose assistant. The evolution policy refuses
 | Owner-only security: passkeys, revocable sessions and devices, login history, suspicious-login alerts, lockout, recovery codes, Cloudflare Access verification, scoped machine tokens, encrypted backups, Dependabot patches | Built | Attack tests on every page and API. Passkeys also checked in Cloudflare's real runtime (workerd) |
 | Installable app (phone and computer) | Built | Manifest, icons and service worker served and tested |
 | Deployment to Cloudflare, scheduled runs, live end-to-end mission | **Pending**: needs the private GitHub repository and two secrets (see below) | Smoke and security checks run automatically on every deploy |
+| Hypothesis and simulation lab: synthetic populations (choice models), platform models for 9 platforms (documented vs estimated vs unknown), discrete-event API workloads, network spread, combined experiments, replications, pre-registered verdicts, sensitivity, optimisation, calibration, compliance checks | Built. Runs on GitHub Actions with the prototypes job; the engine's experimenter queues virtual experiments, and results stay `hypothesis`, never verified | 8 tests, plus 5 acceptance experiments with real numbers in [docs/LAB-RESULTS.md](docs/LAB-RESULTS.md) |
+| Lab predictions compared with real observations | **Pending**: no consented real observations recorded yet; endpoint and calibration are built and tested | Test on a model with a known answer |
 | PDF import, semantic (embedding) search, general web search | Not built yet | |
 
 ## How it is protected
@@ -46,6 +48,7 @@ schema.sql                 D1 schema: projects, documents, missions, evidence, h
 missions/*.json            Mission files (najda-lost-cat-matching.json is the first real mission)
 imports/*.md               Material to import into projects (read-only summaries of the owner's repos)
 src/engine/                Research loop, feasibility proofs, search, supervisor (budgets, routing)
+src/lab/                   Hypothesis and simulation lab: population, platforms, models, experiment runner, queue
 src/evolution/             Evolution policy (protected), model evaluation suite, runtime (releases, rollback)
 src/security/              Passkeys, sessions, Cloudflare Access verification, redaction, login page
 src/worker/                Cloudflare Worker: API, dashboard, cron
@@ -70,5 +73,6 @@ If those checks fail, the Worker is rolled back automatically.
 
 ```
 npm ci
-npm test                       # 30 tests, offline
+npm test                       # 38 tests, offline
+npx tsx scripts/lab-demo.ts    # the lab's acceptance experiments (about 5 minutes)
 ```

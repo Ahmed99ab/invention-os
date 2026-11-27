@@ -142,3 +142,15 @@ CREATE TABLE IF NOT EXISTS connections (
   to_kind TEXT NOT NULL, to_id TEXT NOT NULL, score REAL NOT NULL, note TEXT, created_at TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_connections ON connections(from_claim, to_id);
+-- Hypothesis and simulation lab: virtual experiments (never real-world evidence) and real observations for calibration.
+CREATE TABLE IF NOT EXISTS lab_runs (
+  id TEXT PRIMARY KEY, project_id TEXT, mission_id TEXT, experiment_id TEXT, title TEXT NOT NULL,
+  spec TEXT NOT NULL, spec_hash TEXT NOT NULL, status TEXT NOT NULL, verdict TEXT, report TEXT, error TEXT,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_lab_runs_status ON lab_runs(status);
+CREATE INDEX IF NOT EXISTS idx_lab_runs_hash ON lab_runs(spec_hash);
+CREATE TABLE IF NOT EXISTS lab_observations (
+  id TEXT PRIMARY KEY, project_id TEXT, run_id TEXT, arm TEXT, metric TEXT NOT NULL, value REAL NOT NULL, n INTEGER,
+  source TEXT NOT NULL, consented INTEGER NOT NULL, note TEXT, observed_at TEXT, created_at TEXT NOT NULL
+);

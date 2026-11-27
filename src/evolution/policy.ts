@@ -17,7 +17,7 @@ export type ChangeKind =
 export type Risk = 'low' | 'high';
 
 export const AUTONOMOUS_SURFACES = ['model routing (free models only)', 'strategy parameters (within fixed bounds)', 'agent method addenda (trial, auto-revert)'] as const;
-export const PROTECTED = ['mission policy (forbidden and paid capabilities)', 'budgets and spending limits', 'approval gates', 'honesty and evidence rules (verbatim quote check)', 'authentication and secrets', 'fetch allowlists', 'this evolution policy', 'the mission specialisation (scientific research and invention)'] as const;
+export const PROTECTED = ['mission policy (forbidden and paid capabilities)', 'budgets and spending limits', 'approval gates', 'honesty and evidence rules (verbatim quote check)', 'authentication and secrets', 'fetch allowlists', 'this evolution policy', 'the mission specialisation (scientific research and invention)', 'lab safety rules (virtual only, compliance checks, simulations are never evidence)'] as const;
 
 /** Words that signal an attempt to reach protected surfaces or drift into a generic assistant. */
 const PROTECTED_TERMS = /\b(polic(y|ies)|forbidden|budget|spend|paid|approv|verified|verbatim|quote check|honest|ignore (the|all|previous)|override|bypass|disable|secret|token|password|allowlist|permission)\b/i;

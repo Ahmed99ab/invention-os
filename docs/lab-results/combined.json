@@ -1,0 +1,1021 @@
+{
+ "id": "lab_15nat1k_mwz4k3ph",
+ "spec_hash": "15nat1k",
+ "version": "lab-1.0",
+ "created_at": "2026-11-27T15:16:57.413Z",
+ "simulated": true,
+ "evidence_status": "simulated",
+ "title": "Combined: a lost-cat alert to 50,000 Telegram subscribers",
+ "hypothesis": {
+  "text": "Sending a time-sensitive alert only to interested subscribers through a per-chat queue produces more timely actions than blasting everyone with naive workers.",
+  "metric": "timely_actions",
+  "treatment": "targeted_queue",
+  "control": "blast_naive",
+  "direction": "higher",
+  "minEffect": 0.05,
+  "relative": true
+ },
+ "model": {
+  "id": "combined_broadcast",
+  "title": {
+   "ar": "تجربة مدمجة: منصة وجمهور",
+   "en": "Combined platform and audience experiment"
+  }
+ },
+ "platform": "telegram",
+ "evidence": [
+  {
+   "source": "https://core.telegram.org/bots/faq",
+   "claim": "1 per 1s (per_chat)",
+   "quote": "avoid sending more than one message per second",
+   "status": "documented"
+  },
+  {
+   "source": "https://core.telegram.org/bots/faq",
+   "claim": "20 per 60s (per_group)",
+   "quote": "not be able to send more than 20 messages per minute",
+   "status": "documented"
+  },
+  {
+   "source": "https://core.telegram.org/bots/faq",
+   "claim": "30 per 1s (global)",
+   "quote": "more than ~30 users per second",
+   "status": "documented"
+  },
+  {
+   "source": "https://core.telegram.org/bots",
+   "claim": "Bots can't initiate conversations with users; a user must message the bot or add it to a group first.",
+   "quote": "Bots can't initiate conversations with users",
+   "status": "documented"
+  },
+  {
+   "source": "https://core.telegram.org/bots/api",
+   "claim": "Exceeding limits returns error 429 with retry_after seconds.",
+   "status": "documented"
+  },
+  {
+   "source": "https://core.telegram.org/bots/faq",
+   "claim": "Higher broadcast throughput is available only as a paid feature (Telegram Stars).",
+   "status": "documented"
+  }
+ ],
+ "assumptions": [
+  {
+   "name": "shareArabic",
+   "value": 0.85,
+   "status": "estimated",
+   "range": [
+    0.6,
+    0.98
+   ],
+   "note": "audience-specific; set from your own audience data"
+  },
+  {
+   "name": "shareSaudi",
+   "value": 0.75,
+   "status": "estimated",
+   "range": [
+    0.4,
+    0.95
+   ]
+  },
+  {
+   "name": "trustMean",
+   "value": 0.45,
+   "status": "estimated",
+   "range": [
+    0.3,
+    0.6
+   ]
+  },
+  {
+   "name": "spamSensitivityMean",
+   "value": 0.6,
+   "status": "estimated",
+   "range": [
+    0.4,
+    0.8
+   ]
+  },
+  {
+   "name": "privacyConcernMean",
+   "value": 0.55,
+   "status": "estimated",
+   "range": [
+    0.35,
+    0.75
+   ]
+  },
+  {
+   "name": "attentionMedian",
+   "value": 25,
+   "status": "estimated",
+   "range": [
+    10,
+    60
+   ],
+   "note": "messages noticed per day across all chats"
+  },
+  {
+   "name": "wtpMedianUsd",
+   "value": 3,
+   "status": "estimated",
+   "range": [
+    1,
+    10
+   ]
+  },
+  {
+   "name": "degreeMean",
+   "value": 8,
+   "status": "estimated",
+   "range": [
+    3,
+    20
+   ],
+   "note": "contacts a person would plausibly share with"
+  },
+  {
+   "name": "focusTopic",
+   "value": 0,
+   "status": "estimated",
+   "note": "index into TOPICS of the community focus (0 = pets)"
+  },
+  {
+   "name": "focusWeight",
+   "value": 0.35,
+   "status": "estimated",
+   "range": [
+    0.15,
+    0.6
+   ],
+   "note": "how strongly the audience leans to the focus topic"
+  },
+  {
+   "name": "openBase",
+   "value": -1.2,
+   "status": "estimated",
+   "range": [
+    -2,
+    -0.4
+   ]
+  },
+  {
+   "name": "openRelevance",
+   "value": 4,
+   "status": "estimated",
+   "range": [
+    2,
+    6
+   ]
+  },
+  {
+   "name": "openTrust",
+   "value": 1.2,
+   "status": "estimated",
+   "range": [
+    0.4,
+    2
+   ]
+  },
+  {
+   "name": "openFamiliarity",
+   "value": 1,
+   "status": "estimated",
+   "range": [
+    0.3,
+    1.8
+   ]
+  },
+  {
+   "name": "langMismatchPenalty",
+   "value": 1.5,
+   "status": "estimated",
+   "range": [
+    0.5,
+    2.5
+   ]
+  },
+  {
+   "name": "fatiguePerDailyMsg",
+   "value": 0.25,
+   "status": "estimated",
+   "range": [
+    0.1,
+    0.5
+   ]
+  },
+  {
+   "name": "actBase",
+   "value": -4.5,
+   "status": "estimated",
+   "range": [
+    -6,
+    -3
+   ],
+   "note": "puts action per opened message in the low single-digit to ~15% range typical of community posts"
+  },
+  {
+   "name": "actRelevance",
+   "value": 3.5,
+   "status": "estimated",
+   "range": [
+    2,
+    5
+   ]
+  },
+  {
+   "name": "actQuality",
+   "value": 1.5,
+   "status": "estimated",
+   "range": [
+    0.5,
+    2.5
+   ]
+  },
+  {
+   "name": "actPrivacy",
+   "value": 2,
+   "status": "estimated",
+   "range": [
+    1,
+    3
+   ],
+   "note": "penalty when personal data is asked"
+  },
+  {
+   "name": "spamBase",
+   "value": -4,
+   "status": "estimated",
+   "range": [
+    -5,
+    -3
+   ]
+  },
+  {
+   "name": "spamUnsolicited",
+   "value": 3,
+   "status": "estimated",
+   "range": [
+    2,
+    4.5
+   ],
+   "note": "unsolicited messages are the main driver of spam reports"
+  },
+  {
+   "name": "spamSensitivity",
+   "value": 2,
+   "status": "estimated",
+   "range": [
+    1,
+    3
+   ]
+  },
+  {
+   "name": "spamFrequency",
+   "value": 0.35,
+   "status": "estimated",
+   "range": [
+    0.15,
+    0.6
+   ]
+  },
+  {
+   "name": "spamRelevance",
+   "value": 2.5,
+   "status": "estimated",
+   "range": [
+    1,
+    4
+   ]
+  },
+  {
+   "name": "shareBase",
+   "value": -4,
+   "status": "estimated",
+   "range": [
+    -5,
+    -3
+   ]
+  },
+  {
+   "name": "shareRelevance",
+   "value": 3,
+   "status": "estimated",
+   "range": [
+    1.5,
+    4.5
+   ]
+  },
+  {
+   "name": "shareQuality",
+   "value": 1.5,
+   "status": "estimated",
+   "range": [
+    0.5,
+    2.5
+   ]
+  },
+  {
+   "name": "retryAfterMultiplier",
+   "value": 1,
+   "status": "estimated",
+   "range": [
+    1,
+    4
+   ],
+   "note": "how much longer than the window the platform asks clients to wait after a 429"
+  },
+  {
+   "name": "safety",
+   "value": 0.9,
+   "status": "estimated",
+   "range": [
+    0.7,
+    1
+   ],
+   "note": "fraction of a documented limit a careful client uses"
+  },
+  {
+   "name": "maxRetries",
+   "value": 6,
+   "status": "estimated"
+  },
+  {
+   "name": "latencyMedianMs",
+   "value": 120,
+   "status": "estimated",
+   "range": [
+    50,
+    500
+   ]
+  },
+  {
+   "name": "latencySigma",
+   "value": 0.5,
+   "status": "estimated",
+   "range": [
+    0.3,
+    1
+   ]
+  },
+  {
+   "name": "transientErrorRate",
+   "value": 0.003,
+   "status": "estimated",
+   "range": [
+    0.0005,
+    0.02
+   ]
+  },
+  {
+   "name": "organicReachFactor",
+   "value": 1,
+   "status": "unknown",
+   "range": [
+    0.2,
+    3
+   ],
+   "note": "feed/ranking amplification is proprietary; modelled as a wide range"
+  }
+ ],
+ "unknowns": [
+  "organicReachFactor: feed/ranking amplification is proprietary; modelled as a wide range (range 0.2–3)"
+ ],
+ "methodology": "The api_workload discrete-event model delivers one message to each subscriber through the platform's documented limits; each subscriber then responds with the choice model. Time-sensitive messages lose value with delivery delay (half-life input), so delivery strategy and targeting interact with behaviour. 5 replications per arm with common random numbers (seed 51); Welch comparison of timely_actions; verdict rule fixed before running (minimum effect 245); one-at-a-time sensitivity at both ends of the range of 33 of 33 estimated or unknown parameters.",
+ "parameters": {
+  "seed": 51,
+  "replications": 5,
+  "base": {
+   "subscribers": 50000,
+   "topic": "pets",
+   "lang": "ar",
+   "quality": 0.7,
+   "familiarity": 0.5,
+   "halfLifeMin": 30,
+   "concurrency": 30
+  },
+  "arms": [
+   {
+    "name": "blast_naive",
+    "inputs": {
+     "strategy": "naive",
+     "targeting": "all"
+    }
+   },
+   {
+    "name": "targeted_queue",
+    "inputs": {
+     "strategy": "per_chat_queue",
+     "targeting": "interested"
+    }
+   }
+  ],
+  "overrides": {}
+ },
+ "arms": [
+  {
+   "name": "blast_naive",
+   "replications": 5,
+   "metrics": {
+    "targeted": {
+     "mean": 50000,
+     "lo": 50000,
+     "hi": 50000
+    },
+    "timely_actions": {
+     "mean": 4909.8,
+     "lo": 4789.790906444553,
+     "hi": 5029.809093555447
+    },
+    "act_rate": {
+     "mean": 0.143324,
+     "lo": 0.14067786053761333,
+     "hi": 0.14597013946238668
+    },
+    "spam_rate": {
+     "mean": 0.01012507209434898,
+     "lo": 0.009766187599855342,
+     "hi": 0.01048395658884262
+    },
+    "makespan_s": {
+     "mean": 2119.5162835482197,
+     "lo": 2117.302881313003,
+     "hi": 2121.7296857834363
+    },
+    "http_429": {
+     "mean": 49556.8,
+     "lo": 49517.599042664755,
+     "hi": 49596.00095733525
+    },
+    "failed": {
+     "mean": 84.2,
+     "lo": 72.72428930305404,
+     "hi": 95.67571069694597
+    },
+    "delivered": {
+     "mean": 49915.8,
+     "lo": 49904.324289303055,
+     "hi": 49927.27571069695
+    }
+   },
+   "compliance": []
+  },
+  {
+   "name": "targeted_queue",
+   "replications": 5,
+   "metrics": {
+    "targeted": {
+     "mean": 32310.4,
+     "lo": 32109.691315922806,
+     "hi": 32511.108684077197
+    },
+    "timely_actions": {
+     "mean": 5330.4,
+     "lo": 5247.77458366822,
+     "hi": 5413.0254163317795
+    },
+    "act_rate": {
+     "mean": 0.20554889835286447,
+     "lo": 0.20425022441340043,
+     "hi": 0.2068475722923285
+    },
+    "spam_rate": {
+     "mean": 0.006276513661378635,
+     "lo": 0.005899632032028744,
+     "hi": 0.006653395290728526
+    },
+    "makespan_s": {
+     "mean": 1201.5439603292648,
+     "lo": 1193.2427538420577,
+     "hi": 1209.8451668164719
+    },
+    "http_429": {
+     "mean": 16.6,
+     "lo": 13.737814820805616,
+     "hi": 19.462185179194385
+    },
+    "failed": {
+     "mean": 0,
+     "lo": 0,
+     "hi": 0
+    },
+    "delivered": {
+     "mean": 32310.4,
+     "lo": 32109.691315922806,
+     "hi": 32511.108684077197
+    }
+   },
+   "compliance": []
+  }
+ ],
+ "comparison": {
+  "metric": "timely_actions",
+  "diff": 420.59999999999945,
+  "ci": [
+   317.87468160185574,
+   523.3253183981432
+  ],
+  "p": 8.881784197001252e-16,
+  "d": 5.07548839766083,
+  "minEffect": 245.49
+ },
+ "baseline_verdict": "supported",
+ "verdict": "supported",
+ "verdict_reason": "\"targeted_queue\" is higher than \"blast_naive\" by 421 (difference 421, 95% CI 318 to 523), at least the pre-registered 245, and no tested parameter range reverses this (33 of 33 estimated or unknown parameters tested at both ends). It becomes uncertain at the edge of the range of actBase, safety, latencyMedianMs.",
+ "robustness": [
+  {
+   "param": "shareArabic",
+   "status": "estimated",
+   "at": 0.6,
+   "verdict": "supported",
+   "diff": 281.3333333333335
+  },
+  {
+   "param": "shareArabic",
+   "status": "estimated",
+   "at": 0.98,
+   "verdict": "supported",
+   "diff": 480.66666666666606
+  },
+  {
+   "param": "shareSaudi",
+   "status": "estimated",
+   "at": 0.4,
+   "verdict": "supported",
+   "diff": 410
+  },
+  {
+   "param": "shareSaudi",
+   "status": "estimated",
+   "at": 0.95,
+   "verdict": "supported",
+   "diff": 494.33333333333394
+  },
+  {
+   "param": "trustMean",
+   "status": "estimated",
+   "at": 0.3,
+   "verdict": "supported",
+   "diff": 470.33333333333303
+  },
+  {
+   "param": "trustMean",
+   "status": "estimated",
+   "at": 0.6,
+   "verdict": "supported",
+   "diff": 429.66666666666697
+  },
+  {
+   "param": "spamSensitivityMean",
+   "status": "estimated",
+   "at": 0.4,
+   "verdict": "supported",
+   "diff": 483
+  },
+  {
+   "param": "spamSensitivityMean",
+   "status": "estimated",
+   "at": 0.8,
+   "verdict": "supported",
+   "diff": 521.333333333333
+  },
+  {
+   "param": "privacyConcernMean",
+   "status": "estimated",
+   "at": 0.35,
+   "verdict": "supported",
+   "diff": 435
+  },
+  {
+   "param": "privacyConcernMean",
+   "status": "estimated",
+   "at": 0.75,
+   "verdict": "supported",
+   "diff": 453.33333333333303
+  },
+  {
+   "param": "attentionMedian",
+   "status": "estimated",
+   "at": 10,
+   "verdict": "supported",
+   "diff": 246
+  },
+  {
+   "param": "attentionMedian",
+   "status": "estimated",
+   "at": 60,
+   "verdict": "supported",
+   "diff": 464
+  },
+  {
+   "param": "wtpMedianUsd",
+   "status": "estimated",
+   "at": 1,
+   "verdict": "supported",
+   "diff": 451
+  },
+  {
+   "param": "wtpMedianUsd",
+   "status": "estimated",
+   "at": 10,
+   "verdict": "supported",
+   "diff": 451
+  },
+  {
+   "param": "degreeMean",
+   "status": "estimated",
+   "at": 3,
+   "verdict": "supported",
+   "diff": 420
+  },
+  {
+   "param": "degreeMean",
+   "status": "estimated",
+   "at": 20,
+   "verdict": "supported",
+   "diff": 451.66666666666697
+  },
+  {
+   "param": "focusWeight",
+   "status": "estimated",
+   "at": 0.15,
+   "verdict": "supported",
+   "diff": 343.33333333333303
+  },
+  {
+   "param": "focusWeight",
+   "status": "estimated",
+   "at": 0.6,
+   "verdict": "supported",
+   "diff": 578
+  },
+  {
+   "param": "openBase",
+   "status": "estimated",
+   "at": -2,
+   "verdict": "supported",
+   "diff": 468
+  },
+  {
+   "param": "openBase",
+   "status": "estimated",
+   "at": -0.4,
+   "verdict": "supported",
+   "diff": 361
+  },
+  {
+   "param": "openRelevance",
+   "status": "estimated",
+   "at": 2,
+   "verdict": "supported",
+   "diff": 319.6666666666665
+  },
+  {
+   "param": "openRelevance",
+   "status": "estimated",
+   "at": 6,
+   "verdict": "supported",
+   "diff": 413
+  },
+  {
+   "param": "openTrust",
+   "status": "estimated",
+   "at": 0.4,
+   "verdict": "supported",
+   "diff": 383.66666666666697
+  },
+  {
+   "param": "openTrust",
+   "status": "estimated",
+   "at": 2,
+   "verdict": "supported",
+   "diff": 464.33333333333303
+  },
+  {
+   "param": "openFamiliarity",
+   "status": "estimated",
+   "at": 0.3,
+   "verdict": "supported",
+   "diff": 502
+  },
+  {
+   "param": "openFamiliarity",
+   "status": "estimated",
+   "at": 1.8,
+   "verdict": "supported",
+   "diff": 391
+  },
+  {
+   "param": "langMismatchPenalty",
+   "status": "estimated",
+   "at": 0.5,
+   "verdict": "supported",
+   "diff": 444.33333333333394
+  },
+  {
+   "param": "langMismatchPenalty",
+   "status": "estimated",
+   "at": 2.5,
+   "verdict": "supported",
+   "diff": 395.66666666666606
+  },
+  {
+   "param": "fatiguePerDailyMsg",
+   "status": "estimated",
+   "at": 0.1,
+   "verdict": "supported",
+   "diff": 451
+  },
+  {
+   "param": "fatiguePerDailyMsg",
+   "status": "estimated",
+   "at": 0.5,
+   "verdict": "supported",
+   "diff": 451
+  },
+  {
+   "param": "actBase",
+   "status": "estimated",
+   "at": -6,
+   "verdict": "supported",
+   "diff": 165
+  },
+  {
+   "param": "actBase",
+   "status": "estimated",
+   "at": -3,
+   "verdict": "inconclusive",
+   "diff": 341
+  },
+  {
+   "param": "actRelevance",
+   "status": "estimated",
+   "at": 2,
+   "verdict": "supported",
+   "diff": 108.33333333333348
+  },
+  {
+   "param": "actRelevance",
+   "status": "estimated",
+   "at": 5,
+   "verdict": "supported",
+   "diff": 977.3333333333339
+  },
+  {
+   "param": "actQuality",
+   "status": "estimated",
+   "at": 0.5,
+   "verdict": "supported",
+   "diff": 282.6666666666665
+  },
+  {
+   "param": "actQuality",
+   "status": "estimated",
+   "at": 2.5,
+   "verdict": "supported",
+   "diff": 449.33333333333303
+  },
+  {
+   "param": "actPrivacy",
+   "status": "estimated",
+   "at": 1,
+   "verdict": "supported",
+   "diff": 451
+  },
+  {
+   "param": "actPrivacy",
+   "status": "estimated",
+   "at": 3,
+   "verdict": "supported",
+   "diff": 451
+  },
+  {
+   "param": "spamBase",
+   "status": "estimated",
+   "at": -5,
+   "verdict": "supported",
+   "diff": 418.33333333333303
+  },
+  {
+   "param": "spamBase",
+   "status": "estimated",
+   "at": -3,
+   "verdict": "supported",
+   "diff": 468
+  },
+  {
+   "param": "spamUnsolicited",
+   "status": "estimated",
+   "at": 2,
+   "verdict": "supported",
+   "diff": 451
+  },
+  {
+   "param": "spamUnsolicited",
+   "status": "estimated",
+   "at": 4.5,
+   "verdict": "supported",
+   "diff": 451
+  },
+  {
+   "param": "spamSensitivity",
+   "status": "estimated",
+   "at": 1,
+   "verdict": "supported",
+   "diff": 449.66666666666697
+  },
+  {
+   "param": "spamSensitivity",
+   "status": "estimated",
+   "at": 3,
+   "verdict": "supported",
+   "diff": 484
+  },
+  {
+   "param": "spamFrequency",
+   "status": "estimated",
+   "at": 0.15,
+   "verdict": "supported",
+   "diff": 461.33333333333303
+  },
+  {
+   "param": "spamFrequency",
+   "status": "estimated",
+   "at": 0.6,
+   "verdict": "supported",
+   "diff": 469.33333333333394
+  },
+  {
+   "param": "spamRelevance",
+   "status": "estimated",
+   "at": 1,
+   "verdict": "supported",
+   "diff": 413
+  },
+  {
+   "param": "spamRelevance",
+   "status": "estimated",
+   "at": 4,
+   "verdict": "supported",
+   "diff": 477.33333333333303
+  },
+  {
+   "param": "shareBase",
+   "status": "estimated",
+   "at": -5,
+   "verdict": "supported",
+   "diff": 451
+  },
+  {
+   "param": "shareBase",
+   "status": "estimated",
+   "at": -3,
+   "verdict": "supported",
+   "diff": 451
+  },
+  {
+   "param": "shareRelevance",
+   "status": "estimated",
+   "at": 1.5,
+   "verdict": "supported",
+   "diff": 451
+  },
+  {
+   "param": "shareRelevance",
+   "status": "estimated",
+   "at": 4.5,
+   "verdict": "supported",
+   "diff": 451
+  },
+  {
+   "param": "shareQuality",
+   "status": "estimated",
+   "at": 0.5,
+   "verdict": "supported",
+   "diff": 451
+  },
+  {
+   "param": "shareQuality",
+   "status": "estimated",
+   "at": 2.5,
+   "verdict": "supported",
+   "diff": 451
+  },
+  {
+   "param": "retryAfterMultiplier",
+   "status": "estimated",
+   "at": 1,
+   "verdict": "supported",
+   "diff": 451
+  },
+  {
+   "param": "retryAfterMultiplier",
+   "status": "estimated",
+   "at": 4,
+   "verdict": "supported",
+   "diff": 2626.6666666666665
+  },
+  {
+   "param": "safety",
+   "status": "estimated",
+   "at": 0.7,
+   "verdict": "inconclusive",
+   "diff": 148.33333333333303
+  },
+  {
+   "param": "safety",
+   "status": "estimated",
+   "at": 1,
+   "verdict": "supported",
+   "diff": 551.333333333333
+  },
+  {
+   "param": "latencyMedianMs",
+   "status": "estimated",
+   "at": 50,
+   "verdict": "inconclusive",
+   "diff": 225.66666666666697
+  },
+  {
+   "param": "latencyMedianMs",
+   "status": "estimated",
+   "at": 500,
+   "verdict": "supported",
+   "diff": 267
+  },
+  {
+   "param": "latencySigma",
+   "status": "estimated",
+   "at": 0.3,
+   "verdict": "supported",
+   "diff": 398.66666666666697
+  },
+  {
+   "param": "latencySigma",
+   "status": "estimated",
+   "at": 1,
+   "verdict": "supported",
+   "diff": 473.33333333333303
+  },
+  {
+   "param": "transientErrorRate",
+   "status": "estimated",
+   "at": 0.0005,
+   "verdict": "supported",
+   "diff": 505.66666666666697
+  },
+  {
+   "param": "transientErrorRate",
+   "status": "estimated",
+   "at": 0.02,
+   "verdict": "supported",
+   "diff": 409.66666666666697
+  },
+  {
+   "param": "organicReachFactor",
+   "status": "unknown",
+   "at": 0.2,
+   "verdict": "supported",
+   "diff": 451
+  },
+  {
+   "param": "organicReachFactor",
+   "status": "unknown",
+   "at": 3,
+   "verdict": "supported",
+   "diff": 451
+  }
+ ],
+ "depends_on": [],
+ "weakened_by": [
+  "actBase",
+  "safety",
+  "latencyMedianMs"
+ ],
+ "uncertainty": [
+  "Monte Carlo uncertainty: 95% interval for the difference 318 to 523 over 5 replications.",
+  "Parameter uncertainty: 35 of 35 parameters are estimated or unknown; 0 change the verdict within their ranges.",
+  "Model uncertainty: the mechanism itself is a simplification; see limitations."
+ ],
+ "limitations": [
+  "Combines the limitations of both component models.",
+  "Assumes every subscriber opted in, as the platform rules require.",
+  "This is a simulation. It is not evidence about the real world until compared with real observations."
+ ],
+ "recommendations": [
+  "Among compliant arms, \"targeted_queue\" has the best timely_actions in simulation (5330).",
+  "Treat this as a hypothesis worth a small consented real-world test, not as a fact."
+ ],
+ "validation": [
+  "On the next real alert to opted-in subscribers, log delivery time per message, 429s, opens and actions; compare timely actions with the predicted interval."
+ ],
+ "compliance": [],
+ "cost": {
+  "compute_ms": 180323,
+  "simulated_events": 80147856,
+  "model_calls": 0,
+  "usd": 0,
+  "stopped_by_budget": false
+ }
+}

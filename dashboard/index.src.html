@@ -1,6 +1,6 @@
 <title>Invention OS</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<link rel="manifest" href="manifest.webmanifest">
+<link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">
 <meta name="theme-color" content="#0a0c10">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -201,6 +201,7 @@ table.st thead{display:none}.it.role{grid-template-columns:minmax(0,1fr) auto}.i
     <div class="top">
       <h1 id="ttl"></h1>
       <span class="mode" id="mode"><span class="pulse"></span><span id="modetx"></span></span>
+      <select class="ctl" id="psel" aria-label="Project" hidden></select>
       <select class="ctl" id="msel" aria-label="Mission"></select>
       <button class="ctl lang" id="lang"></button>
       <button class="ctl" id="theme" aria-label="Colour theme"></button>
@@ -359,7 +360,30 @@ window.IOS_AR={
 "blind spot (question)":"نقطة عمياء (سؤال)","blind spot (assumption)":"نقطة عمياء (افتراض)","blind spot (opportunity)":"نقطة عمياء (فرصة)","uncovered niches":"مجالات غير مغطاة","patent check":"فحص براءات الاختراع","patent check unavailable":"فحص البراءات غير متاح","patent search failed":"فشل البحث في البراءات","method change on trial (autonomous)":"تعديل منهجية قيد التجربة (تلقائي)","policy changed":"تغيّرت السياسة",
 "radar findings":"نتائج الرادار","proposal open":"مقترح مفتوح","proposal awaiting_approval":"مقترح بانتظار الموافقة","proposal rejected":"مقترح مرفوض","proposal dropped":"مقترح مُسقط","adopted":"اعتُمد","adopted strategy":"اعتُمدت استراتيجية","rollback":"تراجع","evolution run":"تشغيل التطوّر","autonomy policy changed":"تغيّرت سياسة الاستقلالية","method trial started":"بدأت تجربة منهجية","approved proposal":"وافق على مقترح","rejected proposal":"رفض مقترحًا",
 "evolution":"تطوّر","model":"نموذج","strategy":"استراتيجية","method":"منهجية","feature":"ميزة","architecture":"بنية","permission":"صلاحية","spend":"إنفاق",
-"Theme: auto":"السمة: تلقائية","Theme: dark":"السمة: داكنة","Theme: light":"السمة: فاتحة","Gen":"الجيل"
+"Projects":"المشاريع","Security":"الأمان","Each project has its own objectives, budget, documents and sharing rules":"لكل مشروع أهدافه وميزانيته ووثائقه وقواعد مشاركته","Who can sign in, from which devices, and what happened":"من يمكنه تسجيل الدخول، ومن أي أجهزة، وما الذي حدث",
+"All projects":"كل المشاريع","Project":"المشروع","(archived)":"(مؤرشف)","archived":"مؤرشف","Archived":"مؤرشف",
+"Isolated":"معزول","Shares nothing and receives nothing":"لا يشارك شيئًا ولا يستقبل شيئًا","Shares":"يشارك","Other projects may use its findings":"يمكن للمشاريع الأخرى استخدام نتائجه","Receives":"يستقبل","May use findings from sharing projects":"يمكنه استخدام نتائج المشاريع المشارِكة","Shares and receives":"يشارك ويستقبل","Findings flow both ways with sharing projects":"تنتقل النتائج في الاتجاهين مع المشاريع المشارِكة",
+"Repository":"مستودع","Document":"وثيقة","Paper":"ورقة علمية","File":"ملف","Note":"ملاحظة",
+"Budget":"الميزانية","per day":"يوميًا","model calls per day":"استدعاء للنماذج يوميًا","Uses the global limits":"يستخدم الحدود العامة","Spent today":"المُنفَق اليوم","Not reported":"غير متوفر من المحرك","model calls":"استدعاء للنماذج","Missions":"المهام","None yet":"لا شيء بعد","Documents":"الوثائق","Repositories":"المستودعات",
+"Documents and connections":"الوثائق والروابط","Edit":"تعديل","New mission here":"مهمة جديدة هنا","Archive":"أرشفة","Resume":"استئناف","Archiving pauses this project's missions. Resuming restarts them.":"الأرشفة توقف مهام هذا المشروع مؤقتًا، والاستئناف يعيد تشغيلها.",
+"Close":"إغلاق","Loading…":"جارٍ التحميل…","Delete":"حذف","No documents yet":"لا توجد وثائق بعد","Import text, a GitHub repository or a web page below. The lab reads them on its next cycle.":"استورد نصًا أو مستودع GitHub أو صفحة ويب أدناه، وسيقرؤها المختبر في دورته التالية.",
+"Connections to other projects":"الروابط مع المشاريع الأخرى","No connections yet":"لا توجد روابط بعد","This project is isolated. Set sharing to share or receive to let findings connect across projects.":"هذا المشروع معزول. اضبط المشاركة على «يشارك» أو «يستقبل» لتتصل النتائج بين المشاريع.","The lab records a connection when a finding here supports work in another project.":"يسجّل المختبر رابطًا عندما تدعم نتيجة هنا عملًا في مشروع آخر.",
+"Import":"استيراد","Kind":"النوع","Title":"العنوان","Brand guidelines":"إرشادات الهوية","Link (GitHub owner/name, or https)":"الرابط (GitHub بصيغة owner/name، أو https)","Or paste the text":"أو الصق النص","Or read a text file (txt, md, csv, json)":"أو اقرأ ملفًا نصيًا (txt, md, csv, json)","PDF is not supported yet.":"ملفات PDF غير مدعومة بعد.","PDF is not supported yet":"ملفات PDF غير مدعومة بعد",
+"New project":"مشروع جديد","Description":"الوصف","Objectives, one per line":"الأهداف، هدف في كل سطر","Sharing with other projects":"المشاركة مع المشاريع الأخرى","Model calls per day":"استدعاءات النماذج يوميًا","global":"عام","GitHub repositories, read-only, one per line as owner/name":"مستودعات GitHub للقراءة فقط، واحد في كل سطر بصيغة owner/name","Leave the limits empty to use the global limits. Projects never exceed them.":"اترك الحدود فارغة لاستخدام الحدود العامة. لا يتجاوزها أي مشروع.","Create project":"إنشاء المشروع","Save project":"حفظ المشروع","Cancel":"إلغاء",
+"Each project keeps its own memory. Findings cross between projects only when both sides allow sharing.":"لكل مشروع ذاكرته الخاصة. لا تنتقل النتائج بين المشاريع إلا إذا سمح الطرفان بالمشاركة.","No projects yet":"لا توجد مشاريع بعد","Create one to give missions their own objectives, budget and documents.":"أنشئ مشروعًا لتمنح المهام أهدافها وميزانيتها ووثائقها الخاصة.",
+"Repositories this mission reads":"المستودعات التي تقرؤها هذه المهمة","read-only; the Explorer records what it can and cannot do":"للقراءة فقط؛ يسجّل المستكشف ما يمكنه وما لا يمكنه فعله","Add its GitHub repo to a project above.":"أضف مستودع GitHub الخاص به إلى أحد المشاريع أعلاه.",
+"This mission":"هذه المهمة","This project":"هذا المشروع","All shared projects":"كل المشاريع المشارِكة","Search scope":"نطاق البحث",
+"Give the project a name":"أعطِ المشروع اسمًا","Give each repo as owner/name":"اكتب كل مستودع بصيغة owner/name","Project created":"أُنشئ المشروع","Project saved":"حُفظ المشروع","Project archived; its missions are paused":"أُرشف المشروع وأُوقفت مهامه مؤقتًا","Project resumed":"استُؤنف المشروع","Paste text, choose a file or give a link":"الصق نصًا أو اختر ملفًا أو أعطِ رابطًا","Links must start with https://, or be a GitHub owner/name":"يجب أن يبدأ الرابط بـ https:// أو يكون بصيغة owner/name من GitHub","Imported; the lab reads it next cycle":"تم الاستيراد، وسيقرؤه المختبر في الدورة التالية","Document deleted":"حُذفت الوثيقة","That file is over 2 MB":"حجم الملف يتجاوز 2 ميغابايت",
+"Limits across all projects":"الحدود لكل المشاريع","Save global limits":"حفظ الحدود العامة","Paid models stay off while the daily limit is 0.":"تبقى النماذج المدفوعة معطّلة ما دام الحد اليومي صفرًا.","Paid models may run up to this limit.":"يمكن للنماذج المدفوعة العمل حتى هذا الحد.","Global limits saved":"حُفظت الحدود العامة","Confidential mission":"مهمة سرية","No external model provider sees this mission":"لا يطّلع أي مزوّد نماذج خارجي على هذه المهمة",
+"Signed in":"تسجيل دخول","Failed sign-in":"فشل تسجيل الدخول","Locked out":"قُفل الدخول","Suspicious":"مشبوه","Signed out":"تسجيل خروج","Passkey added":"أُضيف مفتاح مرور","Access denied":"رُفض الوصول",
+"Available when connected to your engine":"متاح عند الاتصال بمحركك","Sessions, passkeys and sign-in history come from your engine. Sign-in uses passkeys on the engine's own sign-in page.":"الجلسات ومفاتيح المرور وسجل الدخول تأتي من محركك. يتم الدخول بمفاتيح المرور عبر صفحة الدخول الخاصة بالمحرك.",
+"Sign-in protection":"حماية الدخول","Active passkeys":"مفاتيح المرور الفعّالة","Signed-in devices":"الأجهزة المسجَّل دخولها","Recovery codes left":"رموز الاسترداد المتبقية","Failed sign-ins (shown)":"محاولات دخول فاشلة (المعروضة)","Cloudflare Access":"Cloudflare Access","On":"مفعّل","Not configured":"غير مُعدّ","Passkeys still protect the lab. Access adds a second gate in front of it.":"مفاتيح المرور تحمي المختبر على أي حال، وAccess يضيف بوابة ثانية أمامه.","Sessions":"الجلسات","Lockout":"القفل",
+"Sign out all other devices":"تسجيل الخروج من كل الأجهزة الأخرى","Unknown device":"جهاز غير معروف","This device":"هذا الجهاز","Sign out":"تسجيل الخروج","No sessions reported":"لا توجد جلسات","Passkeys":"مفاتيح المرور","Passkey":"مفتاح مرور","Revoked":"مُلغى","Revoke":"إلغاء","You cannot revoke your last passkey":"لا يمكنك إلغاء آخر مفتاح مرور","No passkeys":"لا توجد مفاتيح مرور","Add a passkey on this device":"إضافة مفتاح مرور على هذا الجهاز","Work laptop":"حاسوب العمل","Add":"إضافة","For another device, open the sign-in page there and use a recovery code.":"لجهاز آخر، افتح صفحة الدخول عليه واستخدم رمز استرداد.",
+"Recovery codes":"رموز الاسترداد","Shown once.":"تُعرض مرة واحدة.","Store these offline, for example on paper. Your old codes no longer work.":"احفظها خارج الإنترنت، على ورق مثلًا. رموزك القديمة لم تعد صالحة.","Copy":"نسخ","I stored them":"حفظتها","This replaces every existing code. Generate new codes?":"سيحل هذا محل كل الرموز الحالية. هل تريد إنشاء رموز جديدة؟","Generate new codes":"إنشاء رموز جديدة","Running low.":"أوشكت على النفاد.","Sign-in history":"سجل الدخول","No sign-ins recorded":"لا توجد عمليات دخول مسجّلة",
+"Device signed out":"سُجّل خروج الجهاز","All other devices signed out":"سُجّل الخروج من كل الأجهزة الأخرى","Passkey revoked":"أُلغي مفتاح المرور","Copied":"تم النسخ","Copy failed; select the codes instead":"تعذّر النسخ، حدّد الرموز يدويًا","This browser does not support passkeys":"هذا المتصفح لا يدعم مفاتيح المرور","Passkey creation was cancelled":"أُلغي إنشاء مفتاح المرور",
+"passkey":"مفتاح مرور","recovery":"رمز استرداد",
+"read document":"قرأ وثيقة","cross-project evidence":"دليل من مشروع آخر","cross-project connection":"رابط بين مشروعين","project archived":"أُرشف المشروع","project created":"أُنشئ المشروع","global budget changed":"تغيّرت الميزانية العامة","passkey added (bootstrap)":"أُضيف مفتاح مرور (الإعداد الأول)","passkey added (add)":"أُضيف مفتاح مرور (إضافة)","passkey added (recovery)":"أُضيف مفتاح مرور (استرداد)","recovery codes generated":"أُنشئت رموز استرداد","session revoked":"أُلغيت جلسة","all other sessions revoked":"أُلغيت كل الجلسات الأخرى","passkey revoked":"أُلغي مفتاح مرور",
+"Each code signs you in once on a new device.":"كل رمز يتيح لك الدخول مرة واحدة على جهاز جديد.","Theme: auto":"السمة: تلقائية","Theme: dark":"السمة: داكنة","Theme: light":"السمة: فاتحة","Gen":"الجيل"
 };
 window.IOS_AR_PATTERNS=[
 [/^(\d+) missions? · cycle (\d+)$/,(m,a,b)=>`${a} مهمة · الدورة ${b}`],
@@ -406,6 +430,17 @@ window.IOS_AR_PATTERNS=[
 [/^since (.+)$/,(m,a)=>`منذ ${a}`],
 [/^The engine refused it \((.+)\)$/,(m,a)=>`رفض المحرك الطلب (${a})`],
 [/^Build on: (.+)$/,(m,a)=>`البناء على: ${a}`],
+[/^(\d+) active · (\d+) archived$/,(m,a,b)=>`${a} نشط · ${b} مؤرشف`],
+[/^Edit (.+)$/,(m,a)=>`تعديل ${a}`],
+[/^(.+): documents and connections$/,(m,a)=>`${a}: الوثائق والروابط`],
+[/^(\d+) left$/,(m,a)=>`${a} متبقية`],
+[/^Added (.+?) · last used (.+)$/,(m,a,b)=>`أُضيف ${a} · آخر استخدام ${b}`],
+[/^Added (.+)$/,(m,a)=>`أُضيف ${a}`],
+[/^Signed in (.+?) · last seen (.+)$/,(m,a,b)=>`دخل ${a} · آخر ظهور ${b}`],
+[/^Last at most (\d+) days, and end after (\S+) idle days\.$/,(m,a,b)=>`تدوم ${a} يومًا كحد أقصى، وتنتهي بعد ${b} أيام خمول.`],
+[/^Sign-in locks after (\d+) failed attempts in an hour\.$/,(m,a)=>`يُقفل الدخول بعد ${a} محاولات فاشلة خلال ساعة.`],
+[/^(\w+): (Shares nothing and receives nothing|Other projects may use its findings|May use findings from sharing projects|Findings flow both ways with sharing projects)$/,(m,a,b)=>`${window.IOS_AR[a]||a}: ${window.IOS_AR[b]}`],
+[/^Shares and receives: (.+)$/,(m,a)=>`يشارك ويستقبل: ${window.IOS_AR[a]||a}`],
 [/^active: v(.+?) · last run (.+)$/,(m,a,b)=>`النشط: v${a} · آخر تشغيل ${b}`],
 [/^active: v(.+)$/,(m,a)=>`النشط: v${a}`],
 [/^ · last run (.+)$/,(m,a)=>` · آخر تشغيل ${a}`],
@@ -414,7 +449,7 @@ window.IOS_AR_PATTERNS=[
 [/^wins · (.*)$/,(m,a)=>`انتصارات · ${a}`],
 [/^(.+), ([A-Z][a-z]+(?: [a-z]+)?)$/,(m,a,b)=>window.IOS_AR[b]!==undefined?`${a}، ${window.IOS_AR[b]}`:m]
 ];
-window.IOS_AR_PARTS=[[' · from ',' · مستوحاة من '],['Starting from the verified finding "','انطلاقًا من النتيجة الموثّقة «'],['", find the most valuable way to use it, and measure it.','»، ابحث عن أنفع طريقة لاستخدامها وقِس أثرها.']];
+window.IOS_AR_PARTS=[[' (archived)',' (مؤرشف)'],[' · from ',' · مستوحاة من '],['Starting from the verified finding "','انطلاقًا من النتيجة الموثّقة «'],['", find the most valuable way to use it, and measure it.','»، ابحث عن أنفع طريقة لاستخدامها وقِس أثرها.']];
 </script>
 
 <script>
@@ -433,6 +468,7 @@ radar:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M1
 vault:'<ellipse cx="12" cy="5.5" rx="8" ry="2.5"/><path d="M4 5.5v13c0 1.4 3.6 2.5 8 2.5s8-1.1 8-2.5v-13M4 12c0 1.4 3.6 2.5 8 2.5s8-1.1 8-2.5"/>',
 evolution:'<path d="M4 18c4 0 4-12 8-12s4 12 8 12"/><path d="M17 6h3v3"/><path d="M20 6l-4 4"/>',
 projects:'<rect x="3" y="4" width="8" height="7" rx="1.5"/><rect x="13" y="4" width="8" height="7" rx="1.5"/><rect x="8" y="14" width="8" height="7" rx="1.5"/><path d="M7 11v1.5h10V11M12 12.5V14"/>',
+security:'<path d="M12 3 5 6v5c0 4.5 3 8.5 7 10 4-1.5 7-5.5 7-10V6z"/><path d="m9 12 2 2 4-4"/>',
 controls:'<path d="M5 4v6M5 14v6M12 4v3M12 11v9M19 4v9M19 17v3"/><circle cx="5" cy="12" r="2"/><circle cx="12" cy="9" r="2"/><circle cx="19" cy="15" r="2"/>',
 more:'<circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/>'};
 const MODS=[
@@ -445,7 +481,8 @@ const MODS=[
 ['radar','Technology Radar','Research','Sources the lab has read or is allowed to read, and what it still needs to find'],
 ['vault','Knowledge Vault','Memory','Every claim, failure and cycle record, permanently'],
 ['evolution','System Evolution','Memory','Which methods produce verified results, and changes the lab proposes to itself'],
-['projects','Project Hub','Lab','Existing projects the lab may inspect, read-only'],
+['projects','Projects','Lab','Each project has its own objectives, budget, documents and sharing rules'],
+['security','Security','Lab','Who can sign in, from which devices, and what happened'],
 ['controls','Controls','Lab','Permissions, budget, approvals, schedule and the emergency stop']];
 const TABS=['command','missions','tree','discoveries'];
 const ST={verified:['Verified','emer'],assumption:['Assumption','blue'],refuted:['Refuted','coral'],speculation:['Speculation','vio'],hypothesis:['Hypothesis','vio'],
@@ -476,10 +513,12 @@ const LC={del:'var(--blue)',ev:'var(--emer)',chal:'var(--coral)',comp:'var(--vio
 /* ---------- state ---------- */
 let S=null,LIVE=false,MID=null,cur='command',STALE=null;
 const FIX=JSON.parse($('fixture').textContent);
-const ui={hyp:null,exp:null,agent:'devils_advocate',claim:null,src:0,evi:true,col:new Set(),vtab:'claims',vq:'',cmp:[],dfilter:'all'};
+const ENG=location.protocol.startsWith('http')&&!/(^|\.)(claude|claudeusercontent|anthropic)\.(ai|com)$/.test(location.hostname);
+const toLogin=r=>{if(r&&r.status===401&&ENG){location.href='login';return true}return false};
+const ui={scope:'mission',pjs:null,pjsel:null,pjd:null,pjedit:null,sec:null,rcodes:null,rcask:false,proj:null,hyp:null,exp:null,agent:'devils_advocate',claim:null,src:0,evi:true,col:new Set(),vtab:'claims',vq:'',cmp:[],dfilter:'all'};
 let D={};
 const store={get(k,d){try{const v=localStorage.getItem('ios.'+k);return v?JSON.parse(v):d}catch{return d}},set(k,v){try{localStorage.setItem('ios.'+k,JSON.stringify(v))}catch{}}};
-let marks=store.get('marks',[]);
+let marks=store.get('marks',[]);ui.proj=store.get('proj',null);
 let LANG=store.get('lang','ar');const RTL=()=>LANG==='ar';
 function trS(str){if(LANG!=='ar'||str==null)return str;const t=String(str).trim();if(!t)return str;let out=window.IOS_AR[t];
  if(out===undefined){for(const[re,f]of window.IOS_AR_PATTERNS){const m=t.match(re);if(m){out=f(...m);break}}}
@@ -513,17 +552,18 @@ function derive(){
 }
 async function load(mid){
  try{
-  const r=await fetch('api/state'+(mid?'?mission='+encodeURIComponent(mid):''),{credentials:'same-origin',headers:{accept:'application/json'}});
+  const q=new URLSearchParams();if(mid)q.set('mission',mid);if(ui.proj)q.set('project',ui.proj);
+  const r=await fetch('api/state'+(q.toString()?'?'+q:''),{credentials:'same-origin',headers:{accept:'application/json'}});if(toLogin(r))return;
   const ct=r.headers.get('content-type')||'';
   if(!r.ok||!ct.includes('json'))throw 0;
   const j=await r.json();if(!j||!Array.isArray(j.missions))throw 0;
   S=j;LIVE=true;STALE=null;
   const sl=j.settings?.ui_lang;if((sl==='ar'||sl==='en')&&store.get('lang',null)===null&&sl!==LANG){LANG=sl;applyLang()}
  }catch(e){if(LIVE){STALE=STALE||new Date()}else{S=JSON.parse(JSON.stringify(FIX));LIVE=false}}
- MID=S.mission?.id;derive();render();if(cur==='evolution')loadEvo();
+ MID=S.mission?.id;derive();render();if(cur==='evolution')loadEvo();if(cur==='projects')loadPj();if(cur==='security')loadSec();
 }
 async function act(path,body,demo,msg){
- if(LIVE){try{const r=await fetch(path,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(body||{})});if(!r.ok)throw new Error(r.status);toast(msg||'Sent to the engine');await load(MID)}catch(e){toast('The engine refused it ('+e.message+')')}}
+ if(LIVE){try{const r=await fetch(path,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(body||{})});if(toLogin(r))return;if(!r.ok){let m=r.status;try{const j=await r.json();if(j&&j.error)m=j.error}catch{}throw new Error(m)}toast(msg||'Sent to the engine');await load(MID)}catch(e){toast('The engine refused it ('+e.message+')')}}
  else if(FIX.empty){toast('The engine is unreachable, so nothing was sent')}
  else{demo&&demo();derive();render();toast('Sample data: nothing was sent to an engine')}
 }
@@ -548,7 +588,9 @@ function shell(){
  $('sheet').innerHTML=MODS.filter(m=>!TABS.includes(m[0])).map(([k,name])=>`<button class="nav" data-v="${k}" aria-current="${k===cur}">${P(IC[k])}${name}</button>`).join('');
  const M=MODS.find(m=>m[0]===cur);
  $('ttl').innerHTML=esc(M[1])+`<small>${esc(M[3])}</small>`;
- $('msel').innerHTML=(S.missions||[]).map(m=>`<option value="${esc(m.id)}" ${m.id===MID?'selected':''}>${esc(m.title)}</option>`).join('')+`<option value="__new">+ New mission</option>`;
+ const pjl=PJ();$('psel').hidden=!(pjl.length>1||ui.proj);$('psel').innerHTML=`<option value="">All projects</option>`+pjl.map(x=>`<option value="${esc(x.id)}" ${x.id===ui.proj?'selected':''}>${esc(x.name)}${x.status==='archived'?' (archived)':''}</option>`).join('');
+ const pf=!LIVE&&ui.proj?new Set((pjl.find(x=>x.id===ui.proj)?.missions||[]).map(x=>x.id)):null;
+ $('msel').innerHTML=(S.missions||[]).filter(m=>!pf||pf.has(m.id)).map(m=>`<option value="${esc(m.id)}" ${m.id===MID?'selected':''}>${esc(m.title)}</option>`).join('')+`<option value="__new">+ New mission</option>`;
  $('mode').className='mode'+(LIVE?' live':'');
  $('modetx').textContent=LIVE?(STALE?'Connection lost':'Live from your engine'):FIX.empty?'Engine unreachable':'Engine unreachable: sample data';
  const stop=S.emergency_stop==='on';$('stop').setAttribute('aria-pressed',stop);$('stop').textContent=stop?'Stopped. Resume':'Emergency stop';
@@ -557,14 +599,14 @@ function shell(){
 }
 function render(){
  shell();
- $('view').innerHTML=S.mission?V[cur]():V.nomission();
+ $('view').innerHTML=(S.mission||(LIVE&&['projects','security'].includes(cur)))?V[cur]():V.nomission();
  ro.disconnect();document.querySelectorAll('.fig').forEach(f=>ro.observe(f));
  drawAll();
  tr(document.body);
 }
 const ro=new ResizeObserver(()=>drawAll());
 function drawAll(){document.querySelectorAll('.fig').forEach(f=>{const fn=DRAW[f.dataset.draw];if(fn){fn(f);tr(f)}})}
-function go(k){if(!MODS.some(m=>m[0]===k))k='command';cur=k;$('sheet').classList.remove('open');render();scrollTo(0,0);if(k==='evolution')loadEvo()}
+function go(k){if(!MODS.some(m=>m[0]===k))k='command';cur=k;$('sheet').classList.remove('open');render();scrollTo(0,0);if(k==='evolution')loadEvo();if(k==='projects')loadPj();if(k==='security')loadSec()}
 
 /* ---------- views ---------- */
 const ORIGIN={analysis:'Analysis',blind_spot:'Blind spot',research:'Research',feasibility:'Feasibility',contradiction:'Contradiction',seed:'Seed'};
@@ -574,6 +616,7 @@ const LOCKED=['architecture','permission','spend'];
 const composer=()=>` <div class="card c7" id="composer"><h2>New mission <span class="s">describe any problem; the Chief Scientist turns it into research questions on the first cycle</span></h2>
  <label class="f" for="nm-t">Name</label><input class="inp" id="nm-t" placeholder="Cheaper live monitoring for the CRM">
  <label class="f" for="nm-p">Problem, in plain words</label><textarea class="inp" id="nm-p" placeholder="What must be true when this is solved, and how will you know?"></textarea>
+ ${PJ().length?`<label class="f" for="nm-pj">Project</label><select class="inp" id="nm-pj">${PJ().filter(x=>x.status!=='archived').map(x=>`<option value="${esc(x.id)}" ${x.id===(ui.newpj||ui.proj)?'selected':''}>${esc(x.name)}</option>`).join('')}</select>`:''}
  <label class="f" for="nm-c">Hard constraints, one per line</label><textarea class="inp" id="nm-c" style="min-height:70px">Budget is 0: anything paid is blocked unless approved.
 Existing projects are read-only.</textarea>
  <div class="btns" style="margin-top:10px"><button class="b p" id="nm-go">Create mission</button><span class="mut small" style="align-self:center">Starts at $0, with live and prototype experiments gated.</span></div></div>
@@ -736,14 +779,14 @@ V.vault=()=>{
  const q=ui.vq.toLowerCase(),f=t=>!q||t.toLowerCase().includes(q);
  const tabs=[['claims','Claims '+D.C.length],['fail','Failure memory '+D.H.filter(h=>['blocked','rejected'].includes(h.status)).length],['records','Cycle records'],['sources','Sources '+D.SRC.length]];
  let body='';
- const sr=ui.sres&&ui.vq?`<div class="card" style="margin-bottom:12px;background:var(--bg)"><h2>Memory search <span class="s">${ui.sres.claims.length+ui.sres.hypotheses.length+ui.sres.history.length} matches in the engine</span></h2>${ui.sres.claims.map(c=>`<div class="row"><div>${esc(c.text)}<p class="mono">${esc(c.capability)}</p></div>${bd(c.status)}</div>`).join('')}${ui.sres.hypotheses.map(h=>`<div class="row"><div>${esc(h.title)}<p>${esc(h.status_reason||h.mechanism||'')}</p></div>${bd(h.status)}</div>`).join('')}${ui.sres.history.map(h=>`<div class="row"><div>Cycle ${h.cycle}: ${esc(h.summary)}</div></div>`).join('')}</div>`:'';
+ const sr=ui.sres&&ui.vq?`<div class="card" style="margin-bottom:12px;background:var(--bg)"><h2>Memory search <span class="s">${(ui.sres.claims||[]).length+(ui.sres.hypotheses||[]).length+(ui.sres.history||[]).length+(ui.sres.documents||[]).length} matches in the engine</span></h2>${(ui.sres.documents||[]).map(d=>`<div class="row"><div>${d.url?`<a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.title)}</a>`:esc(d.title)}<p>${esc(d.excerpt||'')}</p><p class="small">${esc(PJ().find(x=>x.id===d.project_id)?.name||'')}</p></div><span class="tagw">${esc(DOCK[d.kind]||d.kind)}</span></div>`).join('')}${(ui.sres.claims||[]).map(c=>`<div class="row"><div>${esc(c.text)}<p class="mono">${esc(c.capability)}</p></div>${bd(c.status)}</div>`).join('')}${(ui.sres.hypotheses||[]).map(h=>`<div class="row"><div>${esc(h.title)}<p>${esc(h.status_reason||h.mechanism||'')}</p></div>${bd(h.status)}</div>`).join('')}${(ui.sres.history||[]).map(h=>`<div class="row"><div>Cycle ${h.cycle}: ${esc(h.summary)}</div></div>`).join('')}</div>`:'';
  if(ui.vtab==='claims'){const rows=D.C.filter(c=>f(c.text+' '+c.capability+' '+(c.quote||'')));
   body=`<div class="grid"><div class="c8"><div class="scroll"><table class="st"><thead><tr><th>Id</th><th>Status</th><th>Effect</th><th>Claim</th><th>Capability</th></tr></thead><tbody>${rows.map(c=>`<tr data-claim="${c.id}" style="cursor:pointer;${c.id===ui.claim?'background:var(--raise)':''}"><td data-l="Id" class="mono">${D.cn[c.id]}</td><td data-l="Status">${bd(c.status)}</td><td data-l="Effect">${esc(c.effect)}</td><td data-l="Claim">${esc(c.text)}</td><td data-l="Capability" class="mono" style="font-size:12px;overflow-wrap:anywhere">${esc(c.capability)}</td></tr>`).join('')||`<tr><td colspan="5" class="mut">No claim matches.</td></tr>`}</tbody></table></div></div>
   <div class="c4"><div class="fig" data-draw="kg" style="min-height:300px"></div><p class="mut small">Sources on the left, the claim in the middle, hypotheses that depend on it on the right. Tap a row to re-centre.</p></div></div>`;}
  if(ui.vtab==='fail')body=`<div class="scroll"><table class="st"><thead><tr><th>Id</th><th>Tried</th><th>Outcome</th><th>Why</th><th>Reopens only if</th></tr></thead><tbody>${D.H.filter(h=>['blocked','rejected'].includes(h.status)&&f(h.title+' '+h.status_reason)).map(h=>`<tr><td data-l="Id" class="mono">${D.hn[h.id]}</td><td data-l="Tried">${esc(h.title)}</td><td data-l="Outcome">${bd(h.status)}</td><td data-l="Why">${esc(h.status_reason)}</td><td data-l="Reopens if">${h.status==='blocked'?'Evidence about '+(h.proof||[]).map(p=>`<span class="cap">${esc(p.capability)}</span>`).join(' ')+' changes':'New evidence answers the critique'}</td></tr>`).join('')}</tbody></table></div><p class="mut small">The Memory agent suppresses any new idea that repeats one of these without new evidence.</p>`;
  if(ui.vtab==='records')body=(S.history||[]).map(h=>`<div class="row"><div><b>Cycle ${h.cycle}</b> ${esc(h.summary)}</div><span class="mut small">${ago(h.created_at)}</span></div>`).join('')+((S.decisions||[]).filter(d=>f(d.action+' '+d.rationale)).map(d=>`<div class="row"><div><b style="font-weight:500">${esc(role(d.agent))}</b> ${esc(d.action)}<p>${esc(d.rationale)}</p></div><span class="mut small">cycle ${d.cycle}</span></div>`).join(''));
  if(ui.vtab==='sources')body=`<div class="scroll"><table class="st"><thead><tr><th>Id</th><th>Kind</th><th>URL</th><th>Retrieved</th></tr></thead><tbody>${D.SRC.filter(s=>f(s.url+' '+(s.excerpt||''))).map(s=>`<tr><td data-l="Id" class="mono">${D.sn[s.id]}</td><td data-l="Kind">${esc(s.kind)}</td><td data-l="URL"><a href="${esc(s.url)}" rel="noopener">${esc(s.url)}</a></td><td data-l="Retrieved">${ago(s.retrieved_at)}</td></tr>`).join('')}</tbody></table></div>`;
- return `<div class="card"><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><input class="inp" id="vq" type="search" style="flex:1 1 260px" placeholder="Search claims, failures, records and sources" value="${esc(ui.vq)}" aria-label="Search the vault">${LIVE?`<a class="b" href="api/export" style="text-decoration:none;display:inline-flex;align-items:center">Export everything (JSON)</a>`:`<button class="b" disabled title="Available when served by your engine">Export everything (JSON)</button>`}</div>
+ return `<div class="card"><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><input class="inp" id="vq" type="search" style="flex:1 1 260px" placeholder="Search claims, failures, records and sources" value="${esc(ui.vq)}" aria-label="Search the vault"><div class="seg" role="group" aria-label="Search scope">${[['mission','This mission'],['project','This project'],['global','All shared projects']].map(([k,n])=>`<button data-scope="${k}" aria-pressed="${ui.scope===k}" ${LIVE?'':'disabled title="Available when connected to your engine"'}>${n}</button>`).join('')}</div>${LIVE?`<a class="b" href="api/export" style="text-decoration:none;display:inline-flex;align-items:center">Export everything (JSON)</a>`:`<button class="b" disabled title="Available when served by your engine">Export everything (JSON)</button>`}</div>
  ${sr}<div class="chips">${tabs.map(([k,n])=>`<button class="chip" data-vt="${k}" aria-pressed="${ui.vtab===k}">${n}</button>`).join('')}</div>${body}
  <p class="mut small" style="margin-top:12px">Stored as plain SQL tables (D1/SQLite) and exportable as JSON, so the knowledge outlives any model, framework or host. Search matches keywords across claims, hypotheses and cycle records; semantic search is not built yet.</p></div>`;
 };
@@ -769,7 +812,7 @@ V.evolution=()=>{
  <div class="card c12"><h2>Audit log <span class="s">every change, who made it, and why</span></h2>${(E.audit||[]).length?`<ul class="feed">${E.audit.map(x=>`<li><div><div class="ag">${esc(x.actor==='human'?'You':role(x.actor))}</div><div class="when">${ago(x.created_at)}</div></div><div><b style="font-weight:500">${esc(x.action)}</b>${x.target?` <span class="tagw">${esc(x.target)}</span>`:''}<div class="mut small">${det(x.detail)}</div></div></li>`).join('')}</ul>`:empty('No entries yet','')}</div>
  </div><div style="height:12px"></div>${V.evostats()}`;
 };
-async function loadEvo(){if(LIVE){try{const r=await fetch('api/evolution',{credentials:'same-origin'});if(r.ok){ui.evo=await r.json();if(cur==='evolution')render()}}catch{}}else{const e=S.evolution||null;if(e!==ui.evo){ui.evo=e;if(cur==='evolution')render()}}}
+async function loadEvo(){if(LIVE){try{const r=await fetch('api/evolution',{credentials:'same-origin'});if(toLogin(r))return;if(r.ok){ui.evo=await r.json();if(cur==='evolution')render()}}catch{}}else{const e=S.evolution||null;if(e!==ui.evo){ui.evo=e;if(cur==='evolution')render()}}}
 V.evostats=()=>{
  const groups={};D.H.forEach(h=>{const k=h.origin.split(':')[0];(groups[k]=groups[k]||[]).push(h)});
  const fails={};D.H.filter(h=>h.status==='blocked').forEach(h=>(h.proof||[]).forEach(p=>{fails[p.reason]=(fails[p.reason]||0)+1}));
@@ -786,30 +829,95 @@ V.evostats=()=>{
  <div class="card c12"><h2>Changes the lab proposes to itself <span class="s">every few cycles the Supervisor proposes one, you approve it, it runs on trial, then it is adopted or reverted</span></h2>${mc.length?`<div class="scroll"><table class="st"><thead><tr><th>Role</th><th>Change</th><th>Why</th><th>Status</th><th>Outcome</th></tr></thead><tbody>${mc.map(c=>`<tr><td data-l="Role">${esc(role(c.role))}</td><td data-l="Change">${esc(c.content)}</td><td data-l="Why">${esc(c.rationale)}</td><td data-l="Status">${bd(c.status)}</td><td data-l="Outcome">${esc(c.outcome||'')}</td></tr>`).join('')}</tbody></table></div>`:empty('No method changes yet','The first review runs after a few cycles, so there is a baseline to compare against.')}</div>
  <div class="card c12"><h2>Research strategies <span class="s">${S.strategy?`active: v${S.strategy.version} · `:''}candidates are benchmarked before they replace the active one</span></h2>${!Array.isArray(S.strategies)?empty('Not reported','This engine version does not report strategies.'):!S.strategies.length?empty('Default strategy, no versions yet','The first candidate appears when the lab proposes a change to how it searches.'):`<div class="scroll"><table class="st"><thead><tr><th>Version</th><th>Name</th><th>Status</th><th>Benchmarks</th><th>Why</th></tr></thead><tbody>${S.strategies.map(x=>`<tr><td data-l="Version" class="mono">v${x.version}</td><td data-l="Name">${esc(x.name)}<div class="capl" style="margin-top:4px">${Object.entries(x.params||{}).slice(0,6).map(([k,v])=>`<span class="cap">${esc(k)}=${esc(v)}</span>`).join('')}</div></td><td data-l="Status">${bd(x.status)}</td><td data-l="Benchmarks">${(x.benchmarks||[]).map(b=>`<div>${b.wins!=null?`<b>${esc(b.wins)}</b> wins · `:''}${esc(b.summary||'')}${b.run_url?` <a href="${esc(b.run_url)}" rel="noopener">run</a>`:''}</div>`).join('')||'<span class="mut">Not run yet</span>'}</td><td data-l="Why" class="small">${esc(x.rationale||'')}</td></tr>`).join('')}</tbody></table></div>`}</div></div>`;
 };
+const SHARE={isolated:['Isolated','Shares nothing and receives nothing'],share:['Shares','Other projects may use its findings'],receive:['Receives','May use findings from sharing projects'],both:['Shares and receives','Findings flow both ways with sharing projects']};
+const DOCK={doc:'Document',note:'Note',file:'File',repo:'Repository',paper:'Paper'};
+const PJ=()=>{if(LIVE)return ui.pjs||S.projects||[];if(!S.projects){if(!S.mission)return [];S.projects=[{id:'general',name:'عام · General',description:'',objectives:[],status:'active',budget:{},sharing:'isolated',repos:(S.mission.projects||[]).map(x=>({name:x.name,repo:x.repo})),missions:(S.missions||[]).map(m=>({id:m.id,title:m.title,status:m.status,cycle:m.id===MID?S.mission.cycle:null})),documents:0,spent_today:S.costs?.today||null}]}return S.projects};
+async function loadPj(){if(LIVE){try{const r=await fetch('api/projects',{credentials:'same-origin'});if(toLogin(r))return;if(r.ok){const j=await r.json();ui.pjs=Array.isArray(j)?j:j.projects||[];render()}}catch{}}if(ui.pjsel)loadPjD(ui.pjsel)}
+async function loadPjD(id){if(LIVE){try{const r=await fetch('api/projects/'+encodeURIComponent(id),{credentials:'same-origin'});if(toLogin(r))return;if(r.ok){ui.pjd=await r.json();if(cur==='projects')render()}}catch{}}else{const pr=PJ().find(x=>x.id===id);S.project_detail=S.project_detail||{};ui.pjd=S.project_detail[id]=S.project_detail[id]||{project:pr,missions:pr?.missions||[],documents:[],connections:[]};if(cur==='projects')render()}}
 V.projects=()=>{
- const ps=S.mission.projects||[];
+ const L=PJ(),sel=L.find(x=>x.id===ui.pjsel),ed=ui.pjedit==='new'?{}:L.find(x=>x.id===ui.pjedit);
+ const money=v=>v==null||v===''?null:`$${(+v).toFixed(2)}`;
+ const pcard=x=>{const sh=SHARE[x.sharing]||[x.sharing||'?',''];const b=x.budget||{};const arch=x.status==='archived';
+  return `<div class="card c6"${arch?' style="opacity:.75"':''}><h2>${esc(x.name)} ${bd(x.status||'active')} <span class="tagw" title="${sh[1]}">${sh[0]}</span></h2>${x.description?`<p style="margin:0 0 8px" dir="auto">${esc(x.description)}</p>`:''}
+  ${(x.objectives||[]).length?`<ul style="margin:0 0 8px;padding-inline-start:18px">${x.objectives.map(o=>`<li dir="auto">${esc(o)}</li>`).join('')}</ul>`:''}
+  <dl class="dl"><dt>Budget</dt><dd>${b.usdPerDay!=null||b.maxModelCallsPerDay!=null?`<span class="mono">${money(b.usdPerDay)??'—'}</span> <span class="mut small">per day</span> · <span class="mono">${esc(b.maxModelCallsPerDay??'—')}</span> <span class="mut small">model calls per day</span>`:'<span class="mut">Uses the global limits</span>'}</dd>
+  <dt>Spent today</dt><dd>${x.spent_today?`<span class="mono">$${(+x.spent_today.usd||0).toFixed(2)}</span> · ${esc(x.spent_today.calls??0)} <span class="mut small">model calls</span>`:'<span class="mut">Not reported</span>'}</dd>
+  <dt>Missions</dt><dd>${(x.missions||[]).length?x.missions.map(m=>`<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:4px"><button class="b" style="padding:2px 8px;min-height:28px;max-width:100%;overflow-wrap:anywhere" data-openm="${esc(m.id)}" dir="auto">${esc(m.title)}</button>${bd(m.status)}</div>`).join(''):'<span class="mut">None yet</span>'}</dd>
+  <dt>Documents</dt><dd>${esc(x.documents??0)}</dd>
+  ${(x.repos||[]).length?`<dt>Repositories</dt><dd class="capl">${x.repos.map(rp=>`<span class="cap">${esc(rp.repo||rp)}</span>`).join('')}</dd>`:''}</dl>
+  <div class="btns"><button class="b ${ui.pjsel===x.id?'p':''}" data-pjopen="${esc(x.id)}">Documents and connections</button><button class="b" data-pjedit="${esc(x.id)}">Edit</button>${!arch?`<button class="b" data-pjnewm="${esc(x.id)}">New mission here</button>`:''}<button class="b ${arch?'ok':'no'}" data-pjarch="${esc(x.id)}:${arch?'resume':'archive'}">${arch?'Resume':'Archive'}</button></div>
+  ${!arch?'<p class="mut small" style="margin:8px 0 0">Archiving pauses this project&#39;s missions. Resuming restarts them.</p>':''}</div>`};
+ const d=ui.pjd&&sel&&(ui.pjd.project?.id===sel.id||!ui.pjd.project)?ui.pjd:null;const pn=id=>L.find(x=>x.id===id)?.name||id;
+ const detail=sel?`<div class="card c12" id="pjdetail"><h2>${esc(sel.name)}: documents and connections <button class="b r" data-pjopen="" style="min-height:30px;padding:3px 10px">Close</button></h2>
+  <div class="grid"><div class="c7"><h2 style="font-size:14px;margin:0 0 6px">Documents</h2>${!d?'<p class="mut">Loading…</p>':(d.documents||[]).length?d.documents.map(x=>`<div class="row"><div>${x.url?`<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a>`:esc(x.title)}<p>${ago(x.created_at)}${x.size?` · ${(+x.size/1024).toFixed(1)} KB`:''}</p></div><span><span class="tagw">${esc(DOCK[x.kind]||x.kind)}</span> <button class="b no" style="min-height:28px;padding:2px 8px" data-docdel="${esc(x.id)}">Delete</button></span></div>`).join(''):empty('No documents yet','Import text, a GitHub repository or a web page below. The lab reads them on its next cycle.')}
+  <h2 style="font-size:14px;margin:16px 0 6px">Connections to other projects</h2>${!d?'':(d.connections||[]).length?d.connections.map(c=>`<div class="row"><div><b style="font-weight:500">${esc(pn(c.from_project))}</b> → <b style="font-weight:500">${esc(pn(c.to_project))}</b><p>${esc(c.note||'')}</p></div><span class="mono small">${c.score!=null?(+c.score).toFixed(2):''}</span></div>`).join(''):empty('No connections yet',sel.sharing==='isolated'?'This project is isolated. Set sharing to share or receive to let findings connect across projects.':'The lab records a connection when a finding here supports work in another project.')}</div>
+  <div class="c5"><h2 style="font-size:14px;margin:0 0 6px">Import</h2>
+   <label class="f" for="doc-k">Kind</label><select class="inp" id="doc-k">${Object.entries(DOCK).map(([k,n])=>`<option value="${k}">${n}</option>`).join('')}</select>
+   <label class="f" for="doc-t">Title</label><input class="inp" id="doc-t" placeholder="Brand guidelines">
+   <label class="f" for="doc-u">Link (GitHub owner/name, or https)</label><input class="inp mono" id="doc-u" placeholder="https://arxiv.org/abs/…" dir="ltr">
+   <label class="f" for="doc-c">Or paste the text</label><textarea class="inp" id="doc-c" style="min-height:90px"></textarea>
+   <label class="f" for="doc-f">Or read a text file (txt, md, csv, json)</label><input class="inp" id="doc-f" type="file" accept=".txt,.md,.csv,.json,text/plain,text/markdown,text/csv,application/json">
+   <div class="btns" style="margin-top:10px"><button class="b p" id="doc-go">Import</button><span class="mut small" style="align-self:center">PDF is not supported yet.</span></div></div></div></div>`:'';
+ const form=ed?`<div class="card c12" id="pjform"><h2>${ui.pjedit==='new'?'New project':'Edit '+esc(ed.name)}</h2><div class="grid" style="gap:8px">
+  <div class="c6"><label class="f" for="pjf-n">Name</label><input class="inp" id="pjf-n" value="${esc(ed.name||'')}" placeholder="Shelter feeder prototype">
+  <label class="f" for="pjf-d">Description</label><textarea class="inp" id="pjf-d" style="min-height:70px">${esc(ed.description||'')}</textarea>
+  <label class="f" for="pjf-o">Objectives, one per line</label><textarea class="inp" id="pjf-o" style="min-height:90px">${esc((ed.objectives||[]).join('\n'))}</textarea></div>
+  <div class="c6"><label class="f" for="pjf-sh">Sharing with other projects</label><select class="inp" id="pjf-sh">${Object.entries(SHARE).map(([k,[n,dd]])=>`<option value="${k}" ${(ed.sharing||'isolated')===k?'selected':''}>${n}: ${dd}</option>`).join('')}</select>
+  <div class="grid" style="gap:8px"><div class="c6"><label class="f" for="pjf-day">USD per day</label><input class="inp mono" id="pjf-day" type="number" min="0" step="0.01" value="${esc(ed.budget?.usdPerDay??'')}" placeholder="global"></div><div class="c6"><label class="f" for="pjf-calls">Model calls per day</label><input class="inp mono" id="pjf-calls" type="number" min="1" step="1" value="${esc(ed.budget?.maxModelCallsPerDay??'')}" placeholder="global"></div></div>
+  <label class="f" for="pjf-r">GitHub repositories, read-only, one per line as owner/name</label><textarea class="inp mono" id="pjf-r" dir="ltr" style="min-height:70px">${esc((ed.repos||[]).map(x=>x.repo||x).join('\n'))}</textarea>
+  <p class="mut small">Leave the limits empty to use the global limits. Projects never exceed them.</p></div></div>
+  <div class="btns" style="margin-top:10px"><button class="b p" id="pjf-go">${ui.pjedit==='new'?'Create project':'Save project'}</button><button class="b" data-pjedit="">Cancel</button></div></div>`:'';
+ const ps=S.mission?.projects||[];
  const known=[['Telegram CRM','Audience intelligence: member records, public cat-group messages, live monitoring'],['Najda','najda-cats.com: product, services, conversions, Telegram integration']];
  const match=n=>ps.find(x=>x.name.toLowerCase().includes(n.toLowerCase().split(' ')[0].toLowerCase()));
  const extra=ps.filter(p=>!known.some(([n])=>match(n)===p));
  const insp=p=>(S.decisions||[]).filter(d=>d.agent==='explorer'&&String(d.rationale).startsWith(p.repo));
  const card=(n,d,p)=>`<div class="card c6"><h2>${esc(n)} ${p?(insp(p).some(x=>x.action==='inspected project')?'<span class="bd c-emer">Inspected</span>':insp(p).length?'<span class="bd c-coral">Not reachable</span>':'<span class="bd c-blue">Linked, not read yet</span>'):'<span class="bd c-coral">Not connected</span>'}</h2><p style="margin:0 0 10px">${esc(p?.notes||d)}</p>
- ${p?`<dl class="dl"><dt>Repository</dt><dd class="mono">${esc(p.repo)}</dd><dt>Access</dt><dd>Read-only. Production changes need your approval.</dd><dt>Explorer</dt><dd>${insp(p).map(x=>`${esc(x.action)}: <span class="mut">${esc(x.rationale)}</span>`).join('<br>')||'<span class="mut">Not read yet</span>'}</dd></dl>`:`<dl class="dl"><dt>To connect</dt><dd>Add it below with its GitHub repo. The engine needs a read-only <span class="mono">GITHUB_TOKEN</span>; the Explorer then reads it once and records what it can and cannot do as claims.</dd></dl>`}</div>`;
- return `<div class="grid">${known.map(([n,d])=>card(n,d,match(n))).join('')}${extra.map(p=>card(p.name,'',p)).join('')}
- <div class="card c7"><h2>Add a project <span class="s">software, a physical product, an engineering or science problem, or a business</span></h2>
- <label class="f" for="pj-n">Name</label><input class="inp" id="pj-n" placeholder="Shelter feeder prototype">
- <label class="f" for="pj-k">Kind</label><select class="inp" id="pj-k"><option>Software</option><option>Physical product</option><option>Engineering problem</option><option>Scientific research</option><option>Business innovation</option></select>
- <label class="f" for="pj-r">GitHub repository</label><input class="inp" id="pj-r" placeholder="owner/name">
- <label class="f" for="pj-o">Notes for the lab</label><input class="inp" id="pj-o" placeholder="What it is and what must never be touched">
- <div class="btns" style="margin-top:10px"><button class="b p" id="pj-go">Add to this mission</button></div></div>
- <div class="card c5"><h2>Isolation</h2><div class="setting"><span>Each mission sees only its own projects<small>Claims from a project are stored under the mission that read it</small></span><button class="tog" aria-pressed="true" disabled aria-label="Isolation on"></button></div><div class="setting"><span>Share findings across missions<small>Off until you allow it, per pair of missions. Not built yet.</small></span><button class="tog" aria-pressed="false" disabled aria-label="Cross-mission sharing"></button></div></div></div>`;
+ ${p?`<dl class="dl"><dt>Repository</dt><dd class="mono">${esc(p.repo)}</dd><dt>Access</dt><dd>Read-only. Production changes need your approval.</dd><dt>Explorer</dt><dd>${insp(p).map(x=>`${esc(x.action)}: <span class="mut">${esc(x.rationale)}</span>`).join('<br>')||'<span class="mut">Not read yet</span>'}</dd></dl>`:`<dl class="dl"><dt>To connect</dt><dd>Add its GitHub repo to a project above. The engine needs a read-only <span class="mono">GITHUB_TOKEN</span>; the Explorer then reads it once and records what it can and cannot do as claims.</dd></dl>`}</div>`;
+ const repoCards=S.mission?known.map(([n,d])=>card(n,d,match(n))).join('')+extra.map(x=>card(x.name,'',x)).join(''):'';
+ return `<div class="grid">
+ <div class="card c12"><h2>Projects <span class="s">${L.filter(x=>x.status!=='archived').length} active · ${L.filter(x=>x.status==='archived').length} archived</span>${ui.pjedit!=='new'?`<button class="b p r" data-pjedit="new" style="min-height:32px;padding:4px 12px">New project</button>`:''}</h2><p class="mut" style="margin:0">Each project keeps its own memory. Findings cross between projects only when both sides allow sharing.</p></div>
+ ${form}${L.length?L.filter(x=>x.status!=='archived').concat(L.filter(x=>x.status==='archived')).map(pcard).join(''):`<div class="card c12">${empty('No projects yet','Create one to give missions their own objectives, budget and documents.')}</div>`}
+ ${detail}
+ ${repoCards?`<div class="card c12" style="background:none;border:0;padding:4px 0 0"><h2>Repositories this mission reads <span class="s">read-only; the Explorer records what it can and cannot do</span></h2></div>${repoCards}`:''}</div>`;
+};
+const LOGK={success:['Signed in','emer'],fail:['Failed sign-in','coral'],lockout:['Locked out','coral'],suspicious:['Suspicious','amber'],logout:['Signed out','dim'],passkey_added:['Passkey added','blue'],access_denied:['Access denied','coral']};
+async function loadSec(){if(LIVE){try{const r=await fetch('api/security',{credentials:'same-origin'});if(toLogin(r))return;if(r.ok){ui.sec=await r.json();if(cur==='security')render()}}catch{}}else{ui.sec=S.security||null;if(cur==='security')render()}}
+async function post(path,body){const r=await fetch(path,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(body||{})});if(toLogin(r))throw new Error('401');let j=null;try{j=await r.json()}catch{}if(!r.ok)throw new Error(j?.error||r.status);return j}
+const b64u={enc:b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''),dec:s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')+'==='.slice((s.length+3)%4)),c=>c.charCodeAt(0))};
+async function addPasskey(name){
+ if(!LIVE){toast(FIX.empty?'The engine is unreachable, so nothing was sent':'Sample data: nothing was sent to an engine');return}
+ if(!window.PublicKeyCredential){toast('This browser does not support passkeys');return}
+ try{const o=await post('auth/register/options',{name});const pk=o.publicKey||o.options||o;
+  const opts=PublicKeyCredential.parseCreationOptionsFromJSON?PublicKeyCredential.parseCreationOptionsFromJSON(pk):Object.assign({},pk,{challenge:b64u.dec(pk.challenge),user:Object.assign({},pk.user,{id:b64u.dec(pk.user.id)}),excludeCredentials:(pk.excludeCredentials||[]).map(c=>Object.assign({},c,{id:b64u.dec(c.id)}))});
+  const c=await navigator.credentials.create({publicKey:opts});
+  const resp=c.toJSON?c.toJSON():{id:c.id,rawId:b64u.enc(c.rawId),type:c.type,response:{clientDataJSON:b64u.enc(c.response.clientDataJSON),attestationObject:b64u.enc(c.response.attestationObject),transports:c.response.getTransports?.()||[]},clientExtensionResults:c.getClientExtensionResults?.()||{}};
+  await post('auth/register/verify',{name,response:resp,...resp});toast('Passkey added');loadSec()}
+ catch(e){toast(e?.name==='NotAllowedError'?'Passkey creation was cancelled':'The engine refused it ('+(e?.message||e)+')')}}
+V.security=()=>{
+ const X=ui.sec;if(!X)return `<div class="grid"><div class="card c12">${empty(LIVE?'Loading…':'Available when connected to your engine','Sessions, passkeys and sign-in history come from your engine. Sign-in uses passkeys on the engine&#39;s own sign-in page.')}</div></div>`;
+ const ses=X.sessions||[],pks=X.passkeys||[],act1=pks.filter(k=>!k.revoked_at),hist=X.login_history||[],ca=X.cloudflare_access||{},po=X.policy||{},left=X.recovery_codes_left;
+ const loc=x=>[x.ip,x.country].filter(Boolean).map(esc).join(' · ');
+ return `<div class="grid">
+ <div class="card c12"><h2>Sign-in protection</h2><div class="kpis">${[['Active passkeys',act1.length],['Signed-in devices',ses.length],['Recovery codes left',left??'?'],['Failed sign-ins (shown)',hist.filter(h=>h.kind==='fail'||h.kind==='lockout').length]].map(([n,v])=>`<div class="kpi"><b>${esc(v)}</b><span>${n}</span></div>`).join('')}</div>
+ <dl class="dl"><dt>Cloudflare Access</dt><dd>${ca.configured?`<span class="bd c-emer">On</span> <span class="mono small">${esc(ca.email||'')}</span>`:'<span class="bd c-amber">Not configured</span> <span class="mut small">Passkeys still protect the lab. Access adds a second gate in front of it.</span>'}</dd>
+ <dt>Sessions</dt><dd>${po.session_max_days!=null?`Last at most ${esc(po.session_max_days)} days, and end after ${esc(po.session_idle_days??'?')} idle days.`:'<span class="mut">Not reported</span>'}</dd>
+ <dt>Lockout</dt><dd>${po.failed_attempts_per_hour!=null?`Sign-in locks after ${esc(po.failed_attempts_per_hour)} failed attempts in an hour.`:'<span class="mut">Not reported</span>'}</dd></dl></div>
+ <div class="card c7"><h2>Signed-in devices <button class="b no r" id="sec-others" style="min-height:32px;padding:4px 10px" ${ses.some(x=>!x.current)?'':'disabled'}>Sign out all other devices</button></h2>${ses.length?ses.map(x=>`<div class="row"><div><b style="font-weight:500">${esc(x.device||'Unknown device')}</b> ${x.current?'<span class="bd c-emer">This device</span>':''}<p>${loc(x)}</p><p>Signed in ${ago(x.created_at)} · last seen ${ago(x.last_seen)}</p></div>${x.current?'':`<button class="b no" data-sesrev="${esc(x.id)}">Sign out</button>`}</div>`).join(''):empty('No sessions reported','')}</div>
+ <div class="card c5"><h2>Passkeys</h2>${pks.length?pks.map(k=>`<div class="row"><div><b style="font-weight:500">${esc(k.name||'Passkey')}</b> ${k.revoked_at?'<span class="bd c-coral">Revoked</span>':''}<p>Added ${ago(k.created_at)}${k.last_used_at?` · last used ${ago(k.last_used_at)}`:''}</p></div>${k.revoked_at?'':`<button class="b no" data-pkrev="${esc(k.id)}" ${act1.length<2?'disabled title="You cannot revoke your last passkey"':''}>Revoke</button>`}</div>`).join(''):empty('No passkeys','')}
+ <h2 style="font-size:14px;margin:14px 0 6px">Add a passkey on this device</h2><div style="display:flex;gap:6px"><input class="inp" id="pk-name" placeholder="Work laptop" style="flex:1"><button class="b p" id="pk-add">Add</button></div>
+ <p class="mut small">For another device, open the sign-in page there and use a recovery code.</p></div>
+ <div class="card c5"><h2>Recovery codes <span class="s">${left!=null?`${esc(left)} left`:''}</span></h2>${ui.rcodes?`<div class="banner" style="margin:0 0 10px"><b>Shown once.</b> Store these offline, for example on paper. Your old codes no longer work.</div><div class="mono" dir="ltr" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;font-size:14px">${ui.rcodes.map(c=>`<span>${esc(c)}</span>`).join('')}</div><div class="btns" style="margin-top:10px"><button class="b" id="rc-copy">Copy</button><button class="b" id="rc-hide">I stored them</button></div>`:ui.rcask?`<p>This replaces every existing code. Generate new codes?</p><div class="btns"><button class="b no" id="rc-yes">Generate new codes</button><button class="b" id="rc-no">Cancel</button></div>`:`<p class="mut" style="margin:0 0 10px">Each code signs you in once on a new device. ${left!=null&&left<3?'<b style="color:var(--amber)">Running low.</b>':''}</p><button class="b" id="rc-go">Generate new codes</button>`}</div>
+ <div class="card c7"><h2>Sign-in history</h2>${hist.length?`<ul class="feed">${hist.map(h=>{const k=LOGK[h.kind]||[h.kind,'dim'];return `<li><div><span class="bd c-${k[1]}">${k[0]}</span><div class="when">${ago(h.created_at)}</div></div><div>${esc(h.device||'')}${h.method?` <span class="tagw">${esc(h.method)}</span>`:''}<div class="mut small">${loc(h)}${h.detail?` · ${esc(typeof h.detail==='string'?h.detail:JSON.stringify(h.detail))}`:''}</div></div></li>`}).join('')}</ul>`:empty('No sign-ins recorded','')}</div></div>`;
 };
 V.controls=()=>{
  const m=S.mission,p=m.policy||{},stop=S.emergency_stop==='on';
  return `<div class="grid">
  <div class="card c12" style="border-color:color-mix(in srgb,var(--coral) 40%,var(--line))"><h2>Emergency stop <span class="s">halts every mission: no events processed, no model calls</span></h2><div class="btns"><button class="b ${stop?'ok':'no'}" data-stop style="min-width:200px;font-weight:600">${stop?'Resume the lab':'Stop everything now'}</button><span class="mut small" style="align-self:center">Currently ${stop?'stopped':'running'}.</span>${LIVE?`<a class="b" href="logout" style="text-decoration:none;display:inline-flex;align-items:center;margin-inline-start:auto">Sign out</a>`:''}</div></div>
- <div class="card c6"><h2>Approval gates</h2>${[['Live experiments','Anything that touches a real community',(p.gatedExperimentKinds||[]).includes('live')],['Prototypes','Code run in the sandbox',(p.gatedExperimentKinds||[]).includes('prototype')],['Paid services','Refused while the budget is 0',true],['Production access','Changes to your existing projects',true],['Method changes','The lab editing its own instructions',true],['External messages','Only you are ever messaged, by your own bot',true]].map(([a,b,on])=>`<div class="setting"><span>${a}<small>${b}</small></span><button class="tog" aria-pressed="${on}" disabled aria-label="${a}"></button></div>`).join('')}<p class="mut small">Gates are set in the mission policy and enforced in code, so they are shown here, not toggled.</p></div>
+ <div class="card c6"><h2>Approval gates</h2>${[['Live experiments','Anything that touches a real community',(p.gatedExperimentKinds||[]).includes('live')],['Prototypes','Code run in the sandbox',(p.gatedExperimentKinds||[]).includes('prototype')],['Paid services','Refused while the budget is 0',true],['Production access','Changes to your existing projects',true],['Method changes','The lab editing its own instructions',true],['External messages','Only you are ever messaged, by your own bot',true],['Confidential mission','No external model provider sees this mission',p.confidential!==false]].map(([a,b,on])=>`<div class="setting"><span>${a}<small>${b}</small></span><button class="tog" aria-pressed="${on}" disabled aria-label="${a}"></button></div>`).join('')}<p class="mut small">Gates are set in the mission policy and enforced in code, so they are shown here, not toggled.</p></div>
  <div class="card c6"><h2>Financial limits</h2>${[['Per day',`$${p.budget?.usdPerDay??0}`],['Per cycle',`$${p.budget?.usdPerCycle??0}`],['Model calls per cycle',p.budget?.maxModelCallsPerCycle??'?'],['Spent today',`$${(S.costs?.today?.usd??0).toFixed(2)}, ${S.costs?.today?.calls??0} calls`],['Spent in total',`$${(S.costs?.total?.usd??0).toFixed(2)}, ${S.costs?.total?.calls??0} calls`]].map(([a,b])=>`<div class="setting"><span>${a}</span><b class="mono">${esc(b)}</b></div>`).join('')}
  <h2 style="font-size:14px;margin:14px 0 6px">Change limits</h2><div class="grid" style="gap:8px"><div class="c4"><label class="f" for="pol-day">USD per day</label><input class="inp mono" id="pol-day" type="number" min="0" step="0.01" value="${esc(p.budget?.usdPerDay??0)}"></div><div class="c4"><label class="f" for="pol-cycle">USD per cycle</label><input class="inp mono" id="pol-cycle" type="number" min="0" step="0.01" value="${esc(p.budget?.usdPerCycle??0)}"></div><div class="c4"><label class="f" for="pol-calls">Model calls per cycle</label><input class="inp mono" id="pol-calls" type="number" min="1" step="1" value="${esc(p.budget?.maxModelCallsPerCycle??40)}"></div></div><label class="f" for="pol-lang">Language the mission writes in</label><select class="inp" id="pol-lang"><option value="ar" ${(p.language||'ar')==='ar'?'selected':''}>العربية</option><option value="en" ${p.language==='en'?'selected':''}>English</option></select><div class="btns" style="margin-top:10px"><button class="b p" id="pol-go">Save limits</button><span class="mut small" style="align-self:center">Above 0 lets paid models run up to this cap.</span></div>
+ <h2 style="font-size:14px;margin:14px 0 6px">Limits across all projects</h2>${(()=>{const g=S.settings?.global_budget||{};return `<div class="grid" style="gap:8px"><div class="c6"><label class="f" for="gb-day">USD per day</label><input class="inp mono" id="gb-day" type="number" min="0" step="0.01" value="${esc(g.usdPerDay??0)}"></div><div class="c6"><label class="f" for="gb-calls">Model calls per day</label><input class="inp mono" id="gb-calls" type="number" min="1" step="1" value="${esc(g.maxModelCallsPerDay??'')}"></div></div><div class="btns" style="margin-top:10px"><button class="b p" id="gb-go">Save global limits</button><span class="mut small" style="align-self:center">${!(+g.usdPerDay>0)?'Paid models stay off while the daily limit is 0.':'Paid models may run up to this limit.'}</span></div>`})()}
  <h2 style="font-size:14px;margin:14px 0 6px">Free-tier ceilings</h2>${[['Workers requests','100,000 a day'],['D1 storage','5 GB'],['Workers AI','10,000 neurons a day'],['GitHub Actions','2,000 minutes a month on private repos']].map(([a,b])=>`<div class="setting"><span>${a}</span><span class="mut">${b}</span></div>`).join('')}<p class="mut small">Published free-plan limits, about. Live usage meters need the Cloudflare and GitHub usage APIs; not wired yet.</p></div>
  <div class="card c6"><h2>Models <span class="s">replaceable; the engine falls back when one cools down</span></h2>${S.routes?S.routes.models.map(x=>`<div class="setting"><span><span class="mono">${esc(x.id)}</span><small>${esc(x.family||'')} · ${esc(x.tier||'')} · ${esc(x.model||'')}</small></span><span>${x.free?'<span class="bd c-emer">Free</span>':'<span class="bd c-coral">Paid, refused at $0</span>'}${S.routes.cooling?.[x.id]?` <span class="bd c-amber">cooling</span>`:''}</span></div>`).join(''):`<div class="setting"><span>Routes<small>Not reported by this engine version</small></span></div>`}<div class="setting"><span>Unknown price<small>Treated as paid, so refused at $0</small></span><button class="tog" aria-pressed="true" disabled aria-label="Unknown price treated as paid"></button></div></div>
  <div class="card c6"><h2>Schedule and data</h2><div class="setting"><span>Scheduler<small>Cron every 15 minutes, processes only due events</small></span><span class="mono small">*/15 * * * *</span></div><div class="setting"><span>Prototype runner<small>GitHub Actions</small></span><span class="mono small">every 6 h</span></div><div class="setting"><span>Notify me<small>Only on verified results, to your own Telegram chat</small></span><button class="tog" aria-pressed="true" disabled aria-label="Notify"></button></div><div class="setting"><span>Data retention<small>Everything is kept. Retention rules are not built yet.</small></span><span class="mut small">keep all</span></div></div></div>`;
@@ -922,18 +1030,51 @@ document.addEventListener('click',e=>{
  if(t.closest('#lang')){LANG=RTL()?'en':'ar';store.set('lang',LANG);applyLang();render();if(LIVE)fetch('api/settings',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({ui_lang:LANG})}).catch(()=>{});return}
  if(t.closest('#theme')){const order=['auto','dark','light'];theme=order[(order.indexOf(theme)+1)%3];applyTheme();store.set('theme',theme);return}
  if(t.closest('#nm-go')){const ti=$('nm-t').value.trim(),pr=$('nm-p').value.trim();if(!ti||!pr){toast('Give the mission a name and a problem');return}
-  const seed={mission:{title:ti,problem:pr,constraints:$('nm-c').value.split('\n').map(x=>x.trim()).filter(Boolean),policy:{forbiddenCapabilities:[],paidCapabilities:[],budget:{usdPerCycle:0,usdPerDay:0,maxModelCallsPerCycle:40},gatedExperimentKinds:['live','prototype'],fetchAllowlist:['github.com','api.github.com','export.arxiv.org','arxiv.org'],hypothesesPerCycle:6,debateRounds:1},domains:[]},claims:[],gaps:[]};
-  act('api/missions',seed,()=>{S.missions.push({id:'draft-'+Date.now(),title:ti,status:'active'})},'Mission created; first cycle queued');return}
+  const seed={mission:{title:ti,problem:pr,constraints:$('nm-c').value.split('\n').map(x=>x.trim()).filter(Boolean),policy:{forbiddenCapabilities:[],paidCapabilities:[],budget:{usdPerCycle:0,usdPerDay:0,maxModelCallsPerCycle:40},gatedExperimentKinds:['live','prototype'],fetchAllowlist:['github.com','api.github.com','export.arxiv.org','arxiv.org'],hypothesesPerCycle:6,debateRounds:1},domains:[]},claims:[],gaps:[]};const pj=$('nm-pj')?.value;if(pj)seed.project_id=pj;
+  act('api/missions',seed,()=>{const nm={id:'draft-'+Date.now(),title:ti,status:'active'};S.missions.push(nm);const pp=PJ().find(x=>x.id===pj);if(pp)pp.missions.push(nm)},'Mission created; first cycle queued').then(()=>{ui.newpj=null;LIVE&&loadPj()});return}
  const au=t.closest('[data-auto]');if(au&&!au.disabled){const[k,v]=au.dataset.auto.split(':');if(LOCKED.includes(k)&&v==='auto')return;
   act('api/autonomy',{[k]:v},()=>{ui.evo.autonomy=Object.assign({},ui.evo.autonomy,{[k]:v})},'Autonomy policy saved').then(()=>LIVE&&loadEvo());return}
  if(t.closest('#rb-go')){const why=$('rb-why').value.trim();if(!why){toast('Give a reason for the rollback');return}act('api/evolution/rollback',{reason:why},null,'Rolled back to the previous release').then(()=>LIVE&&loadEvo());return}
+ const sc=t.closest('[data-scope]');if(sc&&!sc.disabled){ui.scope=sc.dataset.scope;render();const q=$('vq');if(q&&q.value.trim().length>=3)q.dispatchEvent(new Event('input',{bubbles:true}));return}
+ const om=t.closest('[data-openm]');if(om){location.hash='command';load(om.dataset.openm);return}
+ const po=t.closest('[data-pjopen]');if(po){ui.pjsel=po.dataset.pjopen||null;ui.pjd=null;render();if(ui.pjsel){loadPjD(ui.pjsel);setTimeout(()=>$('pjdetail')?.scrollIntoView({behavior:'smooth'}),60)}return}
+ const pe=t.closest('[data-pjedit]');if(pe){ui.pjedit=pe.dataset.pjedit||null;render();if(ui.pjedit)setTimeout(()=>$('pjform')?.scrollIntoView({behavior:'smooth'}),60);return}
+ const pn=t.closest('[data-pjnewm]');if(pn){ui.newpj=pn.dataset.pjnewm;location.hash='missions';setTimeout(()=>{const sl=$('nm-pj');if(sl)sl.value=ui.newpj;$('composer')?.scrollIntoView({behavior:'smooth'})},80);return}
+ const pa=t.closest('[data-pjarch]');if(pa){const[id,k]=pa.dataset.pjarch.split(':');act('api/projects/'+encodeURIComponent(id)+'/'+k,{},()=>{const x=PJ().find(y=>y.id===id);if(x){x.status=k==='archive'?'archived':'active';(x.missions||[]).forEach(m=>m.status=k==='archive'?'paused':'active')}},k==='archive'?'Project archived; its missions are paused':'Project resumed').then(()=>LIVE&&loadPj());return}
+ if(t.closest('#pjf-go')){const n=$('pjf-n').value.trim();if(!n){toast('Give the project a name');return}
+  const num=(v,int)=>{v=v.trim();if(v==='')return undefined;const x=+v;return int?Math.round(x):x};const day=num($('pjf-day').value),calls=num($('pjf-calls').value,1);
+  if((day!==undefined&&!(day>=0))||(calls!==undefined&&!(calls>=1))){toast('Limits must be 0 or more, and at least 1 call');return}
+  const repos=$('pjf-r').value.split('\n').map(x=>x.trim().replace(/^https:\/\/github\.com\//,'').replace(/\/$/,'')).filter(Boolean);if(repos.some(x=>!/^[\w.-]+\/[\w.-]+$/.test(x))){toast('Give each repo as owner/name');return}
+  const budget={};if(day!==undefined)budget.usdPerDay=day;if(calls!==undefined)budget.maxModelCallsPerDay=calls;
+  const body={name:n,description:$('pjf-d').value.trim(),objectives:$('pjf-o').value.split('\n').map(x=>x.trim()).filter(Boolean),budget,sharing:$('pjf-sh').value,repos:repos.map(x=>({name:x.split('/')[1],repo:x}))};
+  const isNew=ui.pjedit==='new',id=ui.pjedit;
+  act(isNew?'api/projects':'api/projects/'+encodeURIComponent(id),body,()=>{if(isNew)PJ().push(Object.assign({id:'draft-'+Date.now(),status:'active',missions:[],documents:0,spent_today:null},body));else Object.assign(PJ().find(x=>x.id===id),body)},isNew?'Project created':'Project saved').then(()=>{ui.pjedit=null;if(LIVE)loadPj();else render()});return}
+ if(t.closest('#doc-go')){const id=ui.pjsel;const kind=$('doc-k').value,title=$('doc-t').value.trim(),url=$('doc-u').value.trim(),content=$('doc-c').value;
+  if(!url&&!content.trim()){toast('Paste text, choose a file or give a link');return}
+  if(url&&!/^https:\/\//.test(url)&&!/^[\w.-]+\/[\w.-]+$/.test(url)){toast('Links must start with https://, or be a GitHub owner/name');return}
+  const body={kind,title:title||url||content.trim().split('\n')[0].slice(0,80)};if(url)body.url=url;if(content.trim())body.content=content;
+  act('api/projects/'+encodeURIComponent(id)+'/documents',body,()=>{ui.pjd.documents.unshift({id:'local'+Date.now(),kind,title:body.title,url:url||null,size:content.length||null,created_at:new Date().toISOString()});const x=PJ().find(y=>y.id===id);if(x)x.documents=(+x.documents||0)+1},'Imported; the lab reads it next cycle').then(()=>LIVE&&loadPj());return}
+ const dd=t.closest('[data-docdel]');if(dd){const id=ui.pjsel,doc=dd.dataset.docdel;act('api/projects/'+encodeURIComponent(id)+'/documents/'+encodeURIComponent(doc)+'/delete',{},()=>{ui.pjd.documents=ui.pjd.documents.filter(x=>x.id!==doc);const x=PJ().find(y=>y.id===id);if(x)x.documents=Math.max(0,(+x.documents||0)-1)},'Document deleted').then(()=>LIVE&&loadPj());return}
+ if(t.closest('#gb-go')){const day=+$('gb-day').value,cs=$('gb-calls').value.trim(),calls=cs===''?undefined:Math.round(+cs);if(!(day>=0)||(calls!==undefined&&!(calls>=1))){toast('Limits must be 0 or more, and at least 1 call');return}
+  const body={usdPerDay:day};if(calls!==undefined)body.maxModelCallsPerDay=calls;act('api/budget',body,()=>{S.settings=Object.assign({},S.settings,{global_budget:body})},'Global limits saved');return}
+ const sv=t.closest('[data-sesrev]');if(sv){const id=sv.dataset.sesrev;act('api/security/sessions/'+encodeURIComponent(id)+'/revoke',{},()=>{ui.sec.sessions=ui.sec.sessions.filter(x=>x.id!==id)},'Device signed out').then(()=>LIVE&&loadSec());return}
+ if(t.closest('#sec-others')){act('api/security/revoke-others',{},()=>{ui.sec.sessions=ui.sec.sessions.filter(x=>x.current)},'All other devices signed out').then(()=>LIVE&&loadSec());return}
+ const pr=t.closest('[data-pkrev]');if(pr&&!pr.disabled){const id=pr.dataset.pkrev;act('api/security/passkeys/'+encodeURIComponent(id)+'/revoke',{},()=>{const k=ui.sec.passkeys.find(x=>x.id===id);if(k)k.revoked_at=new Date().toISOString()},'Passkey revoked').then(()=>LIVE&&loadSec());return}
+ if(t.closest('#pk-add')){addPasskey($('pk-name').value.trim()||'Passkey');return}
+ if(t.closest('#rc-go')){ui.rcask=true;render();return}
+ if(t.closest('#rc-no')){ui.rcask=false;render();return}
+ if(t.closest('#rc-hide')){ui.rcodes=null;render();return}
+ if(t.closest('#rc-copy')){navigator.clipboard?.writeText(ui.rcodes.join('\n')).then(()=>toast('Copied'),()=>toast('Copy failed; select the codes instead'));return}
+ if(t.closest('#rc-yes')){ui.rcask=false;if(!LIVE){toast(FIX.empty?'The engine is unreachable, so nothing was sent':'Sample data: nothing was sent to an engine');render();return}
+  post('api/security/recovery-codes',{}).then(j=>{ui.rcodes=j.recovery_codes||[];loadSec();render()}).catch(e=>toast('The engine refused it ('+e.message+')'));return}
  if(t.closest('#pol-go')){const day=+$('pol-day').value,cyc=+$('pol-cycle').value,calls=Math.round(+$('pol-calls').value),lang=$('pol-lang').value;if(!(day>=0&&cyc>=0&&calls>=1)){toast('Limits must be 0 or more, and at least 1 call');return}
   act('api/missions/'+MID+'/policy',{budget:{usdPerDay:day,usdPerCycle:cyc,maxModelCallsPerCycle:calls},language:lang},()=>{Object.assign(S.mission.policy.budget,{usdPerDay:day,usdPerCycle:cyc,maxModelCallsPerCycle:calls});S.mission.policy.language=lang},'Limits saved');return}
- if(t.closest('#pj-go')){const n=$('pj-n').value.trim(),rp=$('pj-r').value.trim(),kd=$('pj-k').value,nt=$('pj-o').value.trim();if(!n||!/^[\w.-]+\/[\w.-]+$/.test(rp)){toast('Give a name and a repo as owner/name');return}
-  act('api/missions/'+MID+'/projects',{name:n,repo:rp,notes:(kd+'. '+nt).trim()},()=>{(S.mission.projects=S.mission.projects||[]).push({name:n,repo:rp,notes:kd+'. '+nt})},'Project added; the Explorer reads it next cycle');return}
 });
 document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('g.nd')){e.preventDefault();e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}))}});
-let sq;document.addEventListener('input',e=>{if(e.target.id==='vq'){ui.vq=e.target.value;if(LIVE){clearTimeout(sq);const q=ui.vq;sq=setTimeout(async()=>{if(q.trim().length<3){ui.sres=null;return}try{const r=await fetch('api/search?mission='+encodeURIComponent(MID)+'&q='+encodeURIComponent(q),{credentials:'same-origin'});if(r.ok&&q===ui.vq){ui.sres=await r.json();const p=$('vq').selectionStart;render();$('vq').focus();$('vq').setSelectionRange(p,p)}}catch{}},350)}const p=e.target.selectionStart;render();const q=$('vq');q.focus();q.setSelectionRange(p,p)}});
+const curProj=()=>ui.proj||S.mission?.project_id||PJ().find(x=>(x.missions||[]).some(m=>m.id===MID))?.id||'';
+let sq;document.addEventListener('input',e=>{if(e.target.id==='vq'){ui.vq=e.target.value;if(LIVE){clearTimeout(sq);const q=ui.vq;sq=setTimeout(async()=>{if(q.trim().length<3){ui.sres=null;return}try{const sp=new URLSearchParams({q,scope:ui.scope});if(MID)sp.set('mission',MID);const cp=curProj();if(cp)sp.set('project',cp);const r=await fetch('api/search?'+sp,{credentials:'same-origin'});if(toLogin(r))return;if(r.ok&&q===ui.vq){ui.sres=await r.json();const p=$('vq').selectionStart;render();$('vq').focus();$('vq').setSelectionRange(p,p)}}catch{}},350)}const p=e.target.selectionStart;render();const q=$('vq');q.focus();q.setSelectionRange(p,p)}});
+document.addEventListener('change',e=>{if(e.target.id==='doc-f'){const f=e.target.files?.[0];if(!f)return;if(/\.pdf$/i.test(f.name)||f.type==='application/pdf'){toast('PDF is not supported yet');e.target.value='';return}if(f.size>2e6){toast('That file is over 2 MB');e.target.value='';return}f.text().then(t=>{$('doc-c').value=t;if(!$('doc-t').value)$('doc-t').value=f.name;const k=$('doc-k');if(k.value==='doc'||k.value==='note')k.value='file'})}});
+$('psel').addEventListener('change',e=>{ui.proj=e.target.value||null;store.set('proj',ui.proj);if(LIVE)load(null);else{const pf=ui.proj&&PJ().find(x=>x.id===ui.proj);const first=pf?.missions?.[0]?.id;render()}});
 $('msel').addEventListener('change',e=>{if(e.target.value==='__new'){location.hash='missions';setTimeout(()=>$('composer')?.scrollIntoView({behavior:'smooth'}),60);e.target.value=MID;return}load(e.target.value)});
 addEventListener('hashchange',()=>go(location.hash.slice(1)));
 let theme=store.get('theme','auto');
@@ -941,6 +1082,6 @@ function applyTheme(){if(theme==='auto')document.documentElement.removeAttribute
 applyTheme();applyLang();
 cur=MODS.some(m=>m[0]===location.hash.slice(1))?location.hash.slice(1):'command';
 S=JSON.parse(JSON.stringify(FIX));MID=S.mission?.id;derive();render();
-load().then(()=>{if(cur==='evolution')loadEvo();if(LIVE&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})});
+load().then(()=>{if(cur==='evolution')loadEvo();if(LIVE)loadPj();if(cur==='security')loadSec();if(LIVE&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})});
 }
 </script>
