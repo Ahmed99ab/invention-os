@@ -22,4 +22,9 @@ if api "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/acc
   jq -r .result.id <<<"$t" > /tmp/svc_token_id
   echo "::add-mask::$CF_ACCESS_CLIENT_SECRET"; export CF_ACCESS_CLIENT_ID CF_ACCESS_CLIENT_SECRET
   echo "Cloudflare Access: using a service token for this run only"
+  # A new service token takes a few seconds to be accepted at the edge; wait for it so runners never parse a login page.
+  for i in $(seq 1 24); do
+    c=$(curl -s -o /dev/null -w '%{http_code}' -H "authorization: Bearer $ENGINE_TOKEN" -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" "$ENGINE_URL/api/state")
+    [ "$c" = 200 ] && break; sleep 5
+  done
 fi
