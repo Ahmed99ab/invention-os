@@ -57,6 +57,31 @@ The owner does these once. Everything else is automated.
 7. **Add your other devices.** On each device, open the app and add a passkey; Settings → Security lists them all.
    Many passkeys also sync through iCloud Keychain or Google Password Manager.
 
+## Token renewal
+
+The Cloudflare API token is the only long-lived credential the automation holds. It cannot renew itself: that would
+need the "API Tokens: Edit" permission, which could mint any token, so it is deliberately not granted.
+
+- The **Daily health report** workflow checks the token's expiry every day.
+- 3 days before it expires, the workflow opens a GitHub issue with these steps, and closes the issue after renewal.
+
+**Steps** (about 3 minutes):
+1. Open https://dash.cloudflare.com/profile/api-tokens and choose **Create Token** → **Create Custom Token**.
+2. Add only these permissions. This is the trimmed set: the Workers template's KV, R2, Pages, Routes, Builds and Tail
+   permissions are not used.
+   - Account · Workers Scripts · Edit (deploy, Worker secrets, rollback)
+   - Account · D1 · Edit (schema, backups)
+   - Account · Workers AI · Read (model catalogue for the evolution radar)
+   - Account · Access: Service Tokens · Edit (a service token per scheduled run, deleted afterwards)
+   - Account · Access: Apps and Policies · Read. Use **Edit** only for the first deploy after `OWNER_EMAIL` is
+     added, when the Access application is created.
+   - Account · Access: Organizations, Identity Providers, and Groups · Read
+   - Account · Account Settings · Read, and User · Memberships · Read (to find the account)
+3. Under Account Resources, choose your account only. Set a TTL, for example 90 days, then Continue and Create.
+4. Replace the secret: https://github.com/Ahmed99ab/invention-os/settings/secrets/actions/CLOUDFLARE_API_TOKEN
+5. In Cloudflare, delete the old token. Then run **Actions → Daily health report → Run workflow** to confirm the new
+   expiry.
+
 ## Recovery
 
 - **Lost one device:** on another signed-in device, open Security and revoke that device's passkey and sessions.

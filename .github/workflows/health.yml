@@ -1,0 +1,19 @@
+name: Daily health report
+# Token expiry, scheduler, live security check and the mission's measured progress. Opens an issue 3 days before the
+# Cloudflare token expires. About 1 minute of Actions time a day.
+on:
+  schedule: [{ cron: '40 5 * * *' }]
+  workflow_dispatch: {}
+  workflow_run: { workflows: ['Deploy to Cloudflare'], types: [completed] }
+permissions: { contents: read, issues: write }
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/health-report.sh
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
+          GH_TOKEN: ${{ github.token }}

@@ -68,5 +68,5 @@ errors=$(jq -r '[.decisions[]? | select(.action|test("error|fallback|paused")) |
   echo ""
   echo "- Mission cycle: $cycle · real model calls so far: $calls"
   echo "- Models in the pool: $models"
-  [ -n "$errors" ] && { echo "- Recent engine notes:"; echo '```'; echo "$errors"; echo '```'; }
+  if [ -n "$errors" ]; then echo "- Recent engine notes:"; echo '```'; echo "$errors"; echo '```'; fi
 } | tee -a "${GITHUB_STEP_SUMMARY:-/dev/stdout}"
