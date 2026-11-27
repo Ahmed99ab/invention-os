@@ -6,14 +6,16 @@ set -euo pipefail
 . scripts/cf-env.sh >/dev/null
 out=${GITHUB_STEP_SUMMARY:-/dev/stdout}
 v=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" https://api.cloudflare.com/client/v4/user/tokens/verify 2>/dev/null \
-  || curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/tokens/verify")
+  || curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/tokens/verify" 2>/dev/null || echo '{"result":{"status":"could not verify"}}')
 exp=$(jq -r '.result.expires_on // empty' <<<"$v"); status=$(jq -r '.result.status' <<<"$v")
 days=""; [ -n "$exp" ] && days=$(( ( $(date -d "$exp" +%s) - $(date +%s) ) / 86400 ))
 . scripts/machine-auth.sh ci >/dev/null
 trap 'bash scripts/machine-auth.sh cleanup >/dev/null' EXIT
 auth=(-H "authorization: Bearer $ENGINE_TOKEN")
 [ -n "${CF_ACCESS_CLIENT_ID:-}" ] && auth+=(-H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET")
-curl -fsS "${auth[@]}" "$ENGINE_URL/api/state" -o /tmp/state.json
+# A service token created a moment ago can take a few seconds to be accepted by Access.
+for i in 1 2 3 4 5 6 7 8; do curl -fsS "${auth[@]}" "$ENGINE_URL/api/state" -o /tmp/state.json 2>/dev/null && break || sleep 5; done
+[ -s /tmp/state.json ] || { echo "::error::could not read /api/state as the ci identity"; exit 1; }
 curl -fsS "${auth[@]}" "$ENGINE_URL/api/ticker" -o /tmp/ticker.json || echo '{}' > /tmp/ticker.json
 unauth=$(curl -s -o /dev/null -w '%{http_code}' "$ENGINE_URL/api/state")
 {
