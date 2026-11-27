@@ -8,6 +8,7 @@ import type { Role } from '../engine/supervisor.js';
 
 export interface Env {
   DB: D1Database;
+  TICKER?: DurableObjectNamespace;
   AI?: Ai;
   ADMIN_TOKEN: string;
   /** JSON list overriding the default Workers AI models: [{"id","model","tier"}] */

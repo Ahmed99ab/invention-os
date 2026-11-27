@@ -50,6 +50,7 @@ bash scripts/cf-access.sh
   curl -fsS "${auth[@]}" -X POST "$ENGINE_URL/api/tick" --data '{"limit":2}' | tee /tmp/tick.json
   curl -fsS "${auth[@]}" "$ENGINE_URL/api/state" -o /tmp/state.json
   curl -fsS "${auth[@]}" "$ENGINE_URL/api/evolution" -o /tmp/evo.json
+  echo "== Scheduler"; curl -fsS "${auth[@]}" "$ENGINE_URL/api/ticker" | tee /tmp/ticker.json; echo
   # Security checks against the live deployment: no way in without credentials.
   code=$(curl -s -o /dev/null -w '%{http_code}' "$ENGINE_URL/api/state"); [ "$code" = 401 ] || [ "$code" = 302 ] || [ "$code" = 403 ] || { echo "::error::/api/state answered $code without credentials"; exit 1; }
   code=$(curl -s -o /dev/null -w '%{http_code}' -H "authorization: Bearer $ENGINE_TOKEN" -X POST "$ENGINE_URL/api/autonomy" --data '{}'); [ "$code" != 200 ] || { echo "::error::ci token reached an owner route"; exit 1; }

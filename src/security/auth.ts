@@ -49,7 +49,7 @@ export const MACHINE_ROUTES: Record<MachineScope, { get: RegExp[]; post: RegExp[
     post: [/^\/api\/evolution\/(radar|proposals|evals|run|rollback)$/, /^\/api\/evolution\/proposals\/[\w-]+\/adopt$/, /^\/api\/strategies(\/[\w-]+\/benchmark)?$/],
   },
   ci: {
-    get: [/^\/api\/(state|evolution|experiments\/ready|projects|lab\/queue)$/],
+    get: [/^\/api\/(state|evolution|experiments\/ready|projects|lab\/queue|ticker)$/],
     // Can create projects and missions and import material (used to seed real work), never archive, delete or change limits.
     post: [/^\/api\/missions$/, /^\/api\/tick$/, /^\/api\/experiments\/[\w-]+\/result$/, /^\/api\/lab\/runs\/[\w-]+\/report$/, /^\/api\/projects$/, /^\/api\/projects\/[\w-]+\/documents$/],
   },

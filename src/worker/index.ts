@@ -217,6 +217,11 @@ export default {
         catalogue: labCatalogue(),
       });
     }
+    if (url.pathname === '/api/ticker') {
+      if (!env.TICKER) return json({ scheduler: 'cron' });
+      const r = await env.TICKER.get(env.TICKER.idFromName('main')).fetch('https://ticker/arm');
+      return json({ scheduler: 'durable-object-alarm', ...(await r.json() as object) });
+    }
     if (url.pathname === '/api/lab/platforms') return json(Object.values(PLATFORMS).map(p => ({ id: p.id, name: p.name, docs: p.docs, rate_limits: p.rateLimits, rules: p.rules, params: p.params, cost_per_request_usd: p.costPerRequestUsd })));
     if (url.pathname === '/api/lab/queue') return json(await claimLab(store, Number(url.searchParams.get('limit')) || 5));
     if ((m = url.pathname.match(/^\/api\/lab\/runs\/([\w-]+)$/))) {
@@ -445,14 +450,36 @@ export default {
     return json({ error: 'not found' }, 404);
   },
 
-  async scheduled(_c: ScheduledController, env: Env, ctx: ExecutionContext) {
-    const store = new Store(d1Adapter(env.DB));
-    const { engine, evolution } = await engineFor(env, await allowlist(store));
-    // Small batches keep each invocation inside free-plan CPU/subrequest limits.
-    ctx.waitUntil((async () => {
-      await engine.tick(4);
-      // Regression guard for evolution changes, hourly: a newly adopted model that keeps failing is rolled back.
-      if (new Date().getUTCMinutes() < 15) await evolution.healthCheck().catch(e => console.log(`health check: ${(e as Error).message}`));
-    })());
-  },
+  // Kept for accounts with a free cron slot; this deployment uses the Ticker alarm below instead.
+  async scheduled(_c: ScheduledController, env: Env, ctx: ExecutionContext) { ctx.waitUntil(backgroundWork(env, new Date().getUTCMinutes() < 15)); },
 };
+
+/** The 15-minute background step: process due events, and hourly check adopted evolution changes. */
+async function backgroundWork(env: Env, hourly: boolean) {
+  const store = new Store(d1Adapter(env.DB));
+  const { engine, evolution } = await engineFor(env, await allowlist(store));
+  // Small batches keep each invocation inside free-plan CPU/subrequest limits.
+  await engine.tick(4);
+  // Regression guard for evolution changes: a newly adopted model that keeps failing is rolled back.
+  if (hourly) await evolution.healthCheck().catch(e => console.log(`health check: ${(e as Error).message}`));
+}
+
+/**
+ * Scheduler without cron triggers. The Workers Free plan allows 5 cron triggers per account and this account's are
+ * in use, so a single SQLite-backed Durable Object (free plan) keeps an alarm that fires every 15 minutes. The next
+ * alarm is set before the work runs, so a failing step never stops the schedule. The deploy arms it via /api/ticker.
+ */
+export class Ticker {
+  constructor(private state: DurableObjectState, private env: Env) {}
+  async fetch(): Promise<Response> {
+    let at = await this.state.storage.getAlarm();
+    if (at == null) { at = Date.now() + 30_000; await this.state.storage.setAlarm(at); }
+    return new Response(JSON.stringify({ next_run: new Date(at).toISOString(), runs: (await this.state.storage.get<number>('runs')) ?? 0, last_run: (await this.state.storage.get<string>('last_run')) ?? null }), { headers: { 'content-type': 'application/json' } });
+  }
+  async alarm() {
+    await this.state.storage.setAlarm(Date.now() + 15 * 60_000);
+    const runs = ((await this.state.storage.get<number>('runs')) ?? 0) + 1;
+    await this.state.storage.put({ runs, last_run: new Date().toISOString() });
+    await backgroundWork(this.env, runs % 4 === 0);
+  }
+}

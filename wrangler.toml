@@ -2,9 +2,15 @@ name = "invention-engine"
 main = "src/worker/index.ts"
 compatibility_date = "2024-11-27"
 
-# Free plan: one cron trigger every 15 minutes processes due events only.
-[triggers]
-crons = ["*/15 * * * *"]
+# No cron trigger: the Workers Free plan allows 5 per account and they are in use. A SQLite-backed Durable Object
+# (free plan) keeps a 15-minute alarm instead; see Ticker in src/worker/index.ts. The deploy arms it.
+[[durable_objects.bindings]]
+name = "TICKER"
+class_name = "Ticker"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Ticker"]
 
 [[d1_databases]]
 binding = "DB"
