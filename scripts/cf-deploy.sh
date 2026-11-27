@@ -34,7 +34,7 @@ else echo "pre-deploy backup skipped (new or empty database)"; fi
 $W d1 execute "$DB" --remote --file schema.sql
 # Moving accounts: load the data exported from the old account, only into a database that has no missions yet.
 if [ -n "${RESTORE_SQL:-}" ] && [ -s "$RESTORE_SQL" ]; then
-  n=$($W d1 execute "$DB" --remote --command "SELECT COUNT(*) AS c FROM missions" --json | jq -r '.[0].results[0].c')
+  n=$($W d1 execute "$DB" --remote --command "SELECT COUNT(*) AS c FROM missions" --json 2>/dev/null | sed -n '/^\[/,$p' | jq -r '.[0].results[0].c')
   if [ "$n" = 0 ]; then $W d1 execute "$DB" --remote --file "$RESTORE_SQL" >/dev/null; echo "restored data: $(grep -c '^INSERT' "$RESTORE_SQL") rows"
   else echo "::warning::restore skipped: the database already has $n missions"; fi
 fi
