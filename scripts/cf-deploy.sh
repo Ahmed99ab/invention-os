@@ -75,7 +75,7 @@ errors=$(jq -r '[.decisions[]? | select(.action|test("error|fallback|paused")) |
 {
   echo "## Invention OS deployed"
   echo ""
-  echo "**URL:** $ENGINE_URL (first visit: create your passkey with the setup token; afterwards sign in with the passkey)"
+  echo "**URL:** $ENGINE_URL (first visit: enter the setup token once and choose a password; afterwards sign in with the password)"
   echo ""
   echo "- Mission cycle: $cycle · real model calls so far: $calls"
   echo "- Models in the pool: $models"
