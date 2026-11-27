@@ -231,3 +231,22 @@ test('outcome metrics count verified evidence, not ideas', async () => {
   assert.equal(mt.usd, 0);
   assert.equal('ideas' in mt, false);
 });
+
+test('emergency stop halts all processing; export and invention tree come from stored records', async () => {
+  const { store, engine, m } = await setup();
+  await runOneCycle(engine, store, m.id);
+  await store.setSystem('emergency_stop', 'on');
+  await engine.startCycle(m.id);
+  assert.equal(await engine.tick(10), 0);
+  await store.setSystem('emergency_stop', 'off');
+  assert.ok(await engine.tick(1) > 0);
+
+  const tree = (await store.inventionTree(m.id))!;
+  const blocked = tree.nodes.find(n => n.label === 'Affiliate commissions for referrers')!;
+  assert.equal(blocked.status, 'blocked');
+  assert.ok(tree.edges.some(e => e.type === 'mutation'));
+  assert.ok(tree.edges.some(e => e.type === 'tested_by'));
+  assert.ok(tree.edges.some(e => e.type === 'contradicts'));
+  const dump = await store.exportAll();
+  assert.equal((dump.tables.hypotheses as unknown[]).length, (await store.hypotheses(m.id)).length);
+});

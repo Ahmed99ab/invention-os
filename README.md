@@ -6,7 +6,7 @@ experiments with a fixed success threshold, runs approved prototypes in a sandbo
 every result. Missions are data files; the first one is Telegram community acquisition, but nothing in
 the engine is specific to Telegram.
 
-**Status:** working core, 12 passing tests, one full offline cycle demonstrated. Not deployed yet.
+**Status:** working core, 13 passing tests, one full offline cycle demonstrated. Not deployed yet.
 
 ## What makes it more than a prompt chain
 
@@ -47,7 +47,7 @@ scripts/demo-offline.ts       Full cycle with the scripted lab, no network or co
 
 ```
 npm install
-npm test                                   # 12 tests, offline
+npm test                                   # 13 tests, offline
 npm run build && node dist/scripts/demo-offline.js demo-state.json
 ```
 
@@ -71,3 +71,9 @@ If the price is unknown, leave `*_PRICE` unset: the engine then treats the model
 Recommended: put the Worker behind Cloudflare Access (free for small teams) in addition to the token.
 
 See `docs/ARCHITECTURE.md` for the design and limits and `docs/OSS-EVALUATION.md` for the open-source review.
+
+## API (used by the dashboard; the redesigned UI can build on it)
+
+`GET /api/state?mission=` · `GET /api/tree?mission=` (invention tree as nodes/edges) · `GET /api/export` (every table as JSON)
+· `POST /api/missions` · `POST /api/missions/:id/{cycle,pause,resume}` · `POST /api/approvals/:id {approved}`
+· `POST /api/experiments/:id/result` · `GET /api/experiments/ready` · `POST /api/tick` · `POST /api/stop {on}` (emergency stop)

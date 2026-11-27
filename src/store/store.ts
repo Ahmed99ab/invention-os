@@ -174,6 +174,47 @@ export class Store {
     };
   }
 
+  // ---------- system switches, export, invention tree ----------
+  async getSystem(key: string) { return (await this.db.all<{ value: string }>('SELECT value FROM system WHERE key=?', [key]))[0]?.value ?? null; }
+  async setSystem(key: string, value: string) {
+    await this.db.run('INSERT INTO system (key, value, updated_at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at', [key, value, now()]);
+  }
+  /** Full, provider-neutral export of every table as plain JSON. */
+  async exportAll() {
+    const tables = ['system', 'missions', 'sources', 'claims', 'gaps', 'hypotheses', 'critiques', 'experiments', 'approvals', 'decisions', 'costs', 'artifacts', 'history', 'method_changes', 'events'];
+    const out: Record<string, unknown[]> = {};
+    for (const t of tables) out[t] = await this.list(t);
+    return { format: 'invention-engine-export', version: 1, exported_at: now(), tables: out };
+  }
+  /**
+   * The invention tree as a graph: problem -> hypotheses (lineage edges) -> evidence (supports / contradicts)
+   * -> experiments. Built from stored records only; nothing is inferred for display.
+   */
+  async inventionTree(missionId: string) {
+    const m = await this.mission(missionId); if (!m) return null;
+    const hyps = await this.hypotheses(missionId);
+    const claims = await this.claims(missionId);
+    const exps = await this.experiments(missionId);
+    const nodes: { id: string; type: string; label: string; status: string; data?: unknown }[] = [{ id: m.id, type: 'problem', label: m.title, status: m.status }];
+    const edges: { from: string; to: string; type: string }[] = [];
+    for (const h of hyps) {
+      nodes.push({ id: h.id, type: 'hypothesis', label: h.title, status: h.status, data: { score: h.scores.composite ?? null, niche: h.niche, generation: h.generation, origin: h.origin, reason: h.status_reason } });
+      if (h.parent_ids.length) for (const p of h.parent_ids) edges.push({ from: p, to: h.id, type: h.parent_ids.length > 1 ? 'crossover' : 'mutation' });
+      else edges.push({ from: m.id, to: h.id, type: 'proposed' });
+      for (const cap of h.required_capabilities) for (const c of claims.filter(c => c.capability === cap)) {
+        const contradicts = c.effect === 'forbids' || c.status === 'refuted';
+        edges.push({ from: c.id, to: h.id, type: contradicts ? 'contradicts' : 'supports' });
+      }
+    }
+    const used = new Set(edges.map(e => e.from));
+    for (const c of claims) if (used.has(c.id)) nodes.push({ id: c.id, type: 'evidence', label: c.text, status: c.status, data: { capability: c.capability, effect: c.effect, quote: c.quote } });
+    for (const e of exps) {
+      nodes.push({ id: e.id, type: 'experiment', label: `${e.kind}: ${e.metric}`, status: e.status, data: { threshold: e.success_threshold, metric_value: e.metric_value, result: e.result } });
+      edges.push({ from: e.hypothesis_id, to: e.id, type: 'tested_by' });
+    }
+    return { mission: m.id, nodes, edges };
+  }
+
   // ---------- event queue ----------
   async emit(missionId: string, type: EventType, payload: Record<string, unknown> = {}, delayMs = 0) {
     const ev: EngineEvent = {

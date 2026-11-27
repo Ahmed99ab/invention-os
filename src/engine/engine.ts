@@ -50,6 +50,7 @@ export class Engine {
 
   /** Process up to `limit` pending events. Called by the cron trigger and by tests. */
   async tick(limit = 20): Promise<number> {
+    if ((await this.store.getSystem('emergency_stop')) === 'on') { this.log('emergency stop is on; nothing runs'); return 0; }
     const events = await this.store.pendingEvents(limit);
     let n = 0;
     for (const ev of events) {

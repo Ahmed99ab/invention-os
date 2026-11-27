@@ -67,10 +67,18 @@ export default {
         history: await store.list('history', 'mission_id=?', [id], 'cycle DESC'),
         artifacts: await store.list('artifacts', 'mission_id=?', [id], 'rowid DESC LIMIT 30'),
         metrics: await store.metrics(id),
+        emergency_stop: await store.getSystem('emergency_stop'),
         method_changes: await store.methodChanges(id),
         costs: { today: await store.spent(day.toISOString(), id), total: await store.spent('1970-01-01', id) },
         events: await store.list('events', "mission_id=? AND status IN ('pending','deferred','failed')", [id], 'run_after LIMIT 20'),
       });
+    }
+    if (url.pathname === '/api/export') return new Response(JSON.stringify(await store.exportAll()), { headers: { 'content-type': 'application/json', 'content-disposition': 'attachment; filename="invention-engine-export.json"' } });
+    if (url.pathname === '/api/tree') return json(await store.inventionTree(url.searchParams.get('mission') ?? ''));
+    if (url.pathname === '/api/stop' && req.method === 'POST') {
+      const b: any = await req.json().catch(() => ({}));
+      await store.setSystem('emergency_stop', b.on === false ? 'off' : 'on');
+      return json({ emergency_stop: await store.getSystem('emergency_stop') });
     }
     if (url.pathname === '/api/experiments/ready') {
       // Approved prototype experiments with their code, for the sandbox runner.

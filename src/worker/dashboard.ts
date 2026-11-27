@@ -20,7 +20,7 @@ h2{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute
 a{color:var(--acc);word-break:break-all}details summary{cursor:pointer}pre{white-space:pre-wrap;font-size:12px;background:var(--chip);padding:8px;border-radius:8px;overflow:auto}
 .btns{display:flex;gap:6px;margin-top:6px}
 </style></head><body>
-<header><h1>Invention Engine</h1><select id="mis"></select><button id="cyc">Run cycle</button><button class="p" id="tick">Process events</button></header>
+<header><h1>Invention Engine</h1><select id="mis"></select><button id="cyc">Run cycle</button><button class="p" id="tick">Process events</button><button id="stop">Emergency stop</button></header>
 <main id="app"><section class="w">Loading…</section></main>
 <script>
 const $=s=>document.querySelector(s);const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -61,6 +61,7 @@ async function load(){
 }
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-ap]');if(b){b.disabled=true;await api('/api/approvals/'+b.dataset.ap,{approved:b.dataset.v==='1'});load()}});
 $('#mis').onchange=e=>{cur=e.target.value;load()};
+$('#stop').onclick=async e=>{const on=e.target.dataset.on!=='1';const r=await api('/api/stop',{on});e.target.dataset.on=r.emergency_stop==='on'?'1':'0';e.target.textContent=r.emergency_stop==='on'?'Resume all':'Emergency stop';load()};
 $('#cyc').onclick=async()=>{await api('/api/missions/'+cur+'/cycle',{});load()};
 $('#tick').onclick=async e=>{e.target.disabled=true;await api('/api/tick',{limit:3});e.target.disabled=false;load()};
 load();setInterval(load,30000);

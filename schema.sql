@@ -69,6 +69,9 @@ CREATE TABLE IF NOT EXISTS method_changes (
   id TEXT PRIMARY KEY, mission_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, rationale TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'pending', baseline TEXT, trial_from_cycle INTEGER, outcome TEXT, created_at TEXT NOT NULL
 );
+-- Global switches (emergency stop) and schema version.
+CREATE TABLE IF NOT EXISTS system (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
+INSERT OR IGNORE INTO system (key, value, updated_at) VALUES ('schema_version', '1', '1970-01-01'), ('emergency_stop', 'off', '1970-01-01');
 -- Event queue: the scheduler only spends model calls when events are pending.
 CREATE TABLE IF NOT EXISTS events (
   id TEXT PRIMARY KEY, mission_id TEXT NOT NULL, type TEXT NOT NULL, payload TEXT NOT NULL DEFAULT '{}',
