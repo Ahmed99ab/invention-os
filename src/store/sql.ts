@@ -8,10 +8,10 @@ export interface SqlDb {
 export function d1Adapter(db: D1Database): SqlDb {
   return {
     async all<T>(sql: string, params: unknown[] = []) {
-      const r = await db.prepare(sql).bind(...params).all<T>();
+      const r = await db.prepare(sql).bind(...params.map(v => v === undefined ? null : v)).all<T>();
       return r.results ?? [];
     },
-    async run(sql, params = []) { await db.prepare(sql).bind(...params).run(); },
+    async run(sql, params = []) { await db.prepare(sql).bind(...params.map(v => v === undefined ? null : v)).run(); },
     async exec(sql) {
       // D1 exec() wants one statement per line; split on semicolons instead.
       for (const stmt of sql.split(/;\s*\n/).map(s => s.trim()).filter(Boolean)) {

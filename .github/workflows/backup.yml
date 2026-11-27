@@ -23,7 +23,7 @@ jobs:
           shred -u db.sql
           echo "Backup: $rows rows, encrypted $(wc -c < invention-engine.sql.enc) bytes" >> "$GITHUB_STEP_SUMMARY"
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_NEW || secrets.CLOUDFLARE_API_TOKEN }}
           ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
       - uses: actions/upload-artifact@v4
         with: { name: 'invention-engine-${{ github.run_id }}', path: invention-engine.sql.enc, retention-days: 90 }
