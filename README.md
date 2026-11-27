@@ -6,7 +6,7 @@ experiments with a fixed success threshold, runs approved prototypes in a sandbo
 every result. Missions are data files; the first one is Telegram community acquisition, but nothing in
 the engine is specific to Telegram.
 
-**Status:** working core, 13 passing tests, one full offline cycle demonstrated. Not deployed yet.
+**Status:** working core, 14 passing tests. Not deployed yet. No cycle has been run with a real AI model yet: the offline demo and tests use scripted, hand-written agent replies to exercise the machinery. `docs/BENCHMARK.md` describes the reproducible engine-vs-baseline benchmark that will measure the real thing.
 
 ## What makes it more than a prompt chain
 
@@ -40,14 +40,16 @@ src/worker/                   Cloudflare Worker: cron scheduler, JSON API, priva
 src/runner/prototype.ts       Sandboxed prototype execution
 scripts/run-cycle.ts          Run a cycle locally against real sources with any model
 scripts/run-prototypes.ts     Runner used by the GitHub Action
-scripts/demo-offline.ts       Full cycle with the scripted lab, no network or cost
+scripts/demo-offline.ts       Full cycle with the scripted lab (hand-written replies, no AI), no network or cost
+scripts/benchmark.ts          Engine vs one-prompt baseline, recorded and replayable
+src/bench/                    Benchmark and record/replay layer
 ```
 
 ## Try it
 
 ```
 npm install
-npm test                                   # 13 tests, offline
+npm test                                   # 14 tests, offline
 npm run build && node dist/scripts/demo-offline.js demo-state.json
 ```
 

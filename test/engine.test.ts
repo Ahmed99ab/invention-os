@@ -250,3 +250,20 @@ test('emergency stop halts all processing; export and invention tree come from s
   const dump = await store.exportAll();
   assert.equal((dump.tables.hypotheses as unknown[]).length, (await store.hypotheses(m.id)).length);
 });
+
+test('benchmark harness: records a run and reproduces the same report by replay', async () => {
+  const { runBenchmark } = await import('../src/bench/benchmark.js');
+  const { emptyTape, recordingProvider, recordingTools, replayProvider, replayTools } = await import('../src/bench/recording.js');
+  const tape = emptyTape();
+  const s1 = new Store(nodeSqlite()); await s1.migrate(schema);
+  const live = await runBenchmark({ store: s1, seed: seed(), provider: recordingProvider(lab(), tape), tools: recordingTools(fakeTools(), tape), cycles: 2 });
+  assert.equal(live.engine.per_cycle.length, 2);
+  assert.ok(tape.model.length > 10 && tape.tools.length > 0);
+  // Baseline ideas are judged by the same ledger: mass DM and paid ads are caught.
+  assert.equal(live.baseline.blocked, 2);
+
+  const s2 = new Store(nodeSqlite()); await s2.migrate(schema);
+  const replay = await runBenchmark({ store: s2, seed: seed(), provider: replayProvider(JSON.parse(JSON.stringify(tape))), tools: replayTools(JSON.parse(JSON.stringify(tape))), cycles: 2 });
+  const strip = (r: typeof live) => JSON.stringify({ ...r, model: '', engine: { ...r.engine, per_cycle: r.engine.per_cycle.map(c => ({ ...c, usd: 0 })) } });
+  assert.equal(strip(replay), strip(live));
+});

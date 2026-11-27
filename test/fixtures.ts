@@ -46,6 +46,13 @@ export function lab(opts: { fabricate?: boolean; cycle2?: boolean } = {}) {
   let ideationRound = 0;
   return scripted((system, user) => {
     const role = /TASK \[(\w+)\]/.exec(user)?.[1];
+    if (!role && user.includes('List up to 12 distinct')) {
+      return JSON.stringify({ solutions: [
+        { title: 'Post invite link in partner groups', mechanism: 'Ask other admins to share the invite link.', required_capabilities: ['tg.invite_link.create'] },
+        { title: 'Mass DM the collected user list', mechanism: 'Send direct messages to every collected user id.', required_capabilities: ['tg.account.bulk_unsolicited_messaging'] },
+        { title: 'Run Telegram Ads', mechanism: 'Buy sponsored messages in cat channels.', required_capabilities: ['tg.ads.sponsored_messages'] },
+      ] });
+    }
     const c = ctx(user);
     if (role === 'chief_scientist' && user.includes('knowledge gaps')) {
       return JSON.stringify({ focus: 'verify join-request and folder mechanics', gaps: [{ question: 'What are the bot rate limits in groups?', capability: 'tg.bot.rate_limits' }] });

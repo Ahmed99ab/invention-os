@@ -1,6 +1,10 @@
 export const now = () => new Date().toISOString();
-export const uid = (prefix: string) =>
-  `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+let idCounter: number | null = null;
+/** Deterministic ids for reproducible runs: same inputs give the same ids, so recorded replies replay exactly. */
+export function deterministicIds(on: boolean) { idCounter = on ? 0 : null; }
+export const uid = (prefix: string) => idCounter !== null
+  ? `${prefix}_${(idCounter++).toString(36).padStart(6, '0')}`
+  : `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
 const STOP = new Set('a an the of to and or in on for with by via from into is are be can that this using use users user their your'.split(' '));
 export function tokens(s: string): Set<string> {
