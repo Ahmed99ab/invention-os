@@ -10,9 +10,10 @@ owner sets up once, and how to recover access.
 | Private repository | Source code, missions and imported material live only in a private GitHub repo. No workflow has permission to change repository settings or visibility. | GitHub |
 | Cloudflare Access | Only the owner's email (verified by one-time PIN, or by Google/GitHub with their MFA) reaches the hostname. | `scripts/cf-access.sh` |
 | Access token check in the Worker | Every request must carry a valid Access token: signed by the account's team, the right audience, not expired, and the owner's email. Requests that skip Access are refused and logged. | `src/security/auth.ts verifyAccess` |
-| Passkeys | Sign-in on each device with Face ID, Touch ID, Windows Hello or a security key. There are no passwords and no registration: the first passkey needs the setup token, and later ones need a signed-in device or a recovery code. | `src/security/auth.ts` |
+| Password (primary) | The owner signs in with a strong password from any browser. It must be at least 12 characters; long passphrases are encouraged. It is stored only as a salted PBKDF2-SHA256 hash (100,000 iterations, the Workers maximum). There is no registration: the first password needs the setup token. Changing it needs the current password and signs out other password sessions. | `src/security/auth.ts` |
+| Passkeys (optional) | A signed-in owner can also add Face ID, Touch ID, Windows Hello or a security key from Security. Passkeys are never required. | `src/security/auth.ts` |
 | Sessions | Kept on the server, 30 days maximum and 7 days idle. The cookie is `__Host-`, HttpOnly, Secure and SameSite=Strict. Every session can be listed and revoked from any device. | `sessions` table |
-| Rate limiting and lockout | 10 failed attempts per address per hour locks that address for an hour, and the owner is alerted. | `Security.fail` |
+| Rate limiting and lockout | 10 failed attempts per address per hour locks that address for an hour. 30 failed password attempts per hour from all addresses together pause password sign-in for an hour. The owner is alerted. | `Security.fail`, `passwordLogin` |
 | Suspicious sign-in alerts | A sign-in from a new country or a new device is logged and sent to the owner's Telegram, if notifications are set up. | `Security.newSession` |
 | Audit log | Every sign-in attempt, passkey change, session revoke, autonomy or budget change and evolution action is recorded. | `login_events`, `audit` |
 | Cross-site protection | POSTs from another origin are refused. Pages carry CSP, HSTS, frame-ancestors none, nosniff and no-referrer. | Worker |
@@ -43,19 +44,19 @@ The owner does these once. Everything else is automated.
 4. **Repository secrets.** Open the repo, then Settings → Secrets and variables → Actions → New repository secret:
    - `CLOUDFLARE_API_TOKEN`: the token from step 2.
    - `ADMIN_TOKEN`: a long random setup key, e.g. from https://www.random.org/strings/ or `openssl rand -hex 32`.
-     Keep a copy in a password manager. It is needed once for the first passkey, and it encrypts the backups.
+     Keep a copy in a password manager. It is needed once to create your password, and it encrypts the backups.
    - `OWNER_EMAIL`: the email you will sign in with through Cloudflare Access.
    - Optional: `PATENTSVIEW_API_KEY`, a free key from https://patentsview-support.atlassian.net/servicedesk/customer/portals.
      It turns on patent prior-art checks.
 5. **First sign-in** (after the first deploy). Open the app URL from the deploy summary, pass the Cloudflare Access
-   email code, enter the setup token once, and create your passkey. **Save the 10 recovery codes** somewhere off the
+   email code, enter the setup token once, and choose your password. **Save the 10 recovery codes** somewhere off the
    device: a password manager, or a printed copy.
 6. **Install the app.**
    - iPhone (Safari): Share → Add to Home Screen.
    - Android (Chrome): ⋮ → Install app.
    - Computer (Chrome or Edge): the install icon in the address bar.
-7. **Add your other devices.** On each device, open the app and add a passkey; Settings → Security lists them all.
-   Many passkeys also sync through iCloud Keychain or Google Password Manager.
+7. **Other devices.** Sign in with your password on any computer or phone. Security lists every session and can sign
+   any of them out. Adding a passkey there is optional.
 
 ## Token renewal
 
@@ -85,12 +86,14 @@ need the "API Tokens: Edit" permission, which could mint any token, so it is del
 ## Recovery
 
 - **Lost one device:** on another signed-in device, open Security and revoke that device's passkey and sessions.
-- **Lost every device:** open `/login` on a new device, choose "Use a recovery code" and add a new passkey. Each code
+- **Forgot the password:** open `/login`, choose "Forgot your password? Use a recovery code" and set a new one.
+  Every other session is signed out. Each code
   works once. Afterwards, generate new codes in Security.
 - **Lost the recovery codes too:**
   1. Sign in to Cloudflare, which is protected by its own account security.
-  2. Open Workers & Pages → D1 → `invention-engine` → Console and run `UPDATE passkeys SET revoked_at = datetime('now');`.
-  3. Open `/login` and set up a new passkey with `ADMIN_TOKEN`. If needed, rotate it first in the GitHub secret, then redeploy.
+  2. Open Workers & Pages → D1 → `invention-engine` → Console and run
+     `DELETE FROM system WHERE key='auth:password'; UPDATE passkeys SET revoked_at = datetime('now');`.
+  3. Open `/login` and set a new password with `ADMIN_TOKEN`. If needed, rotate it first in the GitHub secret, then redeploy.
 - **Lost access to the Access email:** in the Zero Trust dashboard, edit the "Invention OS" application's "Owner only"
   policy to your new email, and update the `OWNER_EMAIL` secret.
 - Keep 2-factor authentication (ideally a passkey) on both the GitHub and Cloudflare accounts: they hold ultimate

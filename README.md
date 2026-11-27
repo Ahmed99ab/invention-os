@@ -18,7 +18,7 @@ It is deliberately not a general-purpose assistant. The evolution policy refuses
 | Arabic: default language, Arabic outputs and notifications, English queries for papers and patents, Arabic-aware search and novelty | Built | Tests |
 | Multiple projects: create, import (text, GitHub repos, links), archive and resume, per-project budgets, isolation, cross-project evidence with sharing levels | Built | Tests |
 | Evolution engine: radar (models, repos, papers), graded model evaluation, roadmap, releases, automatic rollback, audit log, tiered autonomy | Built | Tests. Live runs need the deployment |
-| Owner-only security: passkeys, revocable sessions and devices, login history, suspicious-login alerts, lockout, recovery codes, Cloudflare Access verification, scoped machine tokens, encrypted backups, Dependabot patches | Built | Attack tests on every page and API. Passkeys also checked in Cloudflare's real runtime (workerd) |
+| Owner-only security: password sign-in (hashed, rate-limited, recoverable), optional passkeys, revocable sessions and devices, login history, suspicious-login alerts, lockout, recovery codes, Cloudflare Access verification, scoped machine tokens, encrypted backups, Dependabot patches | Built | Attack tests on every page and API. Passkeys also checked in Cloudflare's real runtime (workerd) |
 | Installable app (phone and computer) | Built | Manifest, icons and service worker served and tested |
 | Deployment to Cloudflare, scheduled runs, live end-to-end mission | **Pending**: needs the private GitHub repository and two secrets (see below) | Smoke and security checks run automatically on every deploy |
 | Hypothesis and simulation lab: synthetic populations (choice models), platform models for 9 platforms (documented vs estimated vs unknown), discrete-event API workloads, network spread, combined experiments, replications, pre-registered verdicts, sensitivity, optimisation, calibration, compliance checks | Built. Runs on GitHub Actions with the prototypes job; the engine's experimenter queues virtual experiments, and results stay `hypothesis`, never verified | 8 tests, plus 5 acceptance experiments with real numbers in [docs/LAB-RESULTS.md](docs/LAB-RESULTS.md) |
@@ -31,9 +31,9 @@ The full setup and recovery guide is in [docs/SECURITY.md](docs/SECURITY.md).
 
 1. **Cloudflare Access** (Zero Trust, free) lets only the owner's email reach the app. The Worker verifies the
    Access token on every request, so the Access check cannot be bypassed.
-2. **Passkeys** (Face ID, Touch ID, Windows Hello or a security key) sign the owner in on each device.
+2. **A strong password** signs the owner in from any device. Passkeys (Face ID, Touch ID, Windows Hello) are optional.
    - Sessions are kept on the server, so they can be listed and revoked from any device.
-   - The static `ADMIN_TOKEN` cannot sign anyone in. It only creates the first passkey, and narrow machine tokens are derived from it.
+   - The static `ADMIN_TOKEN` cannot sign anyone in. It only creates the first password, and narrow machine tokens are derived from it.
 3. **Scheduled runners** use scoped tokens plus an Access service token created for each run and deleted afterwards.
    They cannot touch security, autonomy levels, budgets, approvals or repository settings.
 4. **Confidential missions** (the default) are never sent to model providers outside the owner's Cloudflare account.

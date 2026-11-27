@@ -36,6 +36,36 @@ export function safeEq(a: string, b: string) {
   return d === 0;
 }
 
+// ---------------------------------------------------------------- passwords
+const GLOBAL_PASSWORD_FAILS_PER_HOUR = 30;   // across all addresses: stops distributed guessing
+// PBKDF2-HMAC-SHA256 with a random 16-byte salt per password. 100,000 is the most iterations Cloudflare Workers'
+// WebCrypto allows; the stored format records the count, so it can be raised later without breaking old hashes.
+const PBKDF2_ITER = 100_000;
+export const PASSWORD_MIN = 12;
+const COMMON = /^(password|passw0rd|qwerty|letmein|welcome|admin|iloveyou|123456|12345678|123456789|1234567890|abc123|111111|000000)/i;
+
+/** Why a password is too weak, or null. Long passphrases are encouraged; no composition rules beyond that. */
+export function passwordProblem(pw: unknown): string | null {
+  if (typeof pw !== 'string' || pw.length < PASSWORD_MIN) return `use at least ${PASSWORD_MIN} characters`;
+  if (pw.length > 256) return 'use at most 256 characters';
+  if (new Set(pw).size < 5) return 'too repetitive';
+  if (COMMON.test(pw)) return 'too common';
+  return null;
+}
+async function pbkdf2(pw: string, salt: Uint8Array, iter: number) {
+  const key = await crypto.subtle.importKey('raw', enc.encode(pw.normalize('NFKC')), 'PBKDF2', false, ['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter }, key, 256));
+}
+export async function hashPassword(pw: string) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  return ['pbkdf2-sha256', PBKDF2_ITER, b64u(salt), b64u(await pbkdf2(pw, salt, PBKDF2_ITER))].join('$');
+}
+export async function verifyPassword(pw: string, stored: string) {
+  const [alg, iter, salt, hash] = String(stored).split('$');
+  if (alg !== 'pbkdf2-sha256' || !hash) return false;
+  return safeEq(b64u(await pbkdf2(String(pw), unb64u(salt), Number(iter))), hash);
+}
+
 /** Machine tokens: HMAC-SHA256(ADMIN_TOKEN, label). Derivable by the owner's CI, useless outside their scope. */
 export async function scopedToken(admin: string, scope: MachineScope) {
   const key = await crypto.subtle.importKey('raw', enc.encode(admin), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
@@ -202,7 +232,7 @@ export class Security {
     const keys = await this.passkeys();
     let mode: 'bootstrap' | 'add' | 'recovery';
     if (who?.kind === 'owner') mode = 'add';
-    else if (!keys.length && body.admin_token && safeEq(body.admin_token, this.env.ADMIN_TOKEN)) mode = 'bootstrap';
+    else if ((await this.unconfigured()) && body.admin_token && safeEq(body.admin_token, this.env.ADMIN_TOKEN)) mode = 'bootstrap';
     else if (body.recovery_code && await this.checkRecoveryCode(body.recovery_code, false)) mode = 'recovery';
     else { await this.fail(req, 'passkey-register', keys.length ? 'no session or valid recovery code' : 'wrong setup token'); return { status: 403, error: keys.length ? 'sign in first, or use a recovery code' : 'wrong setup token' }; }
     const { rpID } = this.rp(req);
@@ -261,6 +291,63 @@ export class Security {
     return { status: 200, cookie: await this.newSession(req, key.id, 'passkey') };
   }
 
+  // ---------------- password (the primary sign-in; passkeys are optional extras)
+  private async passwordRow(): Promise<{ hash: string; updated_at: string } | null> {
+    const raw = await this.store.getSystem('auth:password'); return raw ? JSON.parse(raw) : null;
+  }
+  async hasPassword() { return !!(await this.passwordRow()); }
+  /** Nothing set up yet: no password and no passkey. Only then does the setup token work. */
+  async unconfigured() { return !(await this.hasPassword()) && !(await this.passkeys()).length; }
+
+  private async globallyLocked() {
+    const since = new Date(Date.now() - 3600_000).toISOString();
+    return (await this.store.list<any>('login_events', "kind='fail' AND method='password' AND created_at>=?", [since])).length >= GLOBAL_PASSWORD_FAILS_PER_HOUR;
+  }
+
+  async passwordLogin(req: Request, body: { password?: string }) {
+    if (await this.rateLimited(req)) return { status: 429, error: 'too many attempts from this address: try again in an hour' };
+    if (await this.globallyLocked()) return { status: 429, error: 'password sign-in is paused for an hour after many failed attempts; use a passkey or try later' };
+    const row = await this.passwordRow();
+    if (!row) return { status: 409, error: 'no password yet: set one up first' };
+    if (!(await verifyPassword(String(body.password ?? ''), row.hash))) {
+      await this.fail(req, 'password', 'wrong password');
+      if (await this.globallyLocked()) await this.notify(`Invention OS · تنبيه أمني: ${GLOBAL_PASSWORD_FAILS_PER_HOUR} محاولة كلمة مرور فاشلة خلال ساعة. أُوقف الدخول بكلمة المرور لمدة ساعة.`);
+      return { status: 403, error: 'wrong password' };
+    }
+    return { status: 200, cookie: await this.newSession(req, 'password', 'password') };
+  }
+
+  /**
+   * Set or change the password.
+   * - First setup: nothing configured yet, with the setup token (ADMIN_TOKEN).
+   * - Signed in: needs the current password, if one exists.
+   * - Lost password: an unused recovery code. Every other session is signed out.
+   */
+  async setPassword(req: Request, who: Who | null, body: { admin_token?: string; recovery_code?: string; current_password?: string; new_password?: string }) {
+    if (await this.rateLimited(req)) return { status: 429, error: 'too many attempts' };
+    const weak = passwordProblem(body.new_password);
+    if (weak) return { status: 400, error: `password too weak: ${weak}` };
+    const row = await this.passwordRow();
+    let mode: 'bootstrap' | 'change' | 'recovery';
+    if (who?.kind === 'owner') {
+      if (row && !(await verifyPassword(String(body.current_password ?? ''), row.hash))) { await this.fail(req, 'password-change', 'wrong current password'); return { status: 403, error: 'current password is wrong' }; }
+      mode = 'change';
+    } else if ((await this.unconfigured()) && body.admin_token && safeEq(body.admin_token, this.env.ADMIN_TOKEN)) mode = 'bootstrap';
+    else if (body.recovery_code && await this.checkRecoveryCode(body.recovery_code, true)) mode = 'recovery';
+    else { await this.fail(req, 'password-set', 'no session, setup token or valid recovery code'); return { status: 403, error: (await this.unconfigured()) ? 'wrong setup token' : 'sign in first, or use a recovery code' }; }
+    await this.store.setSystem('auth:password', JSON.stringify({ hash: await hashPassword(String(body.new_password)), updated_at: now() }));
+    await this.event(req, 'password_set', mode);
+    await this.store.insert('audit', { id: uid('aud'), actor: 'owner', action: `password set (${mode})`, target: null, detail: {}, created_at: now() });
+    if (mode === 'change') {
+      // Other devices signed in with the old password are signed out; this one stays.
+      await this.store.db.run("UPDATE sessions SET revoked_at=? WHERE passkey_id='password' AND id<>? AND revoked_at IS NULL", [now(), (who as any).sessionId]);
+      return { status: 200, ok: true };
+    }
+    if (mode === 'recovery') { await this.store.db.run('UPDATE sessions SET revoked_at=? WHERE revoked_at IS NULL', [now()]); await this.notify('Invention OS · أُعيد تعيين كلمة المرور عبر رمز استرداد، وأُنهيت كل الجلسات الأخرى.'); }
+    const codes = mode === 'bootstrap' || (await this.store.list<any>('recovery_codes', 'used_at IS NULL')).length < 3 ? await this.regenerateRecoveryCodes() : null;
+    return { status: 200, cookie: await this.newSession(req, 'password', `password-${mode}`), recovery_codes: codes };
+  }
+
   // ---------------- recovery codes
   async regenerateRecoveryCodes() {
     await this.store.db.run('DELETE FROM recovery_codes');
@@ -288,7 +375,7 @@ export class Security {
   async revokeSession(id: string) { await this.store.db.run('UPDATE sessions SET revoked_at=? WHERE id=? AND revoked_at IS NULL', [now(), id]); }
   async revokeAllExcept(id: string) { await this.store.db.run('UPDATE sessions SET revoked_at=? WHERE id<>? AND revoked_at IS NULL', [now(), id]); }
   async revokePasskey(id: string) {
-    if ((await this.passkeys()).filter(k => k.id !== id).length === 0) throw new Error('this is your last passkey: add another device first, so you cannot lock yourself out');
+    if (!(await this.hasPassword()) && (await this.passkeys()).filter(k => k.id !== id).length === 0) throw new Error('this is your last passkey: set a password or add another device first, so you cannot lock yourself out');
     await this.store.update('passkeys', id, { revoked_at: now() });
     await this.store.db.run('UPDATE sessions SET revoked_at=? WHERE passkey_id=? AND revoked_at IS NULL', [now(), id]);
   }
@@ -300,6 +387,7 @@ export class Security {
     const passkeys = (await this.store.list<any>('passkeys', '1=1', [], 'created_at DESC')).map(k => ({ id: k.id, name: k.name, created_at: k.created_at, last_used_at: k.last_used_at, revoked_at: k.revoked_at }));
     return {
       sessions, passkeys,
+      password: await (async () => { const r = await this.passwordRow(); return { set: !!r, updated_at: r?.updated_at ?? null, min_length: PASSWORD_MIN, hashing: `PBKDF2-SHA256, ${PBKDF2_ITER} iterations, per-password salt` }; })(),
       login_history: await this.store.list<any>('login_events', '1=1', [], 'created_at DESC LIMIT 100'),
       recovery_codes_left: (await this.store.list<any>('recovery_codes', 'used_at IS NULL')).length,
       cloudflare_access: { configured: access.configured, email: access.email ? access.email.replace(/^(.).*(@.*)$/, '$1***$2') : null },

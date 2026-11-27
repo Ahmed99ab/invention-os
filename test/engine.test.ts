@@ -744,3 +744,57 @@ test('cross-project intelligence carries verified evidence only from sharing pro
   await store.update('projects', here.id, { budget: { maxModelCallsPerDay: 1 } });
   await assert.rejects(new Supervisor(store, { default: lab() }).call('explorer', (await store.mission(m.id))!, { system: 's', user: 'u' }), /daily call cap/);
 });
+
+test('security: password sign-in (passkeys optional): setup, weak passwords, lockout, change, recovery', async () => {
+  const { call, post, jar, raw } = await workerHarness();
+  const { hashPassword, verifyPassword, passwordProblem } = await import('../src/security/auth.js');
+  // Hashing: salted PBKDF2, never the plain password.
+  const h1 = await hashPassword('correct horse battery staple'), h2 = await hashPassword('correct horse battery staple');
+  assert.notEqual(h1, h2); assert.ok(h1.startsWith('pbkdf2-sha256$100000$')); assert.ok(!h1.includes('horse'));
+  assert.equal(await verifyPassword('correct horse battery staple', h1), true);
+  assert.equal(await verifyPassword('correct horse battery stapl', h1), false);
+  assert.ok(passwordProblem('short')); assert.ok(passwordProblem('password12345')); assert.ok(passwordProblem('aaaaaaaaaaaaaaa')); assert.equal(passwordProblem('قطط نجدة تعود للبيت ٢٠٢٦'), null);
+
+  const page = await (await call('/login')).text();
+  assert.match(page, /Setup token/); assert.doesNotMatch(page, /id="pkgo"/);
+  // Setup needs the setup token and a strong password.
+  assert.equal((await post('/auth/password/set', { admin_token: 'wrong', new_password: 'a very long passphrase' }, { jar: false })).status, 403);
+  assert.equal((await post('/auth/password/set', { admin_token: 'secret-token-123', new_password: 'short' }, { jar: false })).status, 400);
+  const s = await post('/auth/password/set', { admin_token: 'secret-token-123', new_password: 'قطط نجدة تعود للبيت ٢٠٢٦' });
+  assert.equal(s.status, 200, await s.clone().text());
+  const codes = ((await s.json()) as any).recovery_codes as string[]; assert.equal(codes.length, 10);
+  assert.equal((await call('/api/state')).status, 200, 'signed in after setup');
+  // The setup token no longer works once a password exists (no second bootstrap, neither password nor passkey).
+  assert.equal((await post('/auth/password/set', { admin_token: 'secret-token-123', new_password: 'another long passphrase!' }, { jar: false })).status, 403);
+  assert.equal((await post('/auth/register/options', { admin_token: 'secret-token-123' }, { jar: false })).status, 403);
+  const stored = (raw.prepare("SELECT value FROM system WHERE key='auth:password'").get() as any).value as string;
+  assert.ok(!stored.includes('نجدة'), 'stored as a hash only');
+
+  // Sign in from another device with the password.
+  jar.clear();
+  assert.match(await (await call('/login')).text(), /current-password/);
+  assert.equal((await post('/auth/password/login', { password: 'wrong password here' }, { ip: '198.51.100.40' })).status, 403);
+  const ok = await post('/auth/password/login', { password: 'قطط نجدة تعود للبيت ٢٠٢٦' }, { ua: 'Mozilla/5.0 (Windows NT 10.0) Chrome/130' });
+  assert.equal(ok.status, 200); assert.equal((await call('/api/state')).status, 200);
+  const sec: any = await (await call('/api/security')).json();
+  assert.equal(sec.password.set, true); assert.ok(sec.sessions.length >= 2);
+
+  // Brute force from one address: locked after 10 failures in an hour, even with the right password.
+  const ip = '203.0.113.77';
+  for (let i = 0; i < 10; i++) await post('/auth/password/login', { password: `guess number ${i} xx` }, { ip, jar: false });
+  assert.equal((await post('/auth/password/login', { password: 'قطط نجدة تعود للبيت ٢٠٢٦' }, { ip, jar: false })).status, 429);
+
+  // Change: needs the current password; other password sessions are signed out.
+  assert.equal((await post('/auth/password/set', { current_password: 'nope nope nope', new_password: 'a brand new long passphrase' })).status, 403);
+  assert.equal((await post('/auth/password/set', { current_password: 'قطط نجدة تعود للبيت ٢٠٢٦', new_password: 'a brand new long passphrase' })).status, 200);
+  assert.equal((await post('/auth/password/login', { password: 'قطط نجدة تعود للبيت ٢٠٢٦' }, { jar: false, ip: '198.51.100.41' })).status, 403);
+
+  // Forgot it: a recovery code sets a new one, works once, and signs everything else out.
+  jar.clear();
+  const r = await post('/auth/password/set', { recovery_code: codes[0], new_password: 'recovered long passphrase 1' }, { ip: '198.51.100.42' });
+  assert.equal(r.status, 200, await r.clone().text());
+  assert.equal((await call('/api/state', { ip: '198.51.100.42' })).status, 200);
+  jar.clear();
+  assert.equal((await post('/auth/password/set', { recovery_code: codes[0], new_password: 'second try long passphrase' }, { ip: '198.51.100.43' })).status, 403, 'a recovery code works once');
+  assert.equal((await post('/auth/password/login', { password: 'recovered long passphrase 1' }, { ip: '198.51.100.44' })).status, 200);
+});

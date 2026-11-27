@@ -114,7 +114,7 @@ export default {
     const asset = pwaAsset(url.pathname); if (asset) return asset;
 
     // Layer 2: passkey sign-in and server-side sessions.
-    if (url.pathname === '/login' && req.method === 'GET') return new Response(LOGIN_PAGE({ hasPasskey: (await sec.passkeys()).length > 0 }), { headers: HTML });
+    if (url.pathname === '/login' && req.method === 'GET') return new Response(LOGIN_PAGE({ hasPasskey: (await sec.passkeys()).length > 0, hasPassword: await sec.hasPassword() }), { headers: HTML });
     const who = await sec.identify(req);
     if (req.method === 'POST') {
       // Cross-site requests are refused even with a valid session (the session cookie is SameSite=Strict as well).
@@ -127,6 +127,8 @@ export default {
       if (url.pathname === '/auth/register/verify') return withCookie(await sec.registrationVerify(req, body));
       if (url.pathname === '/auth/login/options') return withCookie(await sec.authenticationOptions(req));
       if (url.pathname === '/auth/login/verify') return withCookie(await sec.authenticationVerify(req, body));
+      if (url.pathname === '/auth/password/login') return withCookie(await sec.passwordLogin(req, body));
+      if (url.pathname === '/auth/password/set') return withCookie(await sec.setPassword(req, who, body));
       return json({ error: 'not found' }, 404);
     }
     if (url.pathname === '/logout') return new Response(null, { status: 303, headers: { location: '/login', 'set-cookie': await sec.logout(req) } });
