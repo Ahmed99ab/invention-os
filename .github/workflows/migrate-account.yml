@@ -30,7 +30,7 @@ jobs:
           trap 'shred -u /tmp/old.sql 2>/dev/null || true; git checkout wrangler.toml' EXIT
           id=$(npx --yes wrangler@3.99.0 d1 list --json | jq -r '.[] | select(.name=="invention-engine") | .uuid' | head -1); sed -i "s/REPLACE_WITH_ID_FROM_wrangler_d1_create/$id/" wrangler.toml
           npx --yes wrangler@3.99.0 d1 export invention-engine --remote --no-schema --output /tmp/old.sql
-          grep -v -E '_cf_|sqlite_sequence|d1_migrations' /tmp/old.sql > /tmp/restore.sql
+          grep -v -E '_cf_|sqlite_sequence|d1_migrations' /tmp/old.sql | sed -E 's/^INSERT INTO/INSERT OR REPLACE INTO/' > /tmp/restore.sql
           echo "exported $(grep -c '^INSERT' /tmp/restore.sql) rows"
         env: { CLOUDFLARE_API_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}' }
       - name: Deploy, restore and verify on the new account (restore only into an empty database)
