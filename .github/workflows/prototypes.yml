@@ -12,7 +12,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm ci && npm run build
-      - run: . scripts/cf-env.sh && ENGINE_TOKEN="$ADMIN_TOKEN" node dist/scripts/run-prototypes.js
+      - run: . scripts/machine-auth.sh ci && node dist/scripts/run-prototypes.js; s=$?; bash scripts/machine-auth.sh cleanup; exit $s
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}

@@ -1,9 +1,9 @@
 // The 12 agent roles. Each is a system prompt plus a JSON contract; the engine, not the model,
 // decides what is verified, what is feasible and what gets run.
 import type { Role, Supervisor } from '../engine/supervisor.js';
-import type { Mission } from '../types.js';
+import type { Language, Mission } from '../types.js';
 
-const HONESTY = `Rules you must follow:
+export const HONESTY = `Rules you must follow:
 - Never invent sources, quotes, experiment results or probabilities. If you do not know, say "unknown".
 - Label everything you assert: verified (you can quote a provided source), assumption, hypothesis, or speculation.
 - Only quote text that appears verbatim in the material you were given.
@@ -24,6 +24,15 @@ export const ROLES: Record<Role, string> = {
   evolution: `You are the Evolution agent. You improve hypotheses by mutation (fix the weaknesses critics found) and crossover (combine the strongest parts of two different approaches).`,
   supervisor: `You are the Supervisor. You check plans against permissions, budget and policy.`,
 };
+
+/** Output language rules. Evidence is never translated: quotes stay verbatim in the source's language. */
+export const missionLanguage = (m: Mission): Language => m.policy.language ?? 'ar';
+export function languageText(lang: Language): string {
+  const research = `Search queries (paper_queries, repo_queries, patent queries) must be in English, the main language of scientific literature, code and patents; add a query in another language only when the best sources are likely in that language.`;
+  return lang === 'ar'
+    ? `LANGUAGE: The owner reads Arabic. Write every human-readable text value (titles, mechanisms, steps, arguments, rationales, questions, summaries) in clear Modern Standard Arabic, keeping technical terms precise (add the English term in parentheses where it helps). Keep JSON keys, ids, capability names, URLs, code and verbatim quotes unchanged in their original language. The problem may be written in Arabic; research it in any language.\n${research}`
+    : `LANGUAGE: Write every human-readable text value in English. Keep JSON keys, ids, capability names, URLs, code and verbatim quotes unchanged. The problem may be written in any language.\n${research}`;
+}
 
 export function policyText(m: Mission): string {
   return `MISSION: ${m.title}
@@ -55,7 +64,7 @@ export function parseJson<T>(text: string): T {
 /** Ask a role for JSON. Retries once with the parse error if the reply is malformed. */
 export async function ask<T>(sup: Supervisor, role: Role, mission: Mission, task: string, context: unknown, maxTokens = 2000): Promise<T> {
   const addenda = await sup.addenda(mission.id, role);
-  const system = `${ROLES[role]}\n\n${HONESTY}\n\n${policyText(mission)}${addenda.length ? `\n\nMETHOD UPDATES (approved):\n${addenda.map(a => `- ${a}`).join('\n')}` : ''}`;
+  const system = `${ROLES[role]}\n\n${HONESTY}\n\n${languageText(missionLanguage(mission))}\n\n${policyText(mission)}${addenda.length ? `\n\nMETHOD UPDATES (approved):\n${addenda.map(a => `- ${a}`).join('\n')}` : ''}`;
   const user = `TASK [${role}]:\n${task}\n\nCONTEXT (JSON):\n${JSON.stringify(context, null, 1).slice(0, 24000)}`;
   const r = await sup.call(role, mission, { system, user, maxTokens });
   try { return parseJson<T>(r.text); } catch (e) {

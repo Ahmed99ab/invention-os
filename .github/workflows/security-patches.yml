@@ -1,0 +1,23 @@
+name: Auto-merge validated low-risk security patches
+# Only Dependabot pull requests, only patch-level version bumps, only after the full test suite passes here.
+# Minor and major updates wait for the owner. This workflow can merge pull requests but cannot change settings,
+# secrets or repository visibility.
+on: pull_request
+permissions: { contents: write, pull-requests: write }
+jobs:
+  automerge:
+    if: github.actor == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - id: meta
+        uses: dependabot/fetch-metadata@v2
+      - if: steps.meta.outputs.update-type == 'version-update:semver-patch'
+        uses: actions/checkout@v4
+      - if: steps.meta.outputs.update-type == 'version-update:semver-patch'
+        uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - if: steps.meta.outputs.update-type == 'version-update:semver-patch'
+        run: npm ci && npm test && npm audit --omit=dev --audit-level=high
+      - if: steps.meta.outputs.update-type == 'version-update:semver-patch'
+        run: gh pr merge --squash "$PR"
+        env: { PR: '${{ github.event.pull_request.html_url }}', GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }

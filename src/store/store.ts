@@ -1,16 +1,21 @@
 // Persistent research memory. Thin typed layer over SqlDb; JSON columns are (de)serialised here.
 import type { SqlDb } from './sql.js';
-import type {
+import type { Project,
   MethodChange, Metrics,
   Approval, Claim, Critique, EngineEvent, EventType, Experiment, Gap, Hypothesis, Mission, Source,
 } from '../types.js';
-import { now, uid } from '../util.js';
+import { now, sha256, tokens, uid } from '../util.js';
 import { clampStrategy, DEFAULT_STRATEGY, type StrategyParams } from '../engine/strategy.js';
 
 const JSON_COLS: Record<string, string[]> = {
   missions: ['constraints', 'policy', 'domains', 'projects'],
   method_changes: ['baseline'],
   strategies: ['params', 'benchmarks'],
+  evolution_items: ['detail'],
+  releases: ['config', 'evidence'],
+  audit: ['detail'],
+  passkeys: ['transports'],
+  projects: ['objectives', 'budget', 'repos'],
   claims: ['source_ids'],
   hypotheses: ['parent_ids', 'required_capabilities', 'implementation', 'validation', 'proof', 'scores'],
   critiques: ['claim_ids'],
@@ -63,6 +68,40 @@ export class Store {
     return mission;
   }
   mission(id: string) { return this.get<Mission>('missions', id); }
+
+  // ---------- projects (workspaces) ----------
+  async createProject(p: { name: string; description?: string; objectives?: string[]; budget?: Project['budget']; sharing?: Project['sharing']; repos?: Project['repos'] }) {
+    const row: Project = { id: uid('prj'), name: p.name.slice(0, 120), description: (p.description ?? '').slice(0, 4000), objectives: (p.objectives ?? []).slice(0, 20).map(String),
+      status: 'active', budget: p.budget ?? {}, sharing: p.sharing ?? 'isolated', repos: p.repos ?? [], created_at: now(), updated_at: now() };
+    await this.insert('projects', row as any);
+    return row;
+  }
+  project(id: string) { return this.get<Project>('projects', id); }
+  projects(status?: string) { return status ? this.list<Project>('projects', 'status=?', [status], 'created_at') : this.list<Project>('projects', '1=1', [], 'created_at'); }
+  missionsOf(projectId: string) { return this.list<Mission>('missions', 'project_id=?', [projectId]); }
+  async addDocument(d: { project_id: string; kind: string; title: string; url?: string | null; content: string }) {
+    const content = d.content.slice(0, 400_000);
+    const hash = await sha256(content);
+    const dup = (await this.list<any>('documents', 'project_id=? AND content_hash=?', [d.project_id, hash]))[0];
+    if (dup) return { ...dup, duplicate: true };
+    const row = { id: uid('doc'), project_id: d.project_id, kind: d.kind, title: d.title.slice(0, 300), url: d.url ?? null, content, content_hash: hash, created_at: now() };
+    await this.insert('documents', row);
+    return row;
+  }
+  async searchDocuments(projectId: string, q: string, limit = 10) {
+    const terms = [...tokens(q)].slice(0, 6).map(t => t.replace(/[اأإآٱ]/g, '_').replace(/[يىئ]/g, '_').replace(/[هة]/g, '_').replace(/[وؤ]/g, '_'));
+    if (!terms.length) return [];
+    const rows = await this.list<any>('documents', `project_id=? AND ${terms.map(() => "(LOWER(title) LIKE ? OR LOWER(content) LIKE ?)").join(' AND ')}`, [projectId, ...terms.flatMap(t => [`%${t}%`, `%${t}%`])], `created_at DESC LIMIT ${limit}`);
+    return rows.map(d => {
+      const i = Math.max(0, d.content.toLowerCase().indexOf(terms[0].replace(/_/g, '')));
+      return { id: d.id, project_id: d.project_id, kind: d.kind, title: d.title, url: d.url, excerpt: d.content.slice(Math.max(0, i - 120), i + 280) };
+    });
+  }
+  documents(projectId: string) { return this.list<any>('documents', 'project_id=?', [projectId], 'created_at'); }
+  async spentProject(projectId: string, sinceIso: string) {
+    const r = (await this.db.all<{ usd: number | null; calls: number }>('SELECT SUM(c.usd) usd, COUNT(*) calls FROM costs c JOIN missions m ON m.id=c.mission_id WHERE m.project_id=? AND c.created_at>=?', [projectId, sinceIso]))[0];
+    return { usd: r?.usd ?? 0, calls: r?.calls ?? 0 };
+  }
   missions() { return this.list<Mission>('missions'); }
 
   // ---------- evidence ----------
@@ -81,7 +120,8 @@ export class Store {
   claims(missionId: string) { return this.list<Claim>('claims', 'mission_id=?', [missionId]); }
   /** Search accumulated research memory (claims, hypotheses, history) within one mission. */
   async searchMemory(missionId: string, q: string, limit = 20) {
-    const terms = q.toLowerCase().split(/\s+/).filter(t => t.length > 2).slice(0, 6);
+    // Arabic spelling varies (أ/إ/ا, ى/ي, ة/ه, optional ال): those letters become single-character wildcards.
+    const terms = [...tokens(q)].slice(0, 6).map(t => t.replace(/[اأإآٱ]/g, '_').replace(/[يىئ]/g, '_').replace(/[هة]/g, '_').replace(/[وؤ]/g, '_'));
     if (!terms.length) return { claims: [], hypotheses: [], history: [] };
     const like = (cols: string[]) => terms.map(() => `(${cols.map(c => `LOWER(IFNULL(${c},'')) LIKE ?`).join(' OR ')})`).join(' AND ');
     const params = (n: number) => terms.flatMap(t => Array(n).fill(`%${t}%`));
@@ -95,11 +135,11 @@ export class Store {
     return this.list<Claim>('claims', 'mission_id=? AND capability=?', [missionId, capability]);
   }
 
-  async openGap(missionId: string, question: string, capability: string | null, cycle: number) {
+  async openGap(missionId: string, question: string, capability: string | null, cycle: number, origin = 'analysis') {
     const dup = (await this.list<Gap>('gaps', "mission_id=? AND status='open' AND (question=? OR (capability IS NOT NULL AND capability=?))",
       [missionId, question, capability]))[0];
     if (dup) return dup;
-    const g: Gap = { id: uid('gap'), mission_id: missionId, question, capability, status: 'open', created_cycle: cycle, resolved_cycle: null };
+    const g: Gap = { id: uid('gap'), mission_id: missionId, question, capability, status: 'open', created_cycle: cycle, resolved_cycle: null, origin };
     await this.insert('gaps', g as any);
     return g;
   }
@@ -212,7 +252,7 @@ export class Store {
   }
   /** Full, provider-neutral export of every table as plain JSON. */
   async exportAll() {
-    const tables = ['system', 'missions', 'sources', 'claims', 'gaps', 'hypotheses', 'critiques', 'experiments', 'approvals', 'decisions', 'costs', 'artifacts', 'history', 'method_changes', 'events'];
+    const tables = ['projects', 'documents', 'connections', 'missions', 'strategies', 'evolution_items', 'releases', 'audit', 'sources', 'claims', 'gaps', 'hypotheses', 'critiques', 'experiments', 'approvals', 'decisions', 'costs', 'artifacts', 'history', 'method_changes', 'events'];
     const out: Record<string, unknown[]> = {};
     for (const t of tables) out[t] = await this.list(t);
     return { format: 'invention-engine-export', version: 1, exported_at: now(), tables: out };

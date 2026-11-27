@@ -9,12 +9,13 @@ import { STRATEGY_BOUNDS } from '../src/engine/strategy.js';
 import { runPrototype } from '../src/runner/prototype.js';
 import { nodeSqlite } from '../src/store/node-sqlite.js';
 import { webTools } from '../src/tools/research.js';
-import { withProjectDossiers } from '../src/projects/index.js';
 import { modelSpecsFromEnv } from '../src/worker/config.js';
 
 const base = process.env.ENGINE_URL, token = process.env.ENGINE_TOKEN;
 if (!base || !token) { console.error('ENGINE_URL and ENGINE_TOKEN are required'); process.exit(1); }
-const H = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+const H: Record<string, string> = { authorization: `Bearer ${token}`, 'content-type': 'application/json',
+  // Behind Cloudflare Access, runners also present a short-lived Access service token created for this run.
+  ...(process.env.CF_ACCESS_CLIENT_ID ? { 'CF-Access-Client-Id': process.env.CF_ACCESS_CLIENT_ID, 'CF-Access-Client-Secret': process.env.CF_ACCESS_CLIENT_SECRET ?? '' } : {}) };
 const api = async (p: string, body?: unknown) => {
   const r = await fetch(`${base}${p}`, body ? { method: 'POST', headers: H, body: JSON.stringify(body) } : { headers: H });
   if (!r.ok) throw new Error(`${p} ${r.status}`); return r.json() as Promise<any>;
@@ -44,7 +45,7 @@ Return {"name": string, "params": {<one or two keys>: number}, "rationale": stri
 }
 
 const seed = JSON.parse(readFileSync('missions/telegram-acquisition.json', 'utf8'));
-const tools = withProjectDossiers(webTools({ allowlist: seed.mission.policy.fetchAllowlist, githubToken: process.env.GITHUB_TOKEN }));
+const tools = (webTools({ allowlist: seed.mission.policy.fetchAllowlist, githubToken: process.env.GITHUB_TOKEN, patentsViewKey: process.env.PATENTSVIEW_API_KEY }));
 const run = async (params: any) => (await runBenchmark({
   newDb: () => nodeSqlite(), schema: readFileSync('schema.sql', 'utf8'), seed, models, tools, budgetCalls: budget,
   strategy: params, arms: ['evolutionary'], runPrototype: c => runPrototype(c, 60_000), log: console.log,

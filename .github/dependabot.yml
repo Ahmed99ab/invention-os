@@ -1,0 +1,11 @@
+# Security monitoring: Dependabot watches npm packages and GitHub Actions and opens update pull requests.
+# Patch-level security updates that pass the full test suite are merged automatically (security-patches.yml).
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }

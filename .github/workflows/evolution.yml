@@ -1,0 +1,37 @@
+name: Evolution engine
+# Daily: radar, model evaluation and improvement proposals. Sundays: strategy benchmark.
+# Runs in the cloud as the narrow "runner" identity: it cannot change autonomy levels, security, policy,
+# budgets or approvals, and this workflow has read-only repository permissions (it cannot change code,
+# settings or repository visibility).
+on:
+  schedule:
+    - cron: '10 2 * * *'
+  workflow_dispatch: {}
+permissions: { contents: read }
+concurrency: { group: evolution, cancel-in-progress: false }
+jobs:
+  evolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      PATENTSVIEW_API_KEY: ${{ secrets.PATENTSVIEW_API_KEY }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm test   # the regression suite must pass before the runner touches the live engine
+      - name: Radar, model evaluation, proposals; strategy benchmark on Sundays
+        env: { ADMIN_TOKEN: '${{ secrets.ADMIN_TOKEN }}' }
+        run: |
+          . scripts/machine-auth.sh runner
+          set +e
+          node dist/scripts/evolve.js | tee evolution.log; s=${PIPESTATUS[0]}
+          if [ "$(date -u +%u)" = 7 ] || [ "${{ github.event_name }}" = workflow_dispatch ]; then node dist/scripts/internal-research.js | tee -a evolution.log; fi
+          bash scripts/machine-auth.sh cleanup
+          exit $s
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'evolution-${{ github.run_id }}', path: 'evolution.log', retention-days: 90, if-no-files-found: ignore }

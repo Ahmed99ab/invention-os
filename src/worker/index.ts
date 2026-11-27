@@ -1,21 +1,29 @@
 // Cloudflare Worker: private dashboard + JSON API (fetch) and the scheduler (cron).
 import { Engine } from '../engine/engine.js';
+import { globalBudget } from '../engine/supervisor.js';
 import { loadSeed, type MissionSeed } from '../engine/seed.js';
 import { Supervisor } from '../engine/supervisor.js';
 import { d1Adapter } from '../store/sql.js';
 import { Store } from '../store/store.js';
-import { cachedTools, webTools } from '../tools/research.js';
-import { withProjectDossiers } from '../projects/index.js';
+import { cachedTools, htmlToText, webTools } from '../tools/research.js';
 import { poolFromEnv, type Env } from './config.js';
 import { DASHBOARD_HTML } from './dashboard.js';
+import { pwaAsset } from './pwa.js';
 import { silent, telegramOwner } from '../tools/notify.js';
+import { Evolution } from '../evolution/evolution.js';
+import { PROTECTED, AUTONOMOUS_SURFACES } from '../evolution/policy.js';
+import { Security, machineAllowed, verifyAccess } from '../security/auth.js';
+import { LOGIN_PAGE } from '../security/login-page.js';
 
-function engineFor(env: Env, missionAllowlist: string[] = []) {
+const notifierFor = (env: Env) => env.OWNER_TELEGRAM_BOT_TOKEN && env.OWNER_CHAT_ID ? telegramOwner(env.OWNER_TELEGRAM_BOT_TOKEN, env.OWNER_CHAT_ID) : silent;
+
+async function engineFor(env: Env, missionAllowlist: string[] = []) {
   const store = new Store(d1Adapter(env.DB));
-  const sup = new Supervisor(store, poolFromEnv(env, store));
-  const tools = cachedTools(withProjectDossiers(webTools({ allowlist: missionAllowlist, githubToken: env.GITHUB_TOKEN })), store);
-  const notifier = env.OWNER_TELEGRAM_BOT_TOKEN && env.OWNER_CHAT_ID ? telegramOwner(env.OWNER_TELEGRAM_BOT_TOKEN, env.OWNER_CHAT_ID) : silent;
-  return { store, engine: new Engine(store, sup, tools, { log: m => console.log(m), notifier }) };
+  const adopted = JSON.parse((await store.getSystem('evolution:models').catch(() => null)) ?? '[]');
+  const sup = new Supervisor(store, poolFromEnv(env, store, adopted));
+  const tools = cachedTools(webTools({ allowlist: missionAllowlist, githubToken: env.GITHUB_TOKEN, patentsViewKey: env.PATENTSVIEW_API_KEY }), store);
+  const notifier = notifierFor(env);
+  return { store, engine: new Engine(store, sup, tools, { log: m => console.log(m), notifier }), evolution: new Evolution(store, async msg => { await notifier.notify(msg); }) };
 }
 
 async function routes(env: Env, store: Store) {
@@ -32,42 +40,121 @@ async function allowlist(store: Store) {
   return [...new Set((await store.missions()).flatMap(m => m.policy.fetchAllowlist ?? []))];
 }
 
-function safeEq(a: string, b: string) {
-  if (!a || !b || a.length !== b.length) return false;
-  let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return d === 0;
+const SEC_HEADERS = {
+  'strict-transport-security': 'max-age=63072000; includeSubDomains', 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY',
+  'referrer-policy': 'no-referrer', 'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=()',
+  'content-security-policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+};
+const HTML = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', ...SEC_HEADERS };
+const json = (v: unknown, status = 200, extra: Record<string, string> = {}) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...SEC_HEADERS, ...extra } });
+const withCookie = (r: { status: number; cookie?: string; error?: string; [k: string]: unknown }) => {
+  const { cookie, status, ...rest } = r;
+  return json(rest.error ? { error: rest.error } : (rest.options ?? rest), status, cookie ? { "set-cookie": cookie } : {});
+};
+
+const cleanBudget = (b: any) => {
+  const out: Record<string, number> = {};
+  for (const k of ['usdPerDay', 'maxModelCallsPerDay']) if (b?.[k] !== undefined) { const v = Number(b[k]); if (Number.isFinite(v) && v >= 0 && v <= 100000) out[k] = v; }
+  return out;
+};
+const cleanRepos = (r: any) => (Array.isArray(r) ? r : []).filter(x => x?.repo && /^[\w.-]+\/[\w.-]+$/.test(x.repo)).slice(0, 20).map(x => ({ name: String(x.name ?? x.repo).slice(0, 80), repo: x.repo, notes: x.notes ? String(x.notes).slice(0, 500) : undefined }));
+
+async function projectsOverview(store: Store) {
+  const day = new Date(); day.setUTCHours(0, 0, 0, 0);
+  const out = [];
+  for (const p of await store.projects()) {
+    const missions = await store.missionsOf(p.id);
+    const docs = (await store.db.all<{ n: number }>('SELECT COUNT(*) n FROM documents WHERE project_id=?', [p.id]))[0]?.n ?? 0;
+    out.push({ ...p, missions: missions.map(mi => ({ id: mi.id, title: mi.title, status: mi.status, cycle: mi.cycle })), documents: docs, spent_today: await store.spentProject(p.id, day.toISOString()) });
+  }
+  return out;
 }
-function authed(req: Request, env: Env) {
-  const bearer = req.headers.get('authorization')?.replace(/^Bearer /, '') ?? '';
-  const cookie = /(?:^|;\s*)ie_token=([^;]+)/.exec(req.headers.get('cookie') ?? '')?.[1] ?? '';
-  return safeEq(bearer, env.ADMIN_TOKEN) || safeEq(decodeURIComponent(cookie), env.ADMIN_TOKEN);
+
+/** Import into a project: pasted text or a file's text, a GitHub repository, or any https page or paper. Read-only. */
+async function importDocument(store: Store, projectId: string, b: any, env: Env) {
+  const kind = ['repo', 'doc', 'paper', 'file', 'note'].includes(b.kind) ? b.kind : 'doc';
+  const title = String(b.title ?? b.url ?? 'document').slice(0, 300);
+  if (typeof b.content === 'string' && b.content.trim()) return store.addDocument({ project_id: projectId, kind, title, url: b.url ?? null, content: b.content });
+  const u = String(b.url ?? '').trim();
+  const gh = /^(?:https:\/\/github\.com\/)?([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(u);
+  if (kind === 'repo' && gh) {
+    const doc = await webTools({ allowlist: [], githubToken: env.GITHUB_TOKEN }).inspectRepo(gh[1]);
+    const p = await store.project(projectId);
+    if (p && !p.repos.some(r => r.repo === gh[1])) await store.update('projects', projectId, { repos: [...p.repos, { name: gh[1].split('/')[1], repo: gh[1] }] });
+    return store.addDocument({ project_id: projectId, kind: 'repo', title: gh[1], url: doc.url, content: doc.text });
+  }
+  if (!/^https:\/\//.test(u)) throw new Error('give text content, a GitHub repository (owner/name), or an https URL');
+  const r = await fetch(u, { headers: { 'user-agent': 'InventionOS/1.0 (owner import)' }, redirect: 'follow' });
+  if (!r.ok) throw new Error(`fetch failed: ${r.status}`);
+  const type = r.headers.get('content-type') ?? '';
+  if (/pdf/.test(type)) throw new Error('PDF text extraction is not built yet: paste the text, or link the HTML/abstract page');
+  const raw = (await r.text()).slice(0, 2_000_000);
+  const t = /html/.test(type) ? htmlToText(raw) : { title, text: raw };
+  return store.addDocument({ project_id: projectId, kind, title: b.title ? title : (t.title || title), url: u, content: t.text });
 }
-const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } });
 
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     if (!env.ADMIN_TOKEN) return new Response('ADMIN_TOKEN secret is not set', { status: 500 });
-    if (url.pathname === '/login' && req.method === 'POST') {
-      const token = String((await req.formData()).get('token') ?? '');
-      if (!safeEq(token, env.ADMIN_TOKEN)) return new Response('denied', { status: 403 });
-      return new Response(null, { status: 303, headers: { location: '/', 'set-cookie': `ie_token=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=2592000` } });
-    }
-    if (!authed(req, env)) {
-      if (url.pathname.startsWith('/api/')) return json({ error: 'unauthorised' }, 401);
-      return new Response(`<!doctype html><meta name=viewport content="width=device-width"><title>Invention Engine</title><form method=post action=/login style="font:16px system-ui;margin:20vh auto;max-width:320px;padding:16px"><h1 style="font-size:20px">Invention Engine</h1><input name=token type=password placeholder="Admin token" style="width:100%;padding:10px;font-size:16px"><button style="margin-top:8px;padding:10px 16px;font-size:16px">Sign in</button></form>`, { headers: { 'content-type': 'text/html' } });
-    }
+    const store0 = new Store(d1Adapter(env.DB));
+    const notify0 = notifierFor(env);
+    const sec = new Security(store0, env, async m => { await notify0.notify(m); });
 
-    const { store, engine } = engineFor(env, await allowlist(new Store(d1Adapter(env.DB))));
-    if (url.pathname === '/' ) return new Response(DASHBOARD_HTML, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+    // Layer 1: when Cloudflare Access is configured, every request must carry a valid Access token for the owner
+    // (or a service token for the runners). This also stops anyone reaching the Worker around Access.
+    const access = await verifyAccess(req, env);
+    if (access.configured && !access.ok) {
+      await sec.event(req, 'access_denied', 'cloudflare-access', access.reason ?? '');
+      return url.pathname.startsWith('/api/') ? json({ error: 'unauthorised' }, 401) : new Response('Unauthorised', { status: 401, headers: HTML });
+    }
+    const asset = pwaAsset(url.pathname); if (asset) return asset;
 
+    // Layer 2: passkey sign-in and server-side sessions.
+    if (url.pathname === '/login' && req.method === 'GET') return new Response(LOGIN_PAGE({ hasPasskey: (await sec.passkeys()).length > 0 }), { headers: HTML });
+    const who = await sec.identify(req);
+    if (req.method === 'POST') {
+      // Cross-site requests are refused even with a valid session (the session cookie is SameSite=Strict as well).
+      const origin = req.headers.get('origin');
+      if (origin && origin !== url.origin) return json({ error: 'cross-site request refused' }, 403);
+    }
+    if (url.pathname.startsWith('/auth/') && req.method === 'POST') {
+      const body: any = await req.json().catch(() => ({}));
+      if (url.pathname === '/auth/register/options') return withCookie(await sec.registrationOptions(req, who, body));
+      if (url.pathname === '/auth/register/verify') return withCookie(await sec.registrationVerify(req, body));
+      if (url.pathname === '/auth/login/options') return withCookie(await sec.authenticationOptions(req));
+      if (url.pathname === '/auth/login/verify') return withCookie(await sec.authenticationVerify(req, body));
+      return json({ error: 'not found' }, 404);
+    }
+    if (url.pathname === '/logout') return new Response(null, { status: 303, headers: { location: '/login', 'set-cookie': await sec.logout(req) } });
+    if (!who) {
+      if (url.pathname.startsWith('/api/')) { if (req.headers.get('authorization')) await sec.fail(req, 'bearer', url.pathname); return json({ error: 'unauthorised' }, 401); }
+      return new Response(null, { status: 303, headers: { location: '/login' } });
+    }
+    if (who.kind === 'machine' && (!machineAllowed(who.scope, req.method, url.pathname) || (access.configured && !access.service))) return json({ error: `forbidden for the ${who.scope} token` }, 403);
+    const actor = who.kind === 'owner' ? 'owner' : who.scope;
+    let m: RegExpMatchArray | null;
+
+    const { store, engine, evolution } = await engineFor(env, await allowlist(new Store(d1Adapter(env.DB))));
+    if (url.pathname === '/') return new Response(DASHBOARD_HTML, { headers: HTML });
+
+    if (url.pathname === '/api/projects' && req.method === 'GET') return json(await projectsOverview(store));
+    if ((m = url.pathname.match(/^\/api\/projects\/([\w-]+)$/)) && req.method === 'GET') {
+      const p = await store.project(m[1]); if (!p) return json({ error: 'no such project' }, 404);
+      const docs = (await store.documents(p.id)).map(d => ({ id: d.id, kind: d.kind, title: d.title, url: d.url, size: d.content.length, created_at: d.created_at }));
+      return json({ project: p, missions: await store.missionsOf(p.id), documents: docs,
+        connections: await store.list<any>('connections', 'to_project=? OR from_project=?', [p.id, p.id], 'created_at DESC LIMIT 100') });
+    }
     if (url.pathname === '/api/state') {
-      const missions = await store.missions();
+      const projectFilter = url.searchParams.get('project');
+      const missions = projectFilter ? await store.missionsOf(projectFilter) : await store.missions();
       const id = url.searchParams.get('mission') ?? missions[0]?.id;
-      if (!id) return json({ missions });
+      const settings = { ui_lang: (await store.getSystem('ui_lang')) ?? 'ar', global_budget: await globalBudget(store) };
+      const projects = await projectsOverview(store);
+      if (!id) return json({ missions, settings, projects });
       const day = new Date(); day.setUTCHours(0, 0, 0, 0);
       return json({
-        missions, mission: await store.mission(id),
+        settings, projects, missions, mission: await store.mission(id),
         hypotheses: await store.hypotheses(id, '1=1', []),
         claims: await store.claims(id),
         sources: await store.list('sources', 'mission_id=?', [id]),
@@ -90,8 +177,25 @@ export default {
       });
     }
     if (url.pathname === '/api/export') return new Response(JSON.stringify(await store.exportAll()), { headers: { 'content-type': 'application/json', 'content-disposition': 'attachment; filename="invention-engine-export.json"' } });
+    if (url.pathname === '/api/security' && req.method === 'GET') return json(await sec.overview(who.kind === 'owner' ? who.sessionId : null, access));
+    if (url.pathname === '/api/evolution' && req.method === 'GET') return json({ ...(await evolution.overview()), protected: PROTECTED, autonomous_surfaces: AUTONOMOUS_SURFACES, emergency_stop: await store.getSystem('emergency_stop') });
     if (url.pathname === '/api/strategies' && req.method === 'GET') return json({ active: await store.activeStrategy(), all: await store.strategies() });
-    if (url.pathname === '/api/search') return json(await store.searchMemory(url.searchParams.get('mission') ?? '', url.searchParams.get('q') ?? ''));
+    if (url.pathname === '/api/search') {
+      // Scope: one mission (default), one project (all its missions), or global (projects that allow sharing, plus
+      // the given project). Isolated projects are never searched from outside.
+      const q = url.searchParams.get('q') ?? '', scope = url.searchParams.get('scope') ?? 'mission', pid = url.searchParams.get('project');
+      if (scope === 'mission') return json(await store.searchMemory(url.searchParams.get('mission') ?? '', q));
+      const projects = scope === 'project' ? (pid ? [pid] : []) : (await store.projects()).filter(p => p.id === pid || ['share', 'both'].includes(p.sharing)).map(p => p.id);
+      const out: any = { claims: [], hypotheses: [], history: [], documents: [] };
+      for (const projectId of projects) {
+        for (const mi of await store.missionsOf(projectId)) {
+          const r = await store.searchMemory(mi.id, q, 10);
+          for (const k of ['claims', 'hypotheses', 'history'] as const) out[k].push(...r[k].map((x: any) => ({ ...x, project_id: projectId })));
+        }
+        out.documents.push(...(await store.searchDocuments(projectId, q)));
+      }
+      return json(out);
+    }
     if (url.pathname === '/api/tree') return json(await store.inventionTree(url.searchParams.get('mission') ?? ''));
     if (url.pathname === '/api/stop' && req.method === 'POST') {
       const b: any = await req.json().catch(() => ({}));
@@ -110,10 +214,67 @@ export default {
     }
     if (req.method !== 'POST') return json({ error: 'not found' }, 404);
     const body: any = await req.json().catch(() => ({}));
-    let m: RegExpMatchArray | null;
 
+    // ---------------- projects (workspaces)
+    if (url.pathname === '/api/projects') {
+      const name = String(body.name ?? '').trim();
+      if (!name) return json({ error: 'name is required' }, 400);
+      if (body.sharing && !['isolated', 'share', 'receive', 'both'].includes(body.sharing)) return json({ error: 'invalid sharing' }, 400);
+      const p = await store.createProject({ name, description: body.description, objectives: Array.isArray(body.objectives) ? body.objectives : [], budget: cleanBudget(body.budget), sharing: body.sharing, repos: cleanRepos(body.repos) });
+      await store.insert('audit', { id: `aud_${crypto.randomUUID()}`, actor, action: 'project created', target: p.id, detail: { name }, created_at: new Date().toISOString() });
+      return json(p, 201);
+    }
+    if ((m = url.pathname.match(/^\/api\/projects\/([\w-]+)$/))) {
+      const p = await store.project(m[1]); if (!p) return json({ error: 'no such project' }, 404);
+      const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+      if (body.name) patch.name = String(body.name).slice(0, 120);
+      if (body.description !== undefined) patch.description = String(body.description).slice(0, 4000);
+      if (Array.isArray(body.objectives)) patch.objectives = body.objectives.slice(0, 20).map(String);
+      if (body.budget) patch.budget = cleanBudget(body.budget);
+      if (body.sharing) { if (!['isolated', 'share', 'receive', 'both'].includes(body.sharing)) return json({ error: 'invalid sharing' }, 400); patch.sharing = body.sharing; }
+      if (body.repos) patch.repos = cleanRepos(body.repos);
+      await store.update('projects', p.id, patch);
+      return json(await store.project(p.id));
+    }
+    if ((m = url.pathname.match(/^\/api\/projects\/([\w-]+)\/(archive|resume)$/))) {
+      const p = await store.project(m[1]); if (!p) return json({ error: 'no such project' }, 404);
+      const archive = m[2] === 'archive';
+      await store.update('projects', p.id, { status: archive ? 'archived' : 'active', updated_at: new Date().toISOString() });
+      for (const mi of await store.missionsOf(p.id)) {
+        if (archive && mi.status === 'active') { await store.update('missions', mi.id, { status: 'paused' }); await store.decide(mi.id, null, 'human', 'project archived', p.name); }
+        if (!archive && mi.status === 'paused') { await store.update('missions', mi.id, { status: 'active' }); await store.decide(mi.id, null, 'human', 'project resumed', p.name); await engine.startCycle(mi.id); }
+      }
+      return json({ ok: true });
+    }
+    if ((m = url.pathname.match(/^\/api\/projects\/([\w-]+)\/documents$/))) {
+      const p = await store.project(m[1]); if (!p) return json({ error: 'no such project' }, 404);
+      try { return json(await importDocument(store, p.id, body, env), 201); } catch (e) { return json({ error: (e as Error).message }, 400); }
+    }
+    if ((m = url.pathname.match(/^\/api\/projects\/([\w-]+)\/documents\/([\w-]+)\/delete$/))) {
+      await store.db.run('DELETE FROM documents WHERE id=? AND project_id=?', [m[2], m[1]]);
+      return json({ ok: true });
+    }
+    if (url.pathname === '/api/budget') {
+      // Owner-only global limits across all projects. Paid models stay off while usdPerDay is 0.
+      const cur = await globalBudget(store);
+      const n = (v: unknown, max: number) => { const x = Number(v); if (!Number.isFinite(x) || x < 0 || x > max) throw new Error(`invalid value ${v}`); return x; };
+      try {
+        if (body.usdPerDay !== undefined) cur.usdPerDay = n(body.usdPerDay, 1000);
+        if (body.maxModelCallsPerDay !== undefined) cur.maxModelCallsPerDay = Math.round(n(body.maxModelCallsPerDay, 100000));
+      } catch (e) { return json({ error: (e as Error).message }, 400); }
+      await store.setSystem('global_budget', JSON.stringify(cur));
+      await store.insert('audit', { id: `aud_${crypto.randomUUID()}`, actor, action: 'global budget changed', target: null, detail: cur, created_at: new Date().toISOString() });
+      return json(cur);
+    }
     if (url.pathname === '/api/missions') {
-      const mission = await loadSeed(store, body as MissionSeed);
+      const seedIn = body as MissionSeed;
+      // Every mission belongs to a project. Without one, it goes into the owner's general project.
+      let projectId = (body as any).project_id ?? seedIn?.mission?.project_id ?? null;
+      if (projectId && !(await store.project(projectId))) return json({ error: 'no such project' }, 400);
+      if (!projectId) projectId = ((await store.projects()).find(p => p.name === 'عام · General') ?? await store.createProject({ name: 'عام · General', description: 'Missions not filed under a specific project.' })).id;
+      if (seedIn?.mission) seedIn.mission.project_id = projectId;
+      if (seedIn?.mission?.policy && !seedIn.mission.policy.language) seedIn.mission.policy.language = ((await store.getSystem('ui_lang')) ?? 'ar') as 'ar' | 'en';
+      const mission = await loadSeed(store, seedIn);
       await engine.startCycle(mission.id);
       return json(mission, 201);
     }
@@ -126,6 +287,23 @@ export default {
       } else await store.update('missions', m[1], { status: m[2] === 'pause' ? 'paused' : 'active' });
       await store.decide(m[1], null, 'human', m[2], `mission ${m[2]}`);
       return json({ ok: true });
+    }
+    if ((m = url.pathname.match(/^\/api\/missions\/([\w-]+)\/policy$/))) {
+      // Owner-editable limits: spending caps, model-call cap and output language. Everything else in the policy
+      // (forbidden and paid capabilities, gating) changes only by editing the mission definition.
+      const mission = await store.mission(m[1]);
+      if (!mission) return json({ error: 'no such mission' }, 404);
+      const b = body as any, policy = { ...mission.policy, budget: { ...mission.policy.budget } };
+      const num = (v: unknown, max: number) => { const n = Number(v); if (!Number.isFinite(n) || n < 0 || n > max) throw new Error(`invalid value ${v}`); return n; };
+      try {
+        if (b.budget?.usdPerDay !== undefined) policy.budget.usdPerDay = num(b.budget.usdPerDay, 1000);
+        if (b.budget?.usdPerCycle !== undefined) policy.budget.usdPerCycle = num(b.budget.usdPerCycle, 1000);
+        if (b.budget?.maxModelCallsPerCycle !== undefined) policy.budget.maxModelCallsPerCycle = Math.round(num(b.budget.maxModelCallsPerCycle, 500));
+        if (b.language !== undefined) { if (!['ar', 'en'].includes(b.language)) throw new Error('language must be ar or en'); policy.language = b.language; }
+      } catch (e) { return json({ error: (e as Error).message }, 400); }
+      await store.update('missions', m[1], { policy, updated_at: new Date().toISOString() });
+      await store.decide(m[1], null, 'human', 'policy changed', JSON.stringify({ budget: policy.budget, language: policy.language ?? 'ar' }));
+      return json({ ok: true, policy });
     }
     if ((m = url.pathname.match(/^\/api\/missions\/([\w-]+)\/projects$/))) {
       const mis = await store.mission(m[1]); if (!mis) return json({ error: 'no such mission' }, 404);
@@ -153,14 +331,59 @@ export default {
       await store.update('strategies', s.id, { benchmarks });
       const wins = benchmarks.filter((b: any) => b.wins).length, losses = benchmarks.length - wins;
       const missionId = (await store.missions())[0]?.id ?? 'system';
-      if (s.status === 'candidate' && wins >= 2 && wins > losses && !(await store.list('approvals', "target_id=? AND status='pending'", [s.id])).length) {
+      if (s.status === 'candidate' && wins >= 2 && wins > losses && (await evolution.autonomy()).strategy === 'auto' && !(await evolution.halted())) {
+        await evolution.adoptStrategy(s.id, { wins, losses, benchmarks });
+      } else if (s.status === 'candidate' && wins >= 2 && wins > losses && !(await store.list('approvals', "target_id=? AND status='pending'", [s.id])).length) {
         await store.requestApproval({ mission_id: missionId, kind: 'strategy_change', target_id: s.id, summary: `Adopt research strategy v${s.version} "${s.name}": won ${wins} of ${benchmarks.length} independent benchmark runs. ${s.rationale ?? ''}` });
       }
       if (losses >= 2 && losses >= wins) await store.update('strategies', s.id, { status: 'rejected' });
       return json({ ok: true, wins, losses });
     }
+    if (url.pathname.startsWith('/api/evolution/') && await evolution.halted() && url.pathname !== '/api/evolution/rollback') return json({ error: 'emergency stop is on' }, 409);
+    if (url.pathname.startsWith('/api/security/')) {
+      // Owner only: machines are refused by their route allowlist before reaching here.
+      const sid = who.kind === 'owner' ? who.sessionId : '';
+      const audit = (action: string, target: string | null) => store.insert('audit', { id: `aud_${crypto.randomUUID()}`, actor: 'owner', action, target, detail: {}, created_at: new Date().toISOString() });
+      if ((m = url.pathname.match(/^\/api\/security\/sessions\/([\w-]+)\/revoke$/))) { await sec.revokeSession(m[1]); await audit('session revoked', m[1]); return json({ ok: true }); }
+      if (url.pathname === '/api/security/revoke-others') { await sec.revokeAllExcept(sid); await audit('all other sessions revoked', null); return json({ ok: true }); }
+      if ((m = url.pathname.match(/^\/api\/security\/passkeys\/([\w-]+)\/revoke$/))) {
+        try { await sec.revokePasskey(m[1]); await audit('passkey revoked', m[1]); return json({ ok: true }); } catch (e) { return json({ error: (e as Error).message }, 409); }
+      }
+      if (url.pathname === '/api/security/recovery-codes') return json({ recovery_codes: await sec.regenerateRecoveryCodes() });
+      return json({ error: 'not found' }, 404);
+    }
+    if (url.pathname === '/api/settings') {
+      // The owner's reading language: used for the UI default, Telegram notifications and everything missions write.
+      const lang = body.ui_lang;
+      if (lang !== 'ar' && lang !== 'en') return json({ error: 'ui_lang must be ar or en' }, 400);
+      await store.setSystem('ui_lang', lang);
+      for (const mi of await store.missions()) if (mi.policy.language !== lang) await store.update('missions', mi.id, { policy: { ...mi.policy, language: lang } });
+      return json({ ok: true, ui_lang: lang });
+    }
+    if (url.pathname === '/api/autonomy') {
+      // Owner only (the runner is refused above). The floor for architecture, permissions and spending is enforced in code.
+      try { return json(await evolution.setAutonomy(body ?? {})); } catch (e) { return json({ error: (e as Error).message }, 400); }
+    }
+    if (url.pathname === '/api/evolution/radar') return json({ added: await evolution.addRadar(Array.isArray(body.items) ? body.items : []) });
+    if (url.pathname === '/api/evolution/proposals') {
+      const missionId = (await store.missions())[0]?.id ?? null;
+      return json(await evolution.propose(body, missionId), 201);
+    }
+    if ((m = url.pathname.match(/^\/api\/evolution\/proposals\/([\w-]+)\/adopt$/))) {
+      try { return json(await evolution.adopt(m[1], body.evidence ?? {})); } catch (e) { return json({ error: (e as Error).message }, 409); }
+    }
+    if (url.pathname === '/api/evolution/evals') { await evolution.recordEval(String(body.key), String(body.title), body.detail ?? {}, Number(body.score) || 0); return json({ ok: true }); }
+    if (url.pathname === '/api/evolution/run') { await store.setSystem('evolution:last_run', JSON.stringify({ at: new Date().toISOString(), ...body })); await evolution.audit(actor, 'evolution run', null, body); return json({ ok: true }); }
+    if (url.pathname === '/api/evolution/rollback') {
+      try { return json(await evolution.rollback(actor, String(body.reason ?? 'requested'))); } catch (e) { return json({ error: (e as Error).message }, 409); }
+    }
     if ((m = url.pathname.match(/^\/api\/approvals\/([\w-]+)$/))) {
       const ap = await store.get<any>('approvals', m[1]); if (!ap) return json({ error: 'no such approval' }, 404);
+      if (ap.kind === 'evolution') {
+        await store.update('approvals', ap.id, { status: body.approved ? 'approved' : 'denied', decided_at: new Date().toISOString(), note: body.note ?? null });
+        await evolution.decideProposal(ap.target_id, !!body.approved);
+        return json({ ok: true });
+      }
       await store.emit(ap.mission_id, 'approval.decided', { approval_id: ap.id, approved: !!body.approved, note: body.note ?? null });
       await engine.tick(5);
       return json({ ok: true });
@@ -176,8 +399,12 @@ export default {
 
   async scheduled(_c: ScheduledController, env: Env, ctx: ExecutionContext) {
     const store = new Store(d1Adapter(env.DB));
-    const { engine } = engineFor(env, await allowlist(store));
+    const { engine, evolution } = await engineFor(env, await allowlist(store));
     // Small batches keep each invocation inside free-plan CPU/subrequest limits.
-    ctx.waitUntil(engine.tick(4));
+    ctx.waitUntil((async () => {
+      await engine.tick(4);
+      // Regression guard for evolution changes, hourly: a newly adopted model that keeps failing is rolled back.
+      if (new Date().getUTCMinutes() < 15) await evolution.healthCheck().catch(e => console.log(`health check: ${(e as Error).message}`));
+    })());
   },
 };

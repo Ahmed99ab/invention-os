@@ -4,7 +4,8 @@ import { runPrototype } from '../src/runner/prototype.js';
 
 const base = process.env.ENGINE_URL, token = process.env.ENGINE_TOKEN;
 if (!base || !token) { console.error('ENGINE_URL and ENGINE_TOKEN are required'); process.exit(1); }
-const h = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+const h: Record<string, string> = { authorization: `Bearer ${token}`, 'content-type': 'application/json',
+  ...(process.env.CF_ACCESS_CLIENT_ID ? { 'CF-Access-Client-Id': process.env.CF_ACCESS_CLIENT_ID, 'CF-Access-Client-Secret': process.env.CF_ACCESS_CLIENT_SECRET ?? '' } : {}) };
 const ready: { id: string; code: string }[] = await (await fetch(`${base}/api/experiments/ready`, { headers: h })).json();
 console.log(`${ready.length} approved prototype(s) to run`);
 for (const ex of ready) {

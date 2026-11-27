@@ -4,7 +4,8 @@ CREATE TABLE IF NOT EXISTS missions (
   constraints TEXT NOT NULL DEFAULT '[]',          -- human-stated constraints
   policy TEXT NOT NULL DEFAULT '{}',               -- forbidden capabilities, budget, gating
   domains TEXT NOT NULL DEFAULT '[]',              -- niche axes for MAP-Elites
-  projects TEXT NOT NULL DEFAULT '[]',             -- existing repos to inspect read-only
+  projects TEXT NOT NULL DEFAULT '[]',             -- repos linked to this mission (read-only)
+  project_id TEXT,                                 -- the workspace project this mission belongs to
   status TEXT NOT NULL DEFAULT 'active', cycle INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
@@ -22,7 +23,7 @@ CREATE TABLE IF NOT EXISTS claims (
 CREATE TABLE IF NOT EXISTS gaps (
   id TEXT PRIMARY KEY, mission_id TEXT NOT NULL, question TEXT NOT NULL, capability TEXT,
   status TEXT NOT NULL DEFAULT 'open', created_cycle INTEGER NOT NULL, resolved_cycle INTEGER,
-  attempts INTEGER NOT NULL DEFAULT 0
+  attempts INTEGER NOT NULL DEFAULT 0, origin TEXT NOT NULL DEFAULT 'analysis'
 );
 CREATE TABLE IF NOT EXISTS hypotheses (
   id TEXT PRIMARY KEY, mission_id TEXT NOT NULL, parent_ids TEXT NOT NULL DEFAULT '[]',
@@ -90,3 +91,54 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE INDEX IF NOT EXISTS idx_events_pending ON events(status, run_after);
 CREATE INDEX IF NOT EXISTS idx_hyp_mission ON hypotheses(mission_id, status);
 CREATE INDEX IF NOT EXISTS idx_claims_cap ON claims(mission_id, capability);
+-- Evolution engine. One table for radar findings, roadmap proposals and model evaluations; one for releases
+-- (versioned snapshots of the runtime configuration, used for rollback). Every change is also an audit row.
+CREATE TABLE IF NOT EXISTS evolution_items (
+  id TEXT PRIMARY KEY, kind TEXT NOT NULL,          -- radar | proposal | eval
+  key TEXT NOT NULL,                                -- dedup key (url, model id, proposal signature)
+  title TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '{}',
+  change_kind TEXT, risk TEXT, status TEXT NOT NULL, -- radar: new|seen; proposal: open|testing|adopted|rejected|awaiting_approval|rolled_back|dropped
+  score REAL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_evo_key ON evolution_items(kind, key);
+CREATE TABLE IF NOT EXISTS releases (
+  id TEXT PRIMARY KEY, version INTEGER NOT NULL, reason TEXT NOT NULL, config TEXT NOT NULL,
+  evidence TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL DEFAULT 'active', created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS audit (
+  id TEXT PRIMARY KEY, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT, detail TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL
+);
+-- Owner-only security. Passkeys (WebAuthn) are the sign-in; sessions are server-side and revocable; every
+-- sign-in attempt is logged. Only hashes of session tokens and recovery codes are stored.
+CREATE TABLE IF NOT EXISTS passkeys (
+  id TEXT PRIMARY KEY, credential_id TEXT NOT NULL UNIQUE, public_key TEXT NOT NULL, counter INTEGER NOT NULL DEFAULT 0,
+  transports TEXT NOT NULL DEFAULT '[]', name TEXT NOT NULL, created_at TEXT NOT NULL, last_used_at TEXT, revoked_at TEXT
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, passkey_id TEXT, device TEXT, ip TEXT, country TEXT,
+  created_at TEXT NOT NULL, last_seen TEXT NOT NULL, expires_at TEXT NOT NULL, revoked_at TEXT
+);
+CREATE TABLE IF NOT EXISTS login_events (
+  id TEXT PRIMARY KEY, kind TEXT NOT NULL, method TEXT, ip TEXT, country TEXT, device TEXT, detail TEXT, created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_login_events ON login_events(created_at);
+CREATE TABLE IF NOT EXISTS recovery_codes (id TEXT PRIMARY KEY, code_hash TEXT NOT NULL, created_at TEXT NOT NULL, used_at TEXT);
+-- Projects: independent workspaces, each with its own objectives, budget, documents, missions and memory.
+-- sharing: isolated (default) | share (others may learn from it) | receive (may learn from others) | both
+CREATE TABLE IF NOT EXISTS projects (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', objectives TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'active', budget TEXT NOT NULL DEFAULT '{}', sharing TEXT NOT NULL DEFAULT 'isolated',
+  repos TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+-- Imported knowledge per project: repositories, technical documents, papers, files, notes.
+CREATE TABLE IF NOT EXISTS documents (
+  id TEXT PRIMARY KEY, project_id TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, url TEXT,
+  content TEXT NOT NULL, content_hash TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_documents_project ON documents(project_id);
+-- Cross-project intelligence: evidence in one project that bears on a question or idea in another.
+CREATE TABLE IF NOT EXISTS connections (
+  id TEXT PRIMARY KEY, from_project TEXT NOT NULL, to_project TEXT NOT NULL, from_claim TEXT NOT NULL,
+  to_kind TEXT NOT NULL, to_id TEXT NOT NULL, score REAL NOT NULL, note TEXT, created_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_connections ON connections(from_claim, to_id);

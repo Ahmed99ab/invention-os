@@ -9,7 +9,6 @@ import { emptyTape, recordingProvider, recordingTools, replayProvider, replayToo
 import { runPrototype } from '../src/runner/prototype.js';
 import { nodeSqlite } from '../src/store/node-sqlite.js';
 import { webTools } from '../src/tools/research.js';
-import { withProjectDossiers } from '../src/projects/index.js';
 import { modelSpecsFromEnv } from '../src/worker/config.js';
 import type { ModelSpec } from '../src/models/router.js';
 
@@ -26,7 +25,7 @@ if (replayDir) {
   tape = emptyTape();
   models = modelSpecsFromEnv(process.env as any).map(m => ({ ...m, provider: recordingProvider(m.provider, tape) }));
   if (!models.length) { console.error('No models configured: set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN, or MODEL_POOL.'); process.exit(1); }
-  tools = recordingTools(withProjectDossiers(webTools({ allowlist: seed.mission.policy.fetchAllowlist, githubToken: process.env.GITHUB_TOKEN })), tape);
+  tools = recordingTools((webTools({ allowlist: seed.mission.policy.fetchAllowlist, githubToken: process.env.GITHUB_TOKEN, patentsViewKey: process.env.PATENTSVIEW_API_KEY })), tape);
 }
 const report = await runBenchmark({
   newDb: () => nodeSqlite(), schema: readFileSync('schema.sql', 'utf8'), seed, models, tools,

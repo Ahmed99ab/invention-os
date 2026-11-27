@@ -18,29 +18,52 @@ if [ -z "$DBID" ]; then
   DBID=$($W d1 list --json | jq -r --arg n "$DB" '.[] | select(.name==$n) | .uuid' | head -1)
 fi
 sed -i "s/REPLACE_WITH_ID_FROM_wrangler_d1_create/$DBID/" wrangler.toml
+# Backup before every upgrade, so accumulated knowledge survives a bad release (uploaded as a workflow artifact).
+mkdir -p backups
+if $W d1 export "$DB" --remote --output backups/pre-deploy.sql >/dev/null 2>&1; then
+  key=$(printf '%s' backup-key | openssl dgst -sha256 -hmac "$ADMIN_TOKEN" -hex | sed 's/^.*= //')
+  openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in backups/pre-deploy.sql -out backups/pre-deploy.sql.enc -pass "pass:$key" && shred -u backups/pre-deploy.sql
+  echo "pre-deploy backup: encrypted, $(wc -c < backups/pre-deploy.sql.enc) bytes"
+else echo "pre-deploy backup skipped (new or empty database)"; fi
+# Schema changes are additive only (CREATE ... IF NOT EXISTS); existing rows are never dropped.
 $W d1 execute "$DB" --remote --file schema.sql
 
 echo "== Worker (engine + API + dashboard + 15-minute schedule)"
 $W deploy
 printf '%s' "$ADMIN_TOKEN" | $W secret put ADMIN_TOKEN >/dev/null
+if [ -n "${PATENTSVIEW_API_KEY:-}" ]; then printf '%s' "$PATENTSVIEW_API_KEY" | $W secret put PATENTSVIEW_API_KEY >/dev/null; echo "patent search: enabled"; else echo "patent search: off (no PATENTSVIEW_API_KEY secret)"; fi
 
 echo "== Smoke test against $ENGINE_URL"
-auth=(-H "authorization: Bearer $ADMIN_TOKEN" -H "content-type: application/json")
-for i in 1 2 3 4 5 6; do curl -fsS "${auth[@]}" "$ENGINE_URL/api/state" -o /tmp/state.json && break || sleep 5; done
-if [ "$(jq '.missions | length' /tmp/state.json)" = "0" ]; then
-  echo "creating the first mission"
-  curl -fsS "${auth[@]}" -X POST "$ENGINE_URL/api/missions" --data @missions/telegram-acquisition.json >/dev/null
-fi
-curl -fsS "${auth[@]}" -X POST "$ENGINE_URL/api/tick" --data '{"limit":2}' | tee /tmp/tick.json
-curl -fsS "${auth[@]}" "$ENGINE_URL/api/state" -o /tmp/state.json
-curl -fsS -o /dev/null -w "dashboard HTTP %{http_code}\n" "$ENGINE_URL/"
+# A release that fails its smoke test is rolled back to the previous Worker version automatically.
+rollback() { echo "::error::smoke test failed, rolling back the Worker to the previous version"; $W rollback --message "automatic rollback: smoke test failed" -y || $W rollback --message "automatic rollback: smoke test failed"; exit 1; }
+trap rollback ERR
+# Cloudflare Access in front of the engine (owner email only), when OWNER_EMAIL and token permissions allow.
+bash scripts/cf-access.sh
+# The smoke test runs as the narrow "ci" machine identity, exactly like the scheduled runners, never as the owner.
+( . scripts/machine-auth.sh ci
+  auth=(-H "authorization: Bearer $ENGINE_TOKEN" -H "content-type: application/json")
+  [ -n "${CF_ACCESS_CLIENT_ID:-}" ] && auth+=(-H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET")
+  for i in 1 2 3 4 5 6; do curl -fsS "${auth[@]}" "$ENGINE_URL/api/state" -o /tmp/state.json && break || sleep 5; done
+  jq -e '.settings' /tmp/state.json >/dev/null
+  # First deployment: start the first real mission (lost-and-found cat photo matching for Najda).
+  if [ "$(jq '.missions | length' /tmp/state.json)" = "0" ]; then node dist/scripts/start-mission.js missions/najda-lost-cat-matching.json imports/najda.md; fi
+  curl -fsS "${auth[@]}" -X POST "$ENGINE_URL/api/tick" --data '{"limit":2}' | tee /tmp/tick.json
+  curl -fsS "${auth[@]}" "$ENGINE_URL/api/state" -o /tmp/state.json
+  curl -fsS "${auth[@]}" "$ENGINE_URL/api/evolution" -o /tmp/evo.json
+  # Security checks against the live deployment: no way in without credentials.
+  code=$(curl -s -o /dev/null -w '%{http_code}' "$ENGINE_URL/api/state"); [ "$code" = 401 ] || [ "$code" = 302 ] || [ "$code" = 403 ] || { echo "::error::/api/state answered $code without credentials"; exit 1; }
+  code=$(curl -s -o /dev/null -w '%{http_code}' -H "authorization: Bearer $ENGINE_TOKEN" -X POST "$ENGINE_URL/api/autonomy" --data '{}'); [ "$code" != 200 ] || { echo "::error::ci token reached an owner route"; exit 1; }
+  echo "unauthenticated and wrong-scope requests refused"
+  bash scripts/machine-auth.sh cleanup
+)
+trap - ERR
 calls=$(jq '.costs.total.calls' /tmp/state.json); cycle=$(jq '.mission.cycle' /tmp/state.json)
 models=$(jq -r '[.routes.models[]?.id] | join(", ")' /tmp/state.json)
 errors=$(jq -r '[.decisions[]? | select(.action|test("error|fallback|paused")) | "\(.action): \(.rationale)"] | .[:5] | join("\n")' /tmp/state.json)
 {
   echo "## Invention OS deployed"
   echo ""
-  echo "**URL:** $ENGINE_URL (sign in with your ADMIN_TOKEN)"
+  echo "**URL:** $ENGINE_URL (first visit: create your passkey with the setup token; afterwards sign in with the passkey)"
   echo ""
   echo "- Mission cycle: $cycle · real model calls so far: $calls"
   echo "- Models in the pool: $models"

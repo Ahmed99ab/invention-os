@@ -1,0 +1,28 @@
+name: Daily encrypted backup (D1 database)
+# A full SQL dump of the engine's database, encrypted (AES-256, key derived from ADMIN_TOKEN) and kept as a
+# private workflow artifact for 90 days. Restore steps: docs/SECURITY.md. Cloudflare D1 also keeps
+# point-in-time history (Time Travel) for recent days.
+on:
+  schedule: [{ cron: '20 1 * * *' }]
+  workflow_dispatch: {}
+permissions: { contents: read }
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Export and encrypt
+        run: |
+          . scripts/cf-env.sh
+          npx --yes wrangler@3.99.0 d1 export invention-engine --remote --output db.sql
+          rows=$(grep -c '^INSERT' db.sql || true)
+          key=$(printf '%s' backup-key | openssl dgst -sha256 -hmac "$ADMIN_TOKEN" -hex | sed 's/^.*= //')
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in db.sql -out invention-engine.sql.enc -pass "pass:$key"
+          shred -u db.sql
+          echo "Backup: $rows rows, encrypted $(wc -c < invention-engine.sql.enc) bytes" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
+      - uses: actions/upload-artifact@v4
+        with: { name: 'invention-engine-${{ github.run_id }}', path: invention-engine.sql.enc, retention-days: 90 }

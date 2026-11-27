@@ -26,14 +26,14 @@ switched or tuned through the strategy library, and the benchmark / internal res
 | Novelty detector | Built | Conventional answer set generated once per mission; ideas close to it are flagged and lose selection weight |
 | Uncertainty detector | Built | Missing or assumption-only capabilities open research questions automatically; ranked by value of information |
 | Adaptive stopping | Built | Gaps closed after N failed attempts; weak lineages pruned; mission pauses after N no-progress cycles and notifies you |
-| Two research loops | Built | External: missions. Internal: weekly GitHub Action proposes a strategy change, benchmarks it against the active one, needs 2 independent wins, then asks your approval |
+| Two research loops | Built | External: missions. Internal: the Evolution engine (daily) plus a weekly strategy benchmark; a strategy needs 2 independent wins and is then adopted automatically under the default autonomy policy (owner can require approval) |
 | Versioned strategy library | Built | `strategies` table, versions, clamped parameters, history of benchmark results |
 | Bottleneck intelligence | Built (as VOI) | Research goes to the gap that the most valuable live ideas depend on |
 | Sleeping hypotheses | Partial | Blocked/rejected ideas are kept with proofs and come back automatically when evidence about their capabilities changes. Next: re-check sleeping ideas when a new tool/model joins the pool |
 | Failure intelligence | Partial | Every failure keeps reason, proof chain and source; searchable in memory. Next: structured failure taxonomy |
 | Intelligence tournament | Built | Three-arm benchmark at equal call budgets; same harness compares strategies and models |
-| Blind spot detector | Next | Planned: a reviewer pass that asks which questions no gap or hypothesis covers |
-| Serendipity engine | Next | Planned: periodic cross-mission search of the evidence ledger for shared capabilities |
+| Blind spot detector | Built | Structural pass (uncovered niches, unverified assumptions behind live ideas) + a critic pass; each blind spot becomes a research question tagged origin=blind_spot so its yield is measurable |
+| Serendipity / cross-project intelligence | Built (first form) | Verified evidence from projects that share is matched to other projects' open questions and needed capabilities; carried over with quote and source; recorded as connections |
 | Counterfactual reasoning | Next | Planned: Chief Scientist reformulates the problem when the mission stalls, before the adaptive stop |
 | Autonomous tool builder | Next | The Engineer already writes sandboxed programs; promoting validated ones into reusable tools is next |
 
@@ -50,5 +50,16 @@ switched or tuned through the strategy library, and the benchmark / internal res
 | Source quality | Built: prior by source type, citations and stars; used for ranking only |
 | Caching / de-duplication | Built: tool results cached 72 h in the database; sources de-duplicated by URL and content hash |
 | General web search (SearXNG) | Not yet: needs a hosted instance (public instances are unreliable and often block bots); free hosting options to be evaluated |
-| Patents | Not yet: no free, key-less patent API found; Lens.org has a free token for non-commercial use, to evaluate |
+| Patents | Built: USPTO PatentsView (free key) prior-art check on the top ideas each cycle; closest patents stored on the idea and lower its novelty. Live API format unverified from this sandbox |
 | Semantic (embedding) search | Not yet: Workers AI embeddings + Vectorize have free tiers; add once memory is large enough to need it |
+
+## Evolution engine
+
+| Part | Status |
+|---|---|
+| Radar: Workers AI catalogue, free OpenRouter models, recent GitHub repos, research-method papers | Built (daily, GitHub Actions) |
+| Model evaluation graded by code (evidence fidelity, refusing unsupported claims, adversarial critique, JSON contract, Arabic) | Built |
+| Self-assessment and proposals (max 3 per run, roadmap capped at 15, duplicates dropped, generic-assistant drift rejected) | Built |
+| Tiered autonomy (auto for free models, bounded strategy, short instructions; approval for features, architecture, permissions, spend) | Built; owner-editable, floor enforced in code |
+| Releases, automatic rollback on model failures, audit log | Built |
+| Autonomous code changes (writing and deploying new features by itself) | Not built: feature proposals go to the roadmap for approval; implementing them still needs a developer session |

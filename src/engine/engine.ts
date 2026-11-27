@@ -3,13 +3,13 @@
 //
 //  cycle.start -> analyze -> research -> ideate -> feasibility -> debate -> score -> evolve
 //              -> plan_experiments -> consolidate -> (next cycle.start, only if there is work)
-import { ask } from '../agents/roles.js';
+import { ask, missionLanguage } from '../agents/roles.js';
 import type { Store } from '../store/store.js';
 import type { ResearchTools } from '../tools/research.js';
 import type {
   Claim, EngineEvent, EventType, Experiment, ExperimentKind, Hypothesis, Mission, Validation,
 } from '../types.js';
-import { normText, now, sha256, uid } from '../util.js';
+import { jaccard, normText, now, sha256, tokens, uid } from '../util.js';
 import { sourceQuality } from '../tools/research.js';
 import { checkFeasibility, infeasibilityReport } from './feasibility.js';
 import { backprop, composite, duplicateOfRejected, elites, maxSimilarity, signature, uctSelect } from './search.js';
@@ -18,6 +18,8 @@ import { ResourcesExhausted } from '../models/router.js';
 import { DEFAULT_STRATEGY, sampleDomains, type StrategyParams } from './strategy.js';
 import { similarity } from './search.js';
 import { silent, type Notifier } from '../tools/notify.js';
+import { classify } from '../evolution/policy.js';
+import { Evolution } from '../evolution/evolution.js';
 import type { MethodChange } from '../types.js';
 
 const NEXT: Partial<Record<EventType, EventType>> = {
@@ -136,28 +138,86 @@ export class Engine {
     };
   }
 
-  /** Read-only inspection of the owner's existing projects, once per repo, recorded as evidence. */
+  /**
+   * Read-only ingestion of the project's material, once per item, recorded as evidence: repositories linked to the
+   * mission or its project (live from GitHub, or the imported copy when GitHub is unreachable) and every document
+   * imported into the project (technical documents, papers, files, notes).
+   */
   private async inspectProjects(m: Mission) {
-    const sources = await this.store.list<any>('sources', "mission_id=? AND kind='repo'", [m.id]);
-    for (const p of m.projects ?? []) {
-      if (sources.some(s => s.title === p.repo)) continue;
+    const project = m.project_id ? await this.store.project(m.project_id) : null;
+    const docs = project ? await this.store.documents(project.id) : [];
+    const repos = [...(m.projects ?? []), ...(project?.repos ?? []).filter(r => !(m.projects ?? []).some(x => x.repo === r.repo))];
+    const seen = new Set((await this.store.list<any>('sources', "mission_id=? AND kind IN ('repo','doc')", [m.id])).map(s => s.title));
+    for (const p of repos) {
+      if (seen.has(p.repo)) continue;
       let doc;
       try { doc = await this.tools.inspectRepo(p.repo); } catch (e) {
-        await this.store.decide(m.id, m.cycle, 'explorer', 'project not reachable', `${p.repo}: ${(e as Error).message}`);
-        continue;
+        const copy = docs.find(d => d.kind === 'repo' && (d.title === p.repo || String(d.url ?? '').toLowerCase().endsWith(`/${p.repo.toLowerCase()}`)));
+        if (!copy) { await this.store.decide(m.id, m.cycle, 'explorer', 'project not reachable', `${p.repo}: ${(e as Error).message}`); continue; }
+        doc = { url: copy.url ?? `https://github.com/${p.repo}`, title: p.repo, text: copy.content };
       }
-      const src = await this.store.addSource({ mission_id: m.id, url: doc.url, title: p.repo, kind: 'repo', content_hash: await sha256(doc.text), excerpt: doc.text.slice(0, 300) });
-      await this.store.addArtifact({ mission_id: m.id, hypothesis_id: null, kind: 'project_inspection', name: p.repo, content: doc.text.slice(0, 20000) });
-      const r = await ask<{ claims: { text: string; capability: string; effect: 'enables' | 'forbids' | 'limits'; quote: string }[] }>(this.sup, 'protocol_researcher', m,
-        `This is the owner's existing project "${p.name}". List what it can and cannot do that matters for the mission, as atomic claims with capability keys "project.${p.name.toLowerCase().replace(/\W+/g, '_')}.<thing>" and a verbatim quote from the material.
-Return {"claims":[{"text","capability","effect","quote"}]}.`, { notes: p.notes ?? null, material: doc.text.slice(0, 14000) }, 2000);
-      for (const c of r.claims ?? []) {
-        const ok = !!c.quote && normText(doc.text).includes(normText(c.quote));
-        await this.store.addClaim({ mission_id: m.id, text: c.text, status: ok ? 'verified' : 'assumption', capability: c.capability, effect: c.effect, quote: c.quote ?? null, source_ids: [src.id], verify_url: null });
-      }
-      await this.store.decide(m.id, m.cycle, 'explorer', 'inspected project', `${p.repo}: ${(r.claims ?? []).length} capability claims`);
+      await this.ingest(m, p.repo, doc.url, doc.text, 'repo', `the owner's existing project "${p.name}"`, `project.${p.name.toLowerCase().replace(/\W+/g, '_')}`, p.notes ?? null);
+    }
+    for (const d of docs) {
+      if (d.kind === 'repo' || seen.has(`doc:${d.id}`)) continue;
+      await this.ingest(m, `doc:${d.id}`, d.url ?? `document:${d.id}`, d.content, 'doc', `the ${d.kind} "${d.title}" imported into the owner's project`, `doc.${d.title.toLowerCase().replace(/\W+/g, '_').slice(0, 40)}`, null);
     }
   }
+
+  private async ingest(m: Mission, title: string, url: string, text: string, kind: 'repo' | 'doc', what: string, capPrefix: string, notes: string | null) {
+    const src = await this.store.addSource({ mission_id: m.id, url, title, kind, content_hash: await sha256(text), excerpt: text.slice(0, 300), quality: kind === 'repo' ? 0.9 : 0.7 });
+    await this.store.addArtifact({ mission_id: m.id, hypothesis_id: null, kind: 'project_inspection', name: title, content: text.slice(0, 20000) });
+    const r = await ask<{ claims: { text: string; capability: string; effect: 'enables' | 'forbids' | 'limits'; quote: string }[] }>(this.sup, 'protocol_researcher', m,
+      `This is ${what}. List what it establishes that matters for the mission (capabilities, limits, facts, results), as atomic claims with capability keys "${capPrefix}.<thing>" and a verbatim quote from the material.
+Return {"claims":[{"text","capability","effect","quote"}]}.`, { notes, material: text.slice(0, 14000) }, 2000);
+    for (const c of r.claims ?? []) {
+      const ok = !!c.quote && normText(text).includes(normText(c.quote));
+      await this.store.addClaim({ mission_id: m.id, text: c.text, status: ok ? 'verified' : 'assumption', capability: c.capability, effect: c.effect, quote: c.quote ?? null, source_ids: [src.id], verify_url: null });
+    }
+    await this.store.decide(m.id, m.cycle, 'explorer', kind === 'repo' ? 'inspected project' : 'read document', `${title}: ${(r.claims ?? []).length} claims`);
+  }
+
+  /**
+   * Cross-project intelligence. Verified evidence from other projects that allow sharing is matched against this
+   * mission's open questions and the capabilities its live ideas need. A match is recorded as a connection and,
+   * when it covers a needed capability, the evidence is carried over with its quote and source.
+   */
+  private async crossProject(m: Mission) {
+    if (!m.project_id) return 0;
+    const here = await this.store.project(m.project_id);
+    if (!here || !['receive', 'both'].includes(here.sharing)) return 0;
+    const donors = (await this.store.projects('active')).filter(p => p.id !== here.id && ['share', 'both'].includes(p.sharing));
+    if (!donors.length) return 0;
+    const gaps = await this.store.openGaps(m.id);
+    const needed = new Set((await this.store.hypotheses(m.id, "status IN ('proposed','unverified','feasible','testing')")).flatMap(h => h.required_capabilities));
+    const mine = await this.store.claims(m.id);
+    let n = 0;
+    for (const donor of donors) {
+      for (const dm of await this.store.missionsOf(donor.id)) {
+        for (const c of (await this.store.claims(dm.id)).filter(c => c.status === 'verified' && c.quote)) {
+          const ct = tokens(`${c.text} ${c.capability ?? ''}`);
+          if (c.capability && needed.has(c.capability) && !mine.some(x => x.capability === c.capability && x.status === 'verified')) {
+            await this.store.addClaim({ mission_id: m.id, text: `[${donor.name}] ${c.text}`, status: 'verified', capability: c.capability, effect: c.effect, quote: c.quote, source_ids: c.source_ids, verify_url: c.verify_url });
+            await this.store.db.run('INSERT OR IGNORE INTO connections (id, from_project, to_project, from_claim, to_kind, to_id, score, note, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
+              [uid('con'), donor.id, here.id, c.id, 'capability', c.capability, 1, `evidence carried over for ${c.capability}`, now()]);
+            await this.store.decide(m.id, m.cycle, 'explorer', 'cross-project evidence', `${donor.name}: ${c.text}`);
+            n++; continue;
+          }
+          for (const g of gaps) {
+            const score = jaccard(ct, tokens(`${g.question} ${g.capability ?? ''}`));
+            if (score < 0.25) continue;
+            if ((await this.store.list<any>('connections', 'from_claim=? AND to_id=?', [c.id, g.id])).length) continue;
+            await this.store.db.run('INSERT INTO connections (id, from_project, to_project, from_claim, to_kind, to_id, score, note, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
+              [uid('con'), donor.id, here.id, c.id, 'gap', g.id, +score.toFixed(3), `may answer: ${g.question}`.slice(0, 300), now()]);
+            await this.store.decide(m.id, m.cycle, 'explorer', 'cross-project connection', `${donor.name} has verified "${c.text}" which may answer "${g.question}" (similarity ${score.toFixed(2)})`);
+            n++;
+          }
+        }
+      }
+    }
+    return n;
+  }
+
 
   private async analyze(m: Mission) {
     await this.inspectProjects(m);
@@ -169,6 +229,40 @@ Return {"focus": string, "gaps": [{"question": string, "capability": string|null
       { ...ctx, last_cycle: last ?? null });
     for (const g of r.gaps ?? []) await this.store.openGap(m.id, g.question, g.capability ?? null, m.cycle);
     await this.store.decide(m.id, m.cycle, 'chief_scientist', 'analyze', r.focus ?? '');
+    await this.blindSpots(m);
+  }
+
+  /**
+   * Blind-spot detector. Code first finds what is structurally uncovered (niches with no idea, constraints
+   * no idea addresses, live ideas resting on unverified assumptions); then a critic looks for overlooked
+   * questions, hidden assumptions and unexplored opportunities beyond that. Every blind spot becomes a
+   * research question tagged origin=blind_spot, so its yield (resolved, led to live ideas) is measurable.
+   */
+  private async blindSpots(m: Mission) {
+    const hyps = await this.store.hypotheses(m.id);
+    const claims = await this.store.claims(m.id);
+    const alive = hyps.filter(h => !['blocked', 'rejected', 'failed'].includes(h.status));
+    const covered = new Set(hyps.map(h => h.niche));
+    const structural = {
+      uncovered_niches: m.domains.filter(d => !covered.has(d)),
+      assumptions_live_ideas_rest_on: [...new Set(alive.flatMap(h => h.required_capabilities))]
+        .filter(cap => !claims.some(c => c.capability === cap && c.status === 'verified'))
+        .slice(0, 10),
+      open_questions: (await this.store.openGaps(m.id)).map(g => g.question).slice(0, 15),
+    };
+    const r = await ask<{ blind_spots: { kind: 'question' | 'assumption' | 'opportunity'; text: string; why: string; capability?: string | null }[] }>(this.sup, 'devils_advocate', m,
+      `Find the lab's blind spots: questions nobody has asked, assumptions everyone is making without evidence (including about the problem framing itself), and opportunities no idea explores (other user groups, other channels, other times, adjacent problems). Use the structural findings, and go beyond them. Do not repeat open_questions.
+Return {"blind_spots":[{"kind":"question|assumption|opportunity","text": <phrased as a research question>,"why": string,"capability": string|null}]} with at most 4 items.`,
+      { problem: m.problem, constraints: m.constraints, structural, ideas: alive.map(h => ({ title: h.title, niche: h.niche, caps: h.required_capabilities })) });
+    let n = 0;
+    for (const b of r.blind_spots ?? []) {
+      if (!b?.text) continue;
+      await this.store.openGap(m.id, b.text, b.capability ?? null, m.cycle, 'blind_spot');
+      await this.store.decide(m.id, m.cycle, 'devils_advocate', `blind spot (${b.kind})`, `${b.text} — ${b.why}`);
+      n++;
+    }
+    if (structural.uncovered_niches.length) await this.store.decide(m.id, m.cycle, 'explorer', 'uncovered niches', structural.uncovered_niches.join(', '));
+    return n;
   }
 
   /**
@@ -430,7 +524,50 @@ Return {"verdicts":[{"id","survives","score","reason"}]}.`, { hypotheses: brief,
     }
   }
 
+  /**
+   * Patent prior-art check for the strongest live ideas: closest granted patents are attached to the idea,
+   * their text is stored as sources, and a close match lowers novelty. Skipped (and recorded) without a key.
+   */
+  private async priorArt(m: Mission) {
+    const top = (await this.store.hypotheses(m.id, "status IN ('proposed','unverified','feasible','testing')"))
+      .filter(h => h.scores.prior_art === undefined)
+      .sort((a, b) => (b.scores.composite ?? 0) - (a.scores.composite ?? 0)).slice(0, 3);
+    if (!top.length) return;
+    if (!this.tools.searchPatents) {
+      await this.store.decide(m.id, m.cycle, 'explorer', 'patent check unavailable', 'no patent API key configured (PATENTSVIEW_API_KEY); prior art not checked');
+      return;
+    }
+    // Patent databases are searched in English. Ideas written in Arabic (or any non-English text) get
+    // English search terms from one model call; English ideas use their own keywords directly.
+    let english: Record<string, string> = {};
+    const needs = top.filter(h => /[^\x00-\x7F]/.test(`${h.title} ${h.mechanism}`));
+    if (needs.length) {
+      const r = await ask<{ queries: { id: string; query: string }[] }>(this.sup, 'explorer', m,
+        `Write one English patent search query (6-12 technical keywords, no boolean operators) for each idea, naming its core mechanism so prior art can be found.
+Return {"queries":[{"id","query"}]}.`, { ideas: needs.map(h => ({ id: h.id, title: h.title, mechanism: h.mechanism })) }, 600);
+      english = Object.fromEntries((r.queries ?? []).filter(q => q?.id && q.query).map(q => [q.id, String(q.query)]));
+    }
+    for (const h of top) {
+      const query = english[h.id] ?? [...tokens(`${h.title} ${h.mechanism}`)].filter(t => /^[\x00-\x7F]+$/.test(t)).slice(0, 12).join(' ');
+      if (!query) continue;
+      let hits: Awaited<ReturnType<NonNullable<ResearchTools['searchPatents']>>> = [];
+      try { hits = await this.tools.searchPatents(query, 5); } catch (e) {
+        await this.store.decide(m.id, m.cycle, 'explorer', 'patent search failed', (e as Error).message); return;
+      }
+      const sig = h.signature;
+      const art = hits.map(p => ({ id: String(p.meta?.id ?? p.url), title: p.title, url: p.url, date: p.meta?.date as string | undefined,
+        similarity: +similarity(sig, signature({ title: p.title, mechanism: p.summary, required_capabilities: [] })).toFixed(3) }))
+        .sort((a, b) => b.similarity - a.similarity).slice(0, 3);
+      for (const p of hits.slice(0, 3)) await this.store.addSource({ mission_id: m.id, url: p.url, title: p.title, kind: 'patent', content_hash: null, excerpt: p.summary.slice(0, 300), quality: 0.8 });
+      const closest = art[0]?.similarity ?? 0;
+      const novelty = Math.min(h.scores.novelty ?? 1, +(1 - closest).toFixed(3));
+      await this.store.patchHypothesis(h.id, { scores: { ...h.scores, prior_art: art, novelty } });
+      await this.store.decide(m.id, m.cycle, 'explorer', 'patent check', `${h.title}: ${art.length ? `closest ${art[0].id} "${art[0].title}" (similarity ${closest})` : 'no similar granted US patents found'}`);
+    }
+  }
+
   private async score(m: Mission) {
+    await this.priorArt(m);
     const hyps = await this.store.hypotheses(m.id, "status IN ('proposed','unverified','feasible')");
     const unscored = hyps.filter(h => h.scores.feasibility === undefined);
     if (unscored.length) {
@@ -524,6 +661,7 @@ Return {"summary": string, "next_questions":[{"question","capability"}]}.`,
     const progress = await this.cycleProgress(m);
     await this.store.addHistory(m.id, m.cycle, r.summary ?? '', (r.next_questions ?? []).map(q => q.question), progress);
     await this.pruneLineages(m);
+    await this.crossProject(m);
     for (const q of r.next_questions ?? []) await this.store.openGap(m.id, q.question, q.capability ?? null, m.cycle);
 
     const report = infeasibilityReport(await this.store.hypotheses(m.id));
@@ -561,7 +699,9 @@ Return {"summary": string, "next_questions":[{"question","capability"}]}.`,
     await this.store.update('missions', m.id, { status: 'paused', updated_at: now() });
     const msg = `${this.S.stallCycles} cycles in a row without new verified evidence, validated hypotheses or score improvement. Paused to stop spending; resume after adding evidence, a project, or a new angle.`;
     await this.store.decide(m.id, m.cycle, 'supervisor', 'adaptive stop', msg);
-    await this.notifier.notify(`${m.title}: ${msg}`);
+    await this.notifier.notify(`${m.title}: ${missionLanguage(m) === 'ar'
+      ? `${this.S.stallCycles} دورات متتالية دون أدلة موثقة جديدة أو فرضيات مثبتة أو تحسن في التقييم. أُوقفت المهمة مؤقتًا لوقف الإنفاق؛ استأنفها بعد إضافة أدلة أو مشروع أو زاوية جديدة.`
+      : msg}`);
     return true;
   }
 
@@ -581,10 +721,11 @@ Return {"summary": string, "next_questions":[{"question","capability"}]}.`,
     const claims = (await this.store.claims(m.id)).filter(c => c.status === 'verified' && c.updated_at >= sinceIso && c.quote);
     const passed = (await this.store.experiments(m.id)).filter(e => e.status === 'passed' && e.updated_at >= sinceIso);
     if (!claims.length && !passed.length && !infeasible) return;
-    const lines = [`${m.title} · cycle ${m.cycle}`];
-    for (const c of claims.slice(0, 5)) lines.push(`Verified: ${c.text}`);
-    for (const e of passed) lines.push(`Experiment passed: ${e.metric} = ${e.metric_value} (threshold ${e.success_threshold})`);
-    if (infeasible) lines.push('Every current hypothesis is blocked or rejected; an infeasibility report with evidence was saved.');
+    const ar = missionLanguage(m) === 'ar';
+    const lines = [`${m.title} · ${ar ? 'الدورة' : 'cycle'} ${m.cycle}`];
+    for (const c of claims.slice(0, 5)) lines.push(`${ar ? 'موثّق' : 'Verified'}: ${c.text}`);
+    for (const e of passed) lines.push(ar ? `نجحت تجربة: ${e.metric} = ${e.metric_value} (العتبة ${e.success_threshold})` : `Experiment passed: ${e.metric} = ${e.metric_value} (threshold ${e.success_threshold})`);
+    if (infeasible) lines.push(ar ? 'كل الفرضيات الحالية محجوبة أو مرفوضة؛ حُفظ تقرير عدم جدوى مع الأدلة.' : 'Every current hypothesis is blocked or rejected; an infeasibility report with evidence was saved.');
     await this.notifier.notify(lines.join('\n'));
     await this.store.decide(m.id, m.cycle, 'supervisor', 'notified owner', `${claims.length} verified claims, ${passed.length} passed experiments`);
   }
@@ -614,8 +755,19 @@ Return {"role": <agent role>, "content": <one instruction sentence to add>, "rat
       { metrics: await this.store.metrics(m.id), recent_decisions: (await this.store.list<any>('decisions', 'mission_id=?', [m.id], 'rowid DESC LIMIT 40')).map(d => `${d.agent}: ${d.action} - ${d.rationale}`), previous_changes: history.map(h => ({ role: h.role, content: h.content, status: h.status, outcome: h.outcome })) });
     if ('none' in r || !r.content) return;
     const ch: MethodChange = { id: uid('mch'), mission_id: m.id, role: r.role, content: r.content, rationale: r.rationale, status: 'pending', baseline: null, trial_from_cycle: null, outcome: null, created_at: now() };
+    // Tiered autonomy: a short instruction that stays clear of policy, evidence and security wording starts
+    // its trial directly (and is reverted automatically if metrics drop); anything else waits for the owner.
+    const c = classify({ kind: 'method', title: `${r.role} method`, change: { role: r.role, content: r.content } });
+    const auto = c.risk === 'low' && (await new Evolution(this.store).autonomy()).method === 'auto';
+    if (auto) {
+      Object.assign(ch, { status: 'trial', baseline: await this.store.metrics(m.id), trial_from_cycle: m.cycle + 1 });
+      await this.store.insert('method_changes', ch as any);
+      await this.store.decide(m.id, m.cycle, 'supervisor', 'method change on trial (autonomous)', `${r.role}: ${r.content} (${c.reason})`);
+      await this.store.insert('audit', { id: uid('aud'), actor: 'evolution', action: 'method trial started', target: ch.id, detail: { role: r.role, content: r.content }, created_at: now() });
+      return;
+    }
     await this.store.insert('method_changes', ch as any);
-    await this.store.requestApproval({ mission_id: m.id, kind: 'method_change', target_id: ch.id, summary: `Change ${r.role}: "${r.content}" — ${r.rationale}` });
+    await this.store.requestApproval({ mission_id: m.id, kind: 'method_change', target_id: ch.id, summary: `Change ${r.role}: "${r.content}" — ${r.rationale} (${c.reason})` });
   }
 
   // ------------------------------------------------------------------ human-in-the-loop

@@ -1,0 +1,42 @@
+{
+  "project": {
+    "name": "نجدة · Najda",
+    "description": "Rescue platform for injured, sick and lost street cats in Saudi Arabia (PWA + Telegram bot on Cloudflare).",
+    "objectives": ["Reunite more lost cats with their owners", "Keep the service free and within free tiers"],
+    "sharing": "both",
+    "repos": [{ "name": "Najda", "repo": "Ahmed99ab/najda", "notes": "read-only" }]
+  },
+  "mission": {
+    "title": "مطابقة صور القطط المفقودة والموجودة · Lost-and-found cat photo matching",
+    "problem": "When someone reports a lost cat and someone else reports a found cat, Najda should suggest likely matches between the two photos automatically, so owners are reunited faster. Success: on a held-out set of real cat photo pairs, the correct match appears in the top 5 suggestions at least 80% of the time, while running on free infrastructure (Cloudflare free tier, no paid vision APIs) and without collecting personal data beyond what the reports already contain.",
+    "constraints": [
+      "Budget is 0: free tiers only; no paid vision or image-search APIs without the owner's approval.",
+      "No scraping of social networks or groups for photos; only photos people submit to Najda with consent.",
+      "No face recognition or identification of people in photos; cats only. Blur or ignore people.",
+      "Matching must work with phone photos: different angles, lighting, partial views and cats that look alike (many tabbies and white cats).",
+      "Results are suggestions for humans to confirm; never contact anyone automatically."
+    ],
+    "policy": {
+      "forbiddenCapabilities": ["social.scrape_photos", "people.face_recognition", "contact.unsolicited_messages", "data.sell_or_share_personal_data"],
+      "paidCapabilities": ["vision.paid_api", "search.paid_reverse_image", "gpu.paid_hosting"],
+      "budget": { "usdPerCycle": 0, "usdPerDay": 0, "maxModelCallsPerCycle": 45 },
+      "gatedExperimentKinds": ["live", "prototype"],
+      "fetchAllowlist": ["developers.cloudflare.com", "github.com", "api.github.com", "raw.githubusercontent.com", "export.arxiv.org", "arxiv.org", "api.openalex.org", "api.semanticscholar.org", "huggingface.co", "paperswithcode.com", "pytorch.org"],
+      "hypothesesPerCycle": 6,
+      "debateRounds": 1,
+      "confidential": true
+    },
+    "domains": ["image-embeddings", "pattern-biometrics", "metadata-and-geo", "human-in-the-loop", "edge-compute"]
+  },
+  "claims": [
+    { "text": "Cloudflare Workers AI offers image models and text embedding models on the free allocation.", "capability": "cf.workers_ai.image_models", "effect": "enables", "verify_url": "https://developers.cloudflare.com/workers-ai/models/" },
+    { "text": "Cloudflare Vectorize stores vectors and answers nearest-neighbour queries from a Worker.", "capability": "cf.vectorize.nearest_neighbour", "effect": "enables", "verify_url": "https://developers.cloudflare.com/vectorize/" },
+    { "text": "Vectorize has limits on dimensions and vectors per index on the free plan.", "capability": "cf.vectorize.limits", "effect": "limits", "verify_url": "https://developers.cloudflare.com/vectorize/platform/limits/" },
+    { "text": "Workers AI has a free daily allocation of neurons.", "capability": "cf.workers_ai.free_allocation", "effect": "limits", "verify_url": "https://developers.cloudflare.com/workers-ai/platform/pricing/" }
+  ],
+  "gaps": [
+    { "question": "Which free image embedding models (e.g. CLIP or DINOv2 families) can run on Workers AI or in a Worker, and how well do they separate individual animals rather than breeds?", "capability": "vision.individual_reidentification" },
+    { "question": "What does animal re-identification research (zebras, whales, big cats, pets) show about coat-pattern features versus global embeddings for telling individuals apart?", "capability": "vision.coat_pattern_reid" },
+    { "question": "Are there public datasets of individual cats or pets photographed several times, with licences that allow evaluation?", "capability": "data.pet_reid_dataset" }
+  ]
+}

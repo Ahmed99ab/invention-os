@@ -1,85 +1,74 @@
-# Invention Engine
+# Invention OS
 
-An autonomous research lab that runs on a schedule in the cloud. It keeps an evidence ledger,
-generates competing hypotheses, attacks them in a debate, evolves the survivors, designs
-experiments with a fixed success threshold, runs approved prototypes in a sandbox, and learns from
-every result. Missions are data files; the first one is Telegram community acquisition, but nothing in
-the engine is specific to Telegram.
+A private, autonomous scientific research and invention lab that runs in the cloud on a schedule, for any number of
+projects. It keeps an evidence ledger in which nothing becomes "verified" without a verbatim quote from a source it
+fetched itself. It generates competing hypotheses and attacks them in debate, checks patents for prior art, evolves
+the ideas that survive, designs experiments with fixed success thresholds and runs approved prototypes in a sandbox.
+It also improves itself within limits the owner sets. Arabic is the default language, with English one tap away.
 
-**Status:** 19 passing tests (offline, scripted agents, plus a Worker HTTP test). Deploys to Cloudflare from GitHub Actions (`.github/workflows/deploy.yml`). No real-model research has run yet; the first deploy's smoke test is the first. See `docs/INTELLIGENCE.md` for every capability and its status, and `docs/BENCHMARK.md` for the measurement.
+It is deliberately not a general-purpose assistant. The evolution policy refuses changes that drift that way.
 
-## What makes it more than a prompt chain
+## Status (27 Nov 2026)
 
-| Mechanism | Where | What it guarantees |
+| Area | Status | Tested how |
 |---|---|---|
-| Evidence ledger with epistemic status | `claims` table, `engine.research()` | A claim becomes `verified` only if its quote is found in text the engine fetched itself. Seeds always start as `assumption`. |
-| Deterministic feasibility proofs | `src/engine/feasibility.ts` | Hypotheses declare the capabilities they need. A verified forbidding claim or a policy rule blocks them, with the proof chain and source link stored. If everything is blocked, an infeasibility report is written. |
-| Rejection memory | `src/engine/search.ts` `duplicateOfRejected` | A rejected or blocked idea cannot come back unless evidence about its capabilities changed since. |
-| Competing agents | `ideate()`, `debate()` | Inventor and Cross-Domain generate independently; Devil's Advocate attacks; Inventor rebuts; Chief Scientist judges. Roles can run on different models (`ROLE_ROUTES`) so critics don't share the inventor's blind spots. |
-| Search | UCT (Monte Carlo tree search) + MAP-Elites | UCT picks which lineage to refine; MAP-Elites keeps the best idea per niche so diversity survives. Evolution does mutation (fix critiques) and crossover (combine niches). |
-| Real experiments | `src/runner/prototype.ts`, `.github/workflows/prototypes.yml` | Approved prototype code runs in a separate process with an empty environment, a memory cap and a timeout, on a disposable GitHub Actions machine. Results flow back as verified experiment evidence and are backpropagated up the lineage. |
-| Self-improvement | `reviewMethods()` | Every N cycles the Supervisor proposes one change to an agent's instructions. You approve it, it runs on trial, and it is adopted or reverted based on discoveries per model call. |
-| Outcome metrics | `store.metrics()` | Verified discoveries, experiments passed/failed, prototypes, validated hypotheses, infeasibility proofs, cost. Not idea counts. |
-| Resource control | `src/engine/supervisor.ts` | Every model call goes through the budget gate. Paid models are refused while the budget is 0. Live experiments, prototypes and method changes need your approval. |
-| Project intelligence | `inspectProjects()` | Reads your existing repos (read-only, GitHub API) once and records what they can and cannot do as evidence. |
-| Notifications | `src/tools/notify.ts` | Messages only you (your own Telegram bot chat) when there is a verified result. |
+| Research loop: evidence ledger, deep multi-hop research, contradictions, value-of-information ordering, debate, UCT + MAP-Elites, evolution, adaptive stopping | Built | 30 automated tests; offline scripted agents plus the Worker over HTTP |
+| Blind-spot detector, novelty detector, uncertainty detector | Built | Tests |
+| Patent prior-art checks (USPTO PatentsView) | Built. Needs a free key; without it the engine records "patent check unavailable" | Tests with a fake patent source. The live API format is not verified yet: this sandbox cannot reach it |
+| Arabic: default language, Arabic outputs and notifications, English queries for papers and patents, Arabic-aware search and novelty | Built | Tests |
+| Multiple projects: create, import (text, GitHub repos, links), archive and resume, per-project budgets, isolation, cross-project evidence with sharing levels | Built | Tests |
+| Evolution engine: radar (models, repos, papers), graded model evaluation, roadmap, releases, automatic rollback, audit log, tiered autonomy | Built | Tests. Live runs need the deployment |
+| Owner-only security: passkeys, revocable sessions and devices, login history, suspicious-login alerts, lockout, recovery codes, Cloudflare Access verification, scoped machine tokens, encrypted backups, Dependabot patches | Built | Attack tests on every page and API. Passkeys also checked in Cloudflare's real runtime (workerd) |
+| Installable app (phone and computer) | Built | Manifest, icons and service worker served and tested |
+| Deployment to Cloudflare, scheduled runs, live end-to-end mission | **Pending**: needs the private GitHub repository and two secrets (see below) | Smoke and security checks run automatically on every deploy |
+| PDF import, semantic (embedding) search, general web search | Not built yet | |
+
+## How it is protected
+
+The full setup and recovery guide is in [docs/SECURITY.md](docs/SECURITY.md).
+
+1. **Cloudflare Access** (Zero Trust, free) lets only the owner's email reach the app. The Worker verifies the
+   Access token on every request, so the Access check cannot be bypassed.
+2. **Passkeys** (Face ID, Touch ID, Windows Hello or a security key) sign the owner in on each device.
+   - Sessions are kept on the server, so they can be listed and revoked from any device.
+   - The static `ADMIN_TOKEN` cannot sign anyone in. It only creates the first passkey, and narrow machine tokens are derived from it.
+3. **Scheduled runners** use scoped tokens plus an Access service token created for each run and deleted afterwards.
+   They cannot touch security, autonomy levels, budgets, approvals or repository settings.
+4. **Confidential missions** (the default) are never sent to model providers outside the owner's Cloudflare account.
+   - When the owner turns this off, prompts are stripped of emails, numbers and credentials first.
+   - Research searches send only short keyword queries.
 
 ## Layout
 
 ```
-schema.sql                    D1/SQLite schema (missions, claims, sources, hypotheses, critiques,
-                              experiments, approvals, decisions, costs, artifacts, history, method_changes, events)
-missions/telegram-acquisition.json   First mission: policy, seed claims to verify, open gaps
-missions/_template.json       Start any other mission from this
-src/engine/engine.ts          The research loop (event-driven state machine)
-src/engine/{feasibility,search,supervisor,seed}.ts
-src/agents/roles.ts           12 roles, honesty rules, JSON contract
-src/models/provider.ts        Workers AI, Anthropic, any OpenAI-compatible endpoint, scripted (tests)
-src/tools/research.ts         Docs fetch (allowlisted), arXiv, GitHub search, repo inspection
-src/worker/                   Cloudflare Worker: cron scheduler, JSON API, private dashboard
-src/runner/prototype.ts       Sandboxed prototype execution
-scripts/run-cycle.ts          Run a cycle locally against real sources with any model
-scripts/run-prototypes.ts     Runner used by the GitHub Action
-scripts/demo-offline.ts       Full cycle with the scripted lab (hand-written replies, no AI), no network or cost
-scripts/benchmark.ts          Engine vs one-prompt baseline, recorded and replayable
-src/bench/                    Benchmark and record/replay layer
+schema.sql                 D1 schema: projects, documents, missions, evidence, hypotheses, experiments, approvals,
+                           evolution items, releases, audit, passkeys, sessions, login events, ...
+missions/*.json            Mission files (najda-lost-cat-matching.json is the first real mission)
+imports/*.md               Material to import into projects (read-only summaries of the owner's repos)
+src/engine/                Research loop, feasibility proofs, search, supervisor (budgets, routing)
+src/evolution/             Evolution policy (protected), model evaluation suite, runtime (releases, rollback)
+src/security/              Passkeys, sessions, Cloudflare Access verification, redaction, login page
+src/worker/                Cloudflare Worker: API, dashboard, cron
+scripts/                   Deploy, Access setup, machine auth, evolution runner, mission starter, benchmark
+.github/workflows/         deploy, evolution (daily), prototypes, backup (daily, encrypted), security patches, test
 ```
 
-## Try it
+## Deploy
+
+Deploying needs a **private** GitHub repository and the repository secrets listed in
+[docs/SECURITY.md](docs/SECURITY.md#setup). Pushing to `main` then:
+- runs the tests
+- backs up the database (encrypted)
+- deploys the Worker and applies the schema (additive only)
+- configures Cloudflare Access
+- starts the first mission if there is none
+- runs smoke and security checks against the live URL
+
+If those checks fail, the Worker is rolled back automatically.
+
+## Develop
 
 ```
-npm install
-npm test                                   # 14 tests, offline
-npm run build && node dist/scripts/demo-offline.js demo-state.json
+npm ci
+npm test                       # 30 tests, offline
 ```
-
-Real cycle on your machine (needs a model; a free OpenAI-compatible endpoint works):
-
-```
-OPENAI_BASE_URL=https://... OPENAI_API_KEY=... OPENAI_MODEL=... OPENAI_PRICE=0,0 npm run cycle
-```
-
-If the price is unknown, leave `*_PRICE` unset: the engine then treats the model as paid and refuses it at budget 0.
-
-## Deploy (free tier, from GitHub Actions)
-
-Add two repository secrets, `CLOUDFLARE_API_TOKEN` and `ADMIN_TOKEN`, and push to `main`. `scripts/cf-deploy.sh` creates the D1 database, applies the schema, deploys the Worker with its 15-minute schedule, sets the password, creates the first mission and runs a smoke test with real Workers AI calls. Other workflows: `prototypes.yml` (runs approved prototypes), `benchmark.yml` (three-arm benchmark), `internal-research.yml` (weekly self-improvement).
-
-### Manual deploy
-
-1. `npx wrangler login`, then `npx wrangler d1 create invention-engine` and paste the id into `wrangler.toml`.
-2. `npx wrangler d1 execute invention-engine --remote --file schema.sql`
-3. `npx wrangler secret put ADMIN_TOKEN` (long random string). Optional: `OWNER_TELEGRAM_BOT_TOKEN`, `OWNER_CHAT_ID`, `GITHUB_TOKEN`.
-4. `npx wrangler deploy`
-5. Create the mission: `curl -X POST https://<worker>/api/missions -H "authorization: Bearer $TOKEN" -H content-type:application/json --data @missions/telegram-acquisition.json`
-6. For prototypes, add repo secrets `ENGINE_URL` and `ENGINE_TOKEN`; the workflow runs every 6 hours.
-
-Recommended: put the Worker behind Cloudflare Access (free for small teams) in addition to the token.
-
-See `docs/ARCHITECTURE.md` for the design and limits and `docs/OSS-EVALUATION.md` for the open-source review.
-
-## API (used by the dashboard; the redesigned UI can build on it)
-
-`GET /api/state?mission=` · `GET /api/tree?mission=` (invention tree as nodes/edges) · `GET /api/export` (every table as JSON)
-· `POST /api/missions` · `POST /api/missions/:id/{cycle,pause,resume}` · `POST /api/approvals/:id {approved}`
-· `POST /api/experiments/:id/result` · `GET /api/experiments/ready` · `POST /api/tick` · `POST /api/stop {on}` (emergency stop)

@@ -23,7 +23,7 @@ else if (process.env.USD_PER_DAY) await store.update('missions', mission.id, { p
 
 const providers = providersFromEnv(process.env as any);
 if (!providers.default) { console.error('No model configured. Set ANTHROPIC_* or OPENAI_* variables.'); process.exit(1); }
-const engine = new Engine(store, new Supervisor(store, providers), webTools({ allowlist: mission.policy.fetchAllowlist, githubToken: process.env.GITHUB_TOKEN }), { log: console.log, cycleIntervalMs: 24 * 3600_000 });
+const engine = new Engine(store, new Supervisor(store, providers), webTools({ allowlist: mission.policy.fetchAllowlist, githubToken: process.env.GITHUB_TOKEN, patentsViewKey: process.env.PATENTSVIEW_API_KEY }), { log: console.log, cycleIntervalMs: 24 * 3600_000 });
 await engine.startCycle(mission.id);
 await engine.drain(30);
 const m = await store.metrics(mission.id);

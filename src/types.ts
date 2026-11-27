@@ -2,6 +2,7 @@
 // can never silently promote a guess into a fact.
 
 export type EpistemicStatus = 'verified' | 'assumption' | 'hypothesis' | 'speculation' | 'refuted';
+export type Language = 'ar' | 'en';
 export type Effect = 'enables' | 'forbids' | 'limits';
 
 export interface MissionPolicy {
@@ -15,6 +16,10 @@ export interface MissionPolicy {
   /** Domains the research tools may fetch from. */
   fetchAllowlist: string[];
   hypothesesPerCycle: number;
+  /** Language for everything the engine writes for the owner (default 'ar'). Research queries stay multilingual. */
+  language?: Language;
+  /** Confidential (default): no external model provider sees this mission; only Workers AI in the owner's account. */
+  confidential?: boolean;
   debateRounds: number;
 }
 
@@ -28,8 +33,25 @@ export interface Mission {
   domains: string[];
   /** Existing projects the engine may inspect read-only (e.g. GitHub repos). */
   projects: { name: string; repo: string; notes?: string }[];
+  project_id?: string | null;
   status: 'active' | 'paused' | 'stopped' | 'solved' | 'infeasible';
   cycle: number;
+  created_at: string;
+  updated_at: string;
+}
+
+/** A workspace: one of the owner's projects, with its own objectives, budget, documents, missions and memory. */
+export interface Project {
+  id: string;
+  name: string;
+  description: string;
+  objectives: string[];
+  status: 'active' | 'archived';
+  /** Per-project caps across all its missions, per UTC day. Empty = only mission and global caps apply. */
+  budget: { usdPerDay?: number; maxModelCallsPerDay?: number };
+  /** Cross-project knowledge flow: isolated (default), share (others may use its verified evidence), receive, both. */
+  sharing: 'isolated' | 'share' | 'receive' | 'both';
+  repos: { name: string; repo: string; notes?: string }[];
   created_at: string;
   updated_at: string;
 }
@@ -39,7 +61,7 @@ export interface Source {
   mission_id: string | null;
   url: string;
   title: string | null;
-  kind: 'doc' | 'paper' | 'repo' | 'experiment' | 'human' | 'seed';
+  kind: 'doc' | 'paper' | 'repo' | 'experiment' | 'human' | 'seed' | 'patent';
   content_hash: string | null;
   excerpt: string | null;
   retrieved_at: string;
@@ -70,6 +92,8 @@ export interface Gap {
   status: 'open' | 'resolved' | 'unresolvable';
   created_cycle: number;
   resolved_cycle: number | null;
+  /** Which mechanism raised the question: analysis, blind_spot, feasibility, research, contradiction, seed. */
+  origin?: string;
 }
 
 export type HypothesisStatus =
@@ -102,6 +126,8 @@ export interface Scores {
   rationale?: string;
   /** Title of the conventional answer this idea closely matches (novelty detector), if any. */
   conventional?: string;
+  /** Closest prior art found by patent search (empty list = searched, nothing similar found). */
+  prior_art?: { id: string; title: string; url: string; date?: string; similarity: number }[];
 }
 
 export interface ProofStep {
@@ -170,7 +196,7 @@ export interface Experiment {
 export interface Approval {
   id: string;
   mission_id: string;
-  kind: 'experiment' | 'paid_service' | 'production_access' | 'method_change' | 'strategy_change';
+  kind: 'experiment' | 'paid_service' | 'production_access' | 'method_change' | 'strategy_change' | 'evolution';
   target_id: string;
   summary: string;
   status: 'pending' | 'approved' | 'denied';

@@ -15,6 +15,8 @@ export interface Env {
   /** JSON list of extra models: [{"id","kind":"openai"|"anthropic","model","baseUrl"?,"keyEnv","price":[in,out],"tier","family"?}] */
   MODEL_POOL?: string;
   GITHUB_TOKEN?: string;
+  PATENTSVIEW_API_KEY?: string;
+  ACCESS_TEAM_DOMAIN?: string; ACCESS_AUD?: string; OWNER_EMAIL?: string;  // Cloudflare Access (owner-only gate)                                // free USPTO PatentsView key; enables prior-art checks
   OWNER_TELEGRAM_BOT_TOKEN?: string; OWNER_CHAT_ID?: string;   // notifications to the owner only
   [key: string]: unknown;                                      // API keys named by MODEL_POOL[].keyEnv
 }
@@ -27,14 +29,24 @@ export const DEFAULT_WORKERS_AI: { id: string; model: string; tier: Tier }[] = [
   { id: 'wai-llama-3.1-8b', model: '@cf/meta/llama-3.1-8b-instruct-fast', tier: 'small' },
 ];
 
-export function modelSpecsFromEnv(env: Record<string, unknown>): ModelSpec[] {
+/** The Workers AI line-up after models adopted by the evolution engine (each replaces one model of its tier, or adds one). */
+export function workersAiList(env: Record<string, unknown>, adopted: { id: string; model: string; tier: Tier; replaces?: string | null }[] = []) {
+  let list: { id: string; model: string; tier: Tier }[] = env.WORKERS_AI_MODELS ? JSON.parse(String(env.WORKERS_AI_MODELS)) : [...DEFAULT_WORKERS_AI];
+  for (const a of adopted) {
+    list = list.filter(x => x.id !== a.replaces && x.model !== a.model);
+    list.push({ id: a.id, model: a.model, tier: a.tier });
+  }
+  return list;
+}
+
+export function modelSpecsFromEnv(env: Record<string, unknown>, adopted: Parameters<typeof workersAiList>[1] = []): ModelSpec[] {
   const specs: ModelSpec[] = [];
   const ai = env.AI as Ai | undefined;
   if (ai) {
-    const list = env.WORKERS_AI_MODELS ? JSON.parse(String(env.WORKERS_AI_MODELS)) : DEFAULT_WORKERS_AI;
+    const list = workersAiList(env, adopted);
     for (const w of list) specs.push({ id: w.id, family: 'workers-ai', tier: w.tier, provider: workersAI(ai, w.model) });
   } else if (env.CLOUDFLARE_ACCOUNT_ID && env.CLOUDFLARE_API_TOKEN) {
-    const list = env.WORKERS_AI_MODELS ? JSON.parse(String(env.WORKERS_AI_MODELS)) : DEFAULT_WORKERS_AI;
+    const list = workersAiList(env, adopted);
     for (const w of list) specs.push({ id: w.id, family: 'workers-ai', tier: w.tier, provider: workersAIRest({ accountId: String(env.CLOUDFLARE_ACCOUNT_ID), apiToken: String(env.CLOUDFLARE_API_TOKEN), model: w.model }) });
   }
   const extra: any[] = env.MODEL_POOL ? JSON.parse(String(env.MODEL_POOL)) : [];
@@ -59,7 +71,7 @@ export function modelSpecsFromEnv(env: Record<string, unknown>): ModelSpec[] {
   return specs;
 }
 
-export function poolFromEnv(env: Record<string, unknown>, store: Store) { return new ModelPool(modelSpecsFromEnv(env), store); }
+export function poolFromEnv(env: Record<string, unknown>, store: Store, adopted: Parameters<typeof workersAiList>[1] = []) { return new ModelPool(modelSpecsFromEnv(env, adopted), store); }
 
 /** Back-compat for scripts: first available model as the default provider. */
 export function providersFromEnv(env: Record<string, unknown>): Partial<Record<Role | 'default', ModelProvider>> {

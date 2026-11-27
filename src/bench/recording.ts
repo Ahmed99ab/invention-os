@@ -50,6 +50,7 @@ export function recordingTools(inner: ResearchTools, tape: Tape): ResearchTools 
     searchPapers: wrap('searchPapers', inner.searchPapers.bind(inner)),
     searchRepos: wrap('searchRepos', inner.searchRepos.bind(inner)),
     inspectRepo: wrap('inspectRepo', inner.inspectRepo.bind(inner)),
+    ...(inner.searchPatents ? { searchPatents: wrap('searchPatents', inner.searchPatents.bind(inner)) } : {}),
   };
 }
 
@@ -60,5 +61,6 @@ export function replayTools(tape: Tape): ResearchTools {
     if (!hit.ok) throw new Error(String(hit.value));
     return hit.value;
   };
-  return { fetchDoc: get('fetchDoc'), searchPapers: get('searchPapers'), searchRepos: get('searchRepos'), inspectRepo: get('inspectRepo') };
+  return { fetchDoc: get('fetchDoc'), searchPapers: get('searchPapers'), searchRepos: get('searchRepos'), inspectRepo: get('inspectRepo'),
+    ...(tape.tools.some(t => t.op === 'searchPatents') ? { searchPatents: get('searchPatents') } : {}) };
 }

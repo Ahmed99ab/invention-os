@@ -9,6 +9,8 @@ export interface ResearchTools {
   searchRepos(query: string, max?: number): Promise<Hit[]>;
   /** Read-only look at an existing project repo: README, top-level tree, manifest files. */
   inspectRepo(fullName: string): Promise<Doc>;
+  /** Patent prior-art search. Optional: absent when no patent API key is configured. */
+  searchPatents?(query: string, max?: number): Promise<Hit[]>;
 }
 
 /** Rough source quality prior (0..1) used to rank and to break contradictions; never used to mark anything verified. */
@@ -36,6 +38,7 @@ export function cachedTools(inner: ResearchTools, cache: { getSystem(k: string):
   return {
     fetchDoc: wrap('fetchDoc', inner.fetchDoc.bind(inner)), searchPapers: wrap('searchPapers', inner.searchPapers.bind(inner)),
     searchRepos: wrap('searchRepos', inner.searchRepos.bind(inner)), inspectRepo: wrap('inspectRepo', inner.inspectRepo.bind(inner)),
+    ...(inner.searchPatents ? { searchPatents: wrap('searchPatents', inner.searchPatents.bind(inner)) } : {}),
   };
 }
 
@@ -50,7 +53,7 @@ export function htmlToText(html: string): { title: string; text: string } {
   return { title, text };
 }
 
-export function webTools(opts: { allowlist: string[]; githubToken?: string; userAgent?: string }): ResearchTools {
+export function webTools(opts: { allowlist: string[]; githubToken?: string; userAgent?: string; patentsViewKey?: string }): ResearchTools {
   const ua = opts.userAgent ?? 'invention-engine/0.1 (research bot)';
   const allowed = (url: string) => {
     const host = new URL(url).hostname;
@@ -109,6 +112,18 @@ export function webTools(opts: { allowlist: string[]; githubToken?: string; user
         meta: { stars: x.stargazers_count, pushed_at: x.pushed_at, license: x.license?.spdx_id ?? null, archived: x.archived },
       }));
     },
+    ...(opts.patentsViewKey ? {
+      /** USPTO PatentsView PatentSearch API (free key). Full-text match on titles and abstracts of granted US patents. */
+      async searchPatents(query: string, max = 5): Promise<Hit[]> {
+        const q = JSON.stringify({ _or: [{ _text_any: { patent_title: query } }, { _text_any: { patent_abstract: query } }] });
+        const f = JSON.stringify(['patent_id', 'patent_title', 'patent_abstract', 'patent_date']);
+        const o = JSON.stringify({ size: max });
+        const r = await fetch(`https://search.patentsview.org/api/v1/patent/?q=${encodeURIComponent(q)}&f=${encodeURIComponent(f)}&o=${encodeURIComponent(o)}`, { headers: { 'X-Api-Key': opts.patentsViewKey!, accept: 'application/json', 'user-agent': ua } });
+        if (!r.ok) throw new Error(`patentsview ${r.status}: ${(await r.text()).slice(0, 200)}`);
+        const j: any = await r.json();
+        return (j.patents ?? []).map((p: any) => ({ title: p.patent_title ?? '', url: `https://patents.google.com/patent/US${p.patent_id}`, summary: (p.patent_abstract ?? '').slice(0, 800), meta: { source: 'patentsview', id: `US${p.patent_id}`, date: p.patent_date } }));
+      },
+    } : {}),
     async inspectRepo(fullName) {
       const headers: Record<string, string> = { 'user-agent': ua, accept: 'application/vnd.github+json' };
       if (opts.githubToken) headers.authorization = `Bearer ${opts.githubToken}`;

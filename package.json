@@ -5,8 +5,8 @@
   "type": "module",
   "description": "Autonomous research and invention engine: evidence ledger, hypothesis search (MCTS + MAP-Elites), multi-agent debate, gated experiments.",
   "scripts": {
-    "build": "node scripts/bundle-dossiers.mjs && node scripts/bundle-dashboard.mjs && tsc -p .",
-    "test": "node scripts/bundle-dossiers.mjs && node scripts/bundle-dashboard.mjs && tsc -p . && node --no-warnings --test dist/test/*.test.js",
+    "build": "node scripts/bundle-dashboard.mjs && tsc -p .",
+    "test": "node scripts/bundle-dashboard.mjs && tsc -p . && node --no-warnings --test dist/test/*.test.js",
     "cycle": "tsc -p . && node --no-warnings dist/scripts/run-cycle.js",
     "prototypes": "tsc -p . && node --no-warnings dist/scripts/run-prototypes.js",
     "deploy": "wrangler deploy"
@@ -16,5 +16,8 @@
     "@cloudflare/workers-types": "4.20241127.0",
     "@types/node": "22.10.1",
     "typescript": "5.6.3"
+  },
+  "dependencies": {
+    "@simplewebauthn/server": "14.1.0"
   }
 }

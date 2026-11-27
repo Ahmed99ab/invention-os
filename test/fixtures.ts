@@ -87,6 +87,9 @@ export function lab(opts: { fabricate?: boolean; cycle2?: boolean } = {}) {
         H('Affiliate commissions for referrers', 'Pay members Stars for each referral through a bot affiliate program.', ['tg.bot.affiliate_program'], 'network-effect', { cross_domain: 'retail affiliate marketing' }),
       ] });
     }
+    if (role === 'devils_advocate' && user.includes("Find the lab's blind spots")) {
+      return JSON.stringify({ blind_spots: [{ kind: 'opportunity', text: 'Do cat owners search for adoption help outside Telegram first (e.g. web search) and could a public landing page convert them?', why: 'every idea assumes the audience is already on Telegram', capability: 'web.landing_page.deep_link' }] });
+    }
     if (role === 'devils_advocate') {
       return JSON.stringify({ critiques: c.hypotheses.map((h: any) => ({ id: h.id, argument: `Strongest objection to ${h.title}`, severity: /folder/i.test(h.title) ? 'fatal' : 'major' })) });
     }
