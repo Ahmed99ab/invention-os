@@ -5,8 +5,13 @@ set -euo pipefail
 . scripts/cf-env.sh
 : "${ADMIN_TOKEN:?Add an ADMIN_TOKEN secret (your dashboard password) to this repository.}"
 if [ -z "$WORKERS_SUBDOMAIN" ]; then
-  echo "::error::This Cloudflare account has no workers.dev subdomain yet. Open Cloudflare dashboard > Workers & Pages once (it asks you to pick one), then re-run this workflow."
-  exit 1
+  # A new account has no workers.dev subdomain yet: claim one named after the platform (first free name wins).
+  for name in invention-os invention-os-lab inventionos-lab "invention-os-$(openssl rand -hex 2)"; do
+    if curl -fsS -X PUT -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'content-type: application/json' "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" --data "{\"subdomain\":\"$name\"}" >/dev/null 2>&1; then
+      echo "workers.dev subdomain claimed: $name"; break; fi
+  done
+  . scripts/cf-env.sh
+  [ -n "$WORKERS_SUBDOMAIN" ] || { echo "::error::Could not set a workers.dev subdomain. Open Cloudflare dashboard > Workers & Pages once (it asks you to pick one), then re-run."; exit 1; }
 fi
 W="npx --yes wrangler@3.99.0"
 DB=invention-engine
@@ -27,6 +32,12 @@ if $W d1 export "$DB" --remote --output backups/pre-deploy.sql >/dev/null 2>&1; 
 else echo "pre-deploy backup skipped (new or empty database)"; fi
 # Schema changes are additive only (CREATE ... IF NOT EXISTS); existing rows are never dropped.
 $W d1 execute "$DB" --remote --file schema.sql
+# Moving accounts: load the data exported from the old account, only into a database that has no missions yet.
+if [ -n "${RESTORE_SQL:-}" ] && [ -s "$RESTORE_SQL" ]; then
+  n=$($W d1 execute "$DB" --remote --command "SELECT COUNT(*) AS c FROM missions" --json | jq -r '.[0].results[0].c')
+  if [ "$n" = 0 ]; then $W d1 execute "$DB" --remote --file "$RESTORE_SQL" >/dev/null; echo "restored data: $(grep -c '^INSERT' "$RESTORE_SQL") rows"
+  else echo "::warning::restore skipped: the database already has $n missions"; fi
+fi
 
 echo "== Worker (engine + API + dashboard + 15-minute schedule)"
 $W deploy

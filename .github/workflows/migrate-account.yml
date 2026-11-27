@@ -1,0 +1,49 @@
+name: Move to the dedicated Cloudflare account
+# One-time move of Invention OS from the shared account (CLOUDFLARE_API_TOKEN) to its own account
+# (CLOUDFLARE_API_TOKEN_NEW): export the data, deploy and restore on the new account, verify, and only then remove
+# the old Worker and database. Najda's Workers and databases are never touched (only names invention-engine).
+on:
+  workflow_dispatch:
+    inputs:
+      remove_old: { description: 'Remove the old copy after the new one passes its checks (yes/no)', default: 'yes' }
+concurrency: { group: deploy, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  move:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci && npm test
+      - name: Check the two accounts differ
+        run: |
+          old=$(CLOUDFLARE_ACCOUNT_ID= CLOUDFLARE_API_TOKEN="$OLD" bash -c '. scripts/cf-env.sh >/dev/null; echo $CLOUDFLARE_ACCOUNT_ID')
+          new=$(CLOUDFLARE_ACCOUNT_ID= CLOUDFLARE_API_TOKEN="$NEW" bash -c '. scripts/cf-env.sh >/dev/null 2>&1 || true; echo $CLOUDFLARE_ACCOUNT_ID')
+          [ -n "$new" ] || { echo "::error::CLOUDFLARE_API_TOKEN_NEW cannot see an account"; exit 1; }
+          [ "$old" != "$new" ] || { echo "::error::the new token points at the same account as the old one"; exit 1; }
+          echo "old account ${old:0:6}…, new account ${new:0:6}…"
+        env: { OLD: '${{ secrets.CLOUDFLARE_API_TOKEN }}', NEW: '${{ secrets.CLOUDFLARE_API_TOKEN_NEW }}' }
+      - name: Export data from the old account
+        run: |
+          npx --yes wrangler@3.99.0 d1 export invention-engine --remote --no-schema --output /tmp/old.sql
+          grep -v -E '_cf_|sqlite_sequence|d1_migrations' /tmp/old.sql > /tmp/restore.sql
+          echo "exported $(grep -c '^INSERT' /tmp/restore.sql) rows"
+        env: { CLOUDFLARE_API_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}' }
+      - name: Deploy, restore and verify on the new account
+        run: RESTORE_SQL=/tmp/restore.sql bash scripts/cf-deploy.sh
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_NEW }}
+          PATENTSVIEW_API_KEY: ${{ secrets.PATENTSVIEW_API_KEY }}
+          ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
+          OWNER_EMAIL: ${{ secrets.OWNER_EMAIL }}
+      - name: Remove the old copy (Worker invention-engine and database invention-engine only)
+        if: ${{ inputs.remove_old == 'yes' }}
+        run: |
+          shred -u /tmp/old.sql /tmp/restore.sql || true
+          W="npx --yes wrangler@3.99.0"
+          $W delete --name invention-engine --force || $W delete --name invention-engine
+          $W d1 delete invention-engine -y
+          echo "Old copy removed from the shared account." >> "$GITHUB_STEP_SUMMARY"
+        env: { CLOUDFLARE_API_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}' }
