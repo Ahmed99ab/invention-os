@@ -27,7 +27,8 @@ jobs:
         env: { OLD: '${{ secrets.CLOUDFLARE_API_TOKEN }}', NEW: '${{ secrets.CLOUDFLARE_API_TOKEN_NEW }}' }
       - name: Export data from the old account
         run: |
-          trap 'shred -u /tmp/old.sql 2>/dev/null || true' EXIT
+          trap 'shred -u /tmp/old.sql 2>/dev/null || true; git checkout wrangler.toml' EXIT
+          id=$(npx --yes wrangler@3.99.0 d1 list --json | jq -r '.[] | select(.name=="invention-engine") | .uuid' | head -1); sed -i "s/REPLACE_WITH_ID_FROM_wrangler_d1_create/$id/" wrangler.toml
           npx --yes wrangler@3.99.0 d1 export invention-engine --remote --no-schema --output /tmp/old.sql
           grep -v -E '_cf_|sqlite_sequence|d1_migrations' /tmp/old.sql > /tmp/restore.sql
           echo "exported $(grep -c '^INSERT' /tmp/restore.sql) rows"

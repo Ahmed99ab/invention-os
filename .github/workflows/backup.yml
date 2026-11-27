@@ -15,6 +15,7 @@ jobs:
       - name: Export and encrypt
         run: |
           . scripts/cf-env.sh
+          id=$(npx --yes wrangler@3.99.0 d1 list --json | jq -r '.[] | select(.name=="invention-engine") | .uuid' | head -1); sed -i "s/REPLACE_WITH_ID_FROM_wrangler_d1_create/$id/" wrangler.toml
           npx --yes wrangler@3.99.0 d1 export invention-engine --remote --output db.sql
           rows=$(grep -c '^INSERT' db.sql || true)
           key=$(printf '%s' backup-key | openssl dgst -sha256 -hmac "$ADMIN_TOKEN" -hex | sed 's/^.*= //')
