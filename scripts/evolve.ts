@@ -123,7 +123,9 @@ if (account && cfToken && catalogue.length) {
 
 // ---------------------------------------------------------------- 3. self-assessment and proposals
 if (calls < budget) {
-  const models = modelSpecsFromEnv(process.env as any, adopted);
+  // Only models still in the live catalogue (Cloudflare retires models; a retired one would fail every call).
+  const live = new Set(catalogue.map(c => c.name));
+  const models = modelSpecsFromEnv(process.env as any, adopted).filter(m => !catalogue.length || m.provider.name !== 'workers-ai' || live.has(m.provider.model));
   const reasoner = (models.find(m => m.tier === 'reasoning') ?? models[0])?.provider;
   if (reasoner) {
     const state = await api('/api/state').catch(() => ({}));

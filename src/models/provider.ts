@@ -21,7 +21,7 @@ export function workersAI(ai: Ai, model = '@cf/meta/llama-3.3-70b-instruct-fp8-f
         messages: [{ role: 'system', content: req.system }, { role: 'user', content: req.user }],
         max_tokens: req.maxTokens ?? 1500, temperature: req.temperature ?? 0.7,
       } as any);
-      const text = typeof r?.response === 'string' ? r.response : JSON.stringify(r?.response ?? r);
+      const text = replyText(r);
       const ti = r?.usage?.prompt_tokens ?? est(req.system + req.user), to = r?.usage?.completion_tokens ?? est(text);
       return { text, tokensIn: ti, tokensOut: to, usd: cost(price, ti, to), provider: 'workers-ai', model };
     },
@@ -41,7 +41,7 @@ export function workersAIRest(opts: { accountId: string; apiToken: string; model
       const j: any = await res.json().catch(() => ({}));
       if (!res.ok || j.success === false) throw new Error(`workers-ai ${res.status}: ${JSON.stringify(j.errors ?? j).slice(0, 300)}`);
       const r = j.result ?? {};
-      const text = typeof r.response === 'string' ? r.response : JSON.stringify(r.response ?? r);
+      const text = replyText(r);
       const ti = r.usage?.prompt_tokens ?? est(req.system + req.user), to = r.usage?.completion_tokens ?? est(text);
       return { text, tokensIn: ti, tokensOut: to, usd: cost(price, ti, to), provider: 'workers-ai', model: opts.model };
     },
@@ -101,4 +101,14 @@ export function scripted(script: (system: string, user: string) => string): Mode
       return { text, tokensIn: est(req.system + req.user), tokensOut: est(text), usd: 0, provider: 'scripted', model: 'scripted' };
     },
   };
+}
+
+/** Workers AI models answer in different shapes (legacy `response`, chat-completions `choices`, responses `output`). */
+export function replyText(r: any): string {
+  if (typeof r?.response === 'string') return r.response;
+  const c = r?.choices?.[0]?.message?.content; if (typeof c === 'string') return c;
+  if (typeof r?.output_text === 'string') return r.output_text;
+  const o = Array.isArray(r?.output) ? r.output.flatMap((x: any) => x?.content ?? []).map((x: any) => x?.text).filter((t: any) => typeof t === 'string').join('') : '';
+  if (o) return o;
+  return JSON.stringify(r?.response ?? r);
 }

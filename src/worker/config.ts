@@ -24,7 +24,9 @@ export interface Env {
 
 /** Default Workers AI line-up. Model ids can be retired by Cloudflare; a missing model is skipped automatically. */
 export const DEFAULT_WORKERS_AI: { id: string; model: string; tier: Tier }[] = [
-  { id: 'wai-qwq-32b', model: '@cf/qwen/qwq-32b', tier: 'reasoning' },
+  // @cf/qwen/qwq-32b (reasoning) was retired by Cloudflare on 2026-11-20. No reasoning model is pinned here: the
+  // evolution engine evaluates catalogue models and adopts one for that tier on evidence; until then roles fall
+  // back to the large model.
   { id: 'wai-llama-3.3-70b', model: '@cf/meta/llama-3.3-70b-instruct-fp8-fast', tier: 'large' },
   { id: 'wai-mistral-small-3.1', model: '@cf/mistralai/mistral-small-3.1-24b-instruct', tier: 'medium' },
   { id: 'wai-llama-3.1-8b', model: '@cf/meta/llama-3.1-8b-instruct-fast', tier: 'small' },

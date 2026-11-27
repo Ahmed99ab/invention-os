@@ -47,6 +47,7 @@ export function classifyError(err: unknown): { scope: 'model' | 'family'; ms: nu
   const nextUtcMidnight = () => { const d = new Date(); d.setUTCHours(24, 0, 0, 0); return d.getTime() - Date.now(); };
   if (/daily|neuron|allocation|quota|exceeded your|insufficient|credit|3036/.test(msg)) return { scope: 'family', ms: nextUtcMidnight(), reason: 'quota exhausted' };
   if (/429|rate.?limit|too many requests/.test(msg)) return { scope: 'family', ms: 60_000, reason: 'rate limited' };
+  if (/410|deprecated|retired|5028/.test(msg)) return { scope: 'model', ms: 30 * 24 * 3600_000, reason: 'model retired' };
   if (/404|not found|no such model|unknown model|invalid model|5007/.test(msg)) return { scope: 'model', ms: 24 * 3600_000, reason: 'model unavailable' };
   if (/401|403|unauthori|forbidden|api key/.test(msg)) return { scope: 'family', ms: 24 * 3600_000, reason: 'credentials rejected' };
   return { scope: 'model', ms: 5 * 60_000, reason: 'error' };
