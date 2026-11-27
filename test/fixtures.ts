@@ -113,6 +113,15 @@ const perMember = joins / runs / members;
 console.log(JSON.stringify({ passed: perMember >= 0.2, metric_value: +perMember.toFixed(3), result: 'simulated opt-in joins per existing member over 4 generations' }));`;
       return JSON.stringify({ kind: 'simulation', plan: 'Branching-process simulation of opt-in sharing.', metric: 'joins per member', success_threshold: '>= 0.2', environment: 'sandbox', control: 'shareP = 0', prototype_code: code });
     }
+    if (role === 'explorer' && user.includes('most conventional')) {
+      return JSON.stringify({ solutions: [
+        { title: 'Post the invite link in other cat groups', mechanism: 'Share the invite link in other groups.', required_capabilities: ['tg.invite_link.create'] },
+        { title: 'Run paid Telegram ads', mechanism: 'Buy sponsored messages.', required_capabilities: ['tg.ads.sponsored_messages'] },
+      ] });
+    }
+    if (role === 'engineer') {
+      return JSON.stringify({ prototype_code: 'console.log(JSON.stringify({passed:true,metric_value:1,result:"engineer stub"}))' });
+    }
     if (role === 'supervisor') {
       return JSON.stringify({ role: 'protocol_researcher', content: 'Prefer method reference pages over overview pages when planning URLs.', rationale: 'overview pages produced fewer verifiable quotes' });
     }

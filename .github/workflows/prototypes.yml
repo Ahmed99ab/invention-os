@@ -11,9 +11,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: npm ci && npx tsc -p .
-      - run: node dist/scripts/run-prototypes.js
+      - run: npm ci && npm run build
+      - run: . scripts/cf-env.sh && ENGINE_TOKEN="$ADMIN_TOKEN" node dist/scripts/run-prototypes.js
         env:
-          ENGINE_URL: ${{ secrets.ENGINE_URL }}
-          ENGINE_TOKEN: ${{ secrets.ENGINE_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

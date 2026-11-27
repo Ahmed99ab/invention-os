@@ -14,7 +14,6 @@ database_id = "REPLACE_WITH_ID_FROM_wrangler_d1_create"
 [ai]
 binding = "AI"
 
-[vars]
-DEFAULT_PROVIDER = "workers-ai"
-WORKERS_AI_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+# Models: the default Workers AI line-up is in src/worker/config.ts (DEFAULT_WORKERS_AI).
+# Override with a WORKERS_AI_MODELS var, add free API tiers with MODEL_POOL (keys as secrets).
 # Secrets (wrangler secret put ...): ADMIN_TOKEN, optional ANTHROPIC_API_KEY / OPENAI_API_KEY / GITHUB_TOKEN

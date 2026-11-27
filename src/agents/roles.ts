@@ -36,7 +36,8 @@ BUDGET: ${m.policy.budget.usdPerDay} USD/day`;
 
 /** Pull the first JSON object/array out of a model reply. */
 export function parseJson<T>(text: string): T {
-  const t = text.replace(/```(?:json)?/g, '').trim();
+  // Reasoning models emit a <think> block first; it may contain braces.
+  const t = text.replace(/<think>[\s\S]*?<\/think>/g, '').replace(/```(?:json)?/g, '').trim();
   const start = t.search(/[[{]/);
   if (start < 0) throw new Error('no JSON in reply');
   const open = t[start], close = open === '{' ? '}' : ']';

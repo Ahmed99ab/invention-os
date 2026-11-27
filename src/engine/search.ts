@@ -42,12 +42,12 @@ export function composite(s: Hypothesis['scores']): number {
 }
 
 /** UCT selection among frontier nodes. Unvisited nodes go first. */
-export function uctSelect(frontier: Hypothesis[], c = Math.SQRT2): Hypothesis | null {
+export function uctSelect(frontier: Hypothesis[], c = Math.SQRT2, noveltyBonus = 0): Hypothesis | null {
   if (!frontier.length) return null;
   const N = frontier.reduce((s, h) => s + h.visits, 0) || 1;
   let best: Hypothesis | null = null, bestV = -Infinity;
   for (const h of frontier) {
-    const v = h.visits === 0 ? Infinity : h.value_sum / h.visits + c * Math.sqrt(Math.log(N) / h.visits);
+    const v = h.visits === 0 ? Infinity : h.value_sum / h.visits + c * Math.sqrt(Math.log(N) / h.visits) + noveltyBonus * (h.scores?.novelty ?? 0.5) - (h.scores?.conventional ? noveltyBonus : 0);
     if (v > bestV) { bestV = v; best = h; }
   }
   return best;

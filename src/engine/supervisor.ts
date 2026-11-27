@@ -1,6 +1,8 @@
-// Supervisor: the only path to a model. Enforces budget, call caps and role->model routing,
-// and records every call's cost. Paid providers are refused while the mission budget is 0.
+// Supervisor: the only path to a model. Picks a model per role from the pool, falls back on failure,
+// enforces budget and call caps, records every call's cost, and remembers which model served which role
+// in this cycle so critics can be kept on a different model from authors.
 import type { ChatRequest, ChatResponse, ModelProvider } from '../models/provider.js';
+import { INDEPENDENT_FROM, ModelPool, ResourcesExhausted, type ModelSpec } from '../models/router.js';
 import type { Store } from '../store/store.js';
 import type { Mission } from '../types.js';
 
@@ -10,39 +12,71 @@ export type Role =
   | 'chief_scientist' | 'explorer' | 'protocol_researcher' | 'inventor' | 'cross_domain'
   | 'engineer' | 'experimenter' | 'devils_advocate' | 'economist' | 'memory' | 'evolution' | 'supervisor';
 
+type ProviderMap = Partial<Record<Role | 'default', ModelProvider>>;
+
 export class Supervisor {
-  constructor(
-    private store: Store,
-    private providers: Partial<Record<Role | 'default', ModelProvider>>,
-  ) {}
+  readonly pool: ModelPool;
+  private lastModel = new Map<Role, string>();
+
+  constructor(private store: Store, models: ProviderMap | ModelPool) {
+    if (models instanceof ModelPool) { this.pool = models; return; }
+    // Legacy/simple form: one provider per role (or a default). Each becomes its own model in the pool.
+    const specs: ModelSpec[] = [];
+    const seen = new Map<ModelProvider, string>();
+    for (const [k, p] of Object.entries(models)) {
+      if (!p || seen.has(p)) continue;
+      const id = `${k}:${p.name}/${p.model}`; seen.set(p, id);
+      specs.push({ id, family: p.name, tier: 'large', provider: p });
+    }
+    this.pool = new ModelPool(specs, store);
+    this.fixed = { map: models, ids: seen };
+  }
+  private fixed: { map: ProviderMap; ids: Map<ModelProvider, string> } | null = null;
 
   /** Prompt addenda adopted (or on trial) through the self-improvement loop. */
   addenda(missionId: string, role: Role) { return this.store.activeAddenda(missionId, role); }
 
-  provider(role: Role): ModelProvider {
-    const p = this.providers[role] ?? this.providers.default;
-    if (!p) throw new Error(`no model provider configured for role ${role}`);
-    return p;
+  private async candidates(role: Role): Promise<ModelSpec[]> {
+    if (this.fixed) {
+      const p = this.fixed.map[role] ?? this.fixed.map.default;
+      if (!p) throw new Error(`no model provider configured for role ${role}`);
+      const spec = this.pool.models.find(m => m.id === this.fixed!.ids.get(p))!;
+      return (await this.pool.coolingUntil(spec)) ? [] : [spec];
+    }
+    const dep = INDEPENDENT_FROM[role];
+    return this.pool.candidates(role, dep ? this.lastModel.get(dep) : undefined);
   }
 
   async call(role: Role, mission: Mission, req: ChatRequest): Promise<ChatResponse> {
-    const p = this.provider(role);
     const { budget } = mission.policy;
-    if ((p.price[0] > 0 || p.price[1] > 0) && budget.usdPerDay <= 0) {
-      throw new BudgetExceeded(`${p.name}/${p.model} is a paid model and mission budget is 0 USD/day`);
-    }
     const dayStart = new Date(); dayStart.setUTCHours(0, 0, 0, 0);
     const day = await this.store.spent(dayStart.toISOString(), mission.id);
     const cyc = await this.store.spent('1970-01-01', mission.id, mission.cycle);
     if (cyc.calls >= budget.maxModelCallsPerCycle) throw new BudgetExceeded(`cycle call cap ${budget.maxModelCallsPerCycle} reached`);
-    if (day.usd >= budget.usdPerDay && budget.usdPerDay > 0) throw new BudgetExceeded(`daily budget ${budget.usdPerDay} USD reached`);
-    if (cyc.usd >= budget.usdPerCycle && budget.usdPerCycle > 0) throw new BudgetExceeded(`cycle budget ${budget.usdPerCycle} USD reached`);
+    if (budget.usdPerDay > 0 && day.usd >= budget.usdPerDay) throw new BudgetExceeded(`daily budget ${budget.usdPerDay} USD reached`);
+    if (budget.usdPerCycle > 0 && cyc.usd >= budget.usdPerCycle) throw new BudgetExceeded(`cycle budget ${budget.usdPerCycle} USD reached`);
 
-    const res = await p.chat(req);
-    await this.store.addCost({
-      mission_id: mission.id, cycle: mission.cycle, role, provider: res.provider, model: res.model,
-      tokens_in: res.tokensIn, tokens_out: res.tokensOut, usd: res.usd,
-    });
-    return res;
+    const cands = await this.candidates(role);
+    const errors: string[] = [];
+    let refusedPaid = 0;
+    for (const m of cands) {
+      const p = m.provider;
+      if ((p.price[0] > 0 || p.price[1] > 0) && budget.usdPerDay <= 0) { refusedPaid++; errors.push(`${m.id}: paid model, budget 0`); continue; }
+      try {
+        const res = await p.chat(req);
+        this.lastModel.set(role, m.id);
+        await this.store.addCost({
+          mission_id: mission.id, cycle: mission.cycle, role, provider: res.provider, model: res.model,
+          tokens_in: res.tokensIn, tokens_out: res.tokensOut, usd: res.usd,
+        });
+        return res;
+      } catch (e) {
+        const c = await this.pool.fail(m, e);
+        errors.push(`${m.id}: ${c.reason} (${(e as Error).message.slice(0, 120)})`);
+        await this.store.decide(mission.id, mission.cycle, 'supervisor', `model fallback (${role})`, `${m.id} ${c.reason}, cooling until ${c.until}`);
+      }
+    }
+    if (cands.length && refusedPaid === cands.length) throw new BudgetExceeded(`only paid models available for ${role} and mission budget is 0 USD/day: ${errors.join('; ')}`);
+    throw new ResourcesExhausted(`no model available for ${role}: ${errors.join('; ') || 'all cooling down'}`, await this.pool.earliestRelease());
   }
 }

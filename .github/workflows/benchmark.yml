@@ -1,0 +1,20 @@
+name: Benchmark (single prompt vs one cycle vs evolutionary)
+on:
+  workflow_dispatch:
+    inputs:
+      budget: { description: 'Model calls per arm', default: '40' }
+permissions: { contents: read }
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci && npm run build
+      - run: . scripts/cf-env.sh && node dist/scripts/benchmark.js missions/telegram-acquisition.json "${{ inputs.budget }}" && cat runs/*/report.md >> "$GITHUB_STEP_SUMMARY"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      - uses: actions/upload-artifact@v4
+        with: { name: benchmark-run, path: runs/ }

@@ -28,6 +28,26 @@ export function workersAI(ai: Ai, model = '@cf/meta/llama-3.3-70b-instruct-fp8-f
   };
 }
 
+/** Cloudflare Workers AI over its REST API (same free allocation), for runs outside a Worker such as GitHub Actions. */
+export function workersAIRest(opts: { accountId: string; apiToken: string; model: string; price?: [number, number] }): ModelProvider {
+  const price = opts.price ?? [0, 0];
+  return {
+    name: 'workers-ai', model: opts.model, price,
+    async chat(req) {
+      const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${opts.accountId}/ai/run/${opts.model}`, {
+        method: 'POST', headers: { authorization: `Bearer ${opts.apiToken}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ messages: [{ role: 'system', content: req.system }, { role: 'user', content: req.user }], max_tokens: req.maxTokens ?? 1500, temperature: req.temperature ?? 0.7 }),
+      });
+      const j: any = await res.json().catch(() => ({}));
+      if (!res.ok || j.success === false) throw new Error(`workers-ai ${res.status}: ${JSON.stringify(j.errors ?? j).slice(0, 300)}`);
+      const r = j.result ?? {};
+      const text = typeof r.response === 'string' ? r.response : JSON.stringify(r.response ?? r);
+      const ti = r.usage?.prompt_tokens ?? est(req.system + req.user), to = r.usage?.completion_tokens ?? est(text);
+      return { text, tokensIn: ti, tokensOut: to, usd: cost(price, ti, to), provider: 'workers-ai', model: opts.model };
+    },
+  };
+}
+
 /** Any OpenAI-compatible endpoint (OpenRouter, Groq, Gemini's compatible endpoint, local Ollama, ...). */
 export function openAICompatible(opts: { baseUrl: string; apiKey: string; model: string; price: [number, number]; name?: string }): ModelProvider {
   return {

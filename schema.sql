@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS missions (
 );
 CREATE TABLE IF NOT EXISTS sources (
   id TEXT PRIMARY KEY, mission_id TEXT, url TEXT NOT NULL, title TEXT, kind TEXT NOT NULL,
-  content_hash TEXT, excerpt TEXT, retrieved_at TEXT NOT NULL
+  content_hash TEXT, excerpt TEXT, retrieved_at TEXT NOT NULL, quality REAL
 );
 -- Every statement the engine relies on. status: verified|assumption|hypothesis|speculation|refuted
 CREATE TABLE IF NOT EXISTS claims (
@@ -21,7 +21,8 @@ CREATE TABLE IF NOT EXISTS claims (
 );
 CREATE TABLE IF NOT EXISTS gaps (
   id TEXT PRIMARY KEY, mission_id TEXT NOT NULL, question TEXT NOT NULL, capability TEXT,
-  status TEXT NOT NULL DEFAULT 'open', created_cycle INTEGER NOT NULL, resolved_cycle INTEGER
+  status TEXT NOT NULL DEFAULT 'open', created_cycle INTEGER NOT NULL, resolved_cycle INTEGER,
+  attempts INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS hypotheses (
   id TEXT PRIMARY KEY, mission_id TEXT NOT NULL, parent_ids TEXT NOT NULL DEFAULT '[]',
@@ -62,8 +63,16 @@ CREATE TABLE IF NOT EXISTS artifacts (
 );
 CREATE TABLE IF NOT EXISTS history (
   id TEXT PRIMARY KEY, mission_id TEXT NOT NULL, cycle INTEGER NOT NULL, summary TEXT NOT NULL,
-  next_questions TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL
+  next_questions TEXT NOT NULL DEFAULT '[]', progress TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL
 );
+-- Versioned library of research strategies (algorithm parameters). One is active; candidates are
+-- benchmarked against it by the internal research loop and need approval to become active.
+CREATE TABLE IF NOT EXISTS strategies (
+  id TEXT PRIMARY KEY, version INTEGER NOT NULL, name TEXT NOT NULL, params TEXT NOT NULL, status TEXT NOT NULL,
+  parent_id TEXT, rationale TEXT, benchmarks TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL, activated_at TEXT
+);
+-- Owner bookmarks on discoveries (claims, hypotheses, experiments).
+CREATE TABLE IF NOT EXISTS bookmarks (id TEXT PRIMARY KEY, mission_id TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT NOT NULL, note TEXT, created_at TEXT NOT NULL);
 -- Self-improvement: proposed changes to the engine's own prompts, trialled then adopted or reverted.
 CREATE TABLE IF NOT EXISTS method_changes (
   id TEXT PRIMARY KEY, mission_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, rationale TEXT NOT NULL,

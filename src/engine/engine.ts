@@ -10,9 +10,13 @@ import type {
   Claim, EngineEvent, EventType, Experiment, ExperimentKind, Hypothesis, Mission, Validation,
 } from '../types.js';
 import { normText, now, sha256, uid } from '../util.js';
+import { sourceQuality } from '../tools/research.js';
 import { checkFeasibility, infeasibilityReport } from './feasibility.js';
 import { backprop, composite, duplicateOfRejected, elites, maxSimilarity, signature, uctSelect } from './search.js';
 import { BudgetExceeded, type Role, type Supervisor } from './supervisor.js';
+import { ResourcesExhausted } from '../models/router.js';
+import { DEFAULT_STRATEGY, sampleDomains, type StrategyParams } from './strategy.js';
+import { similarity } from './search.js';
 import { silent, type Notifier } from '../tools/notify.js';
 import type { MethodChange } from '../types.js';
 
@@ -39,6 +43,8 @@ interface ProposedHypothesis {
 export class Engine {
   private log: (m: string) => void;
   private notifier: Notifier;
+  /** Active research strategy, reloaded before every event (the strategy library can change between events). */
+  private S: StrategyParams = { ...DEFAULT_STRATEGY };
   constructor(
     readonly store: Store,
     readonly sup: Supervisor,
@@ -63,11 +69,13 @@ export class Engine {
         if (next) await this.store.emit(mission.id, next, ev.payload);
       } catch (e) {
         const msg = (e as Error).message;
-        if (e instanceof BudgetExceeded) {
-          // Budget stops are not failures: park the event until tomorrow and record why.
+        if (e instanceof BudgetExceeded || e instanceof ResourcesExhausted) {
+          // Budget and quota stops are not failures: the state is already saved; park the stage until
+          // resources return (quota reset or cooldown end) and resume exactly here.
+          const delay = e instanceof ResourcesExhausted ? Math.max(60_000, Date.parse(e.until) - Date.now()) : 24 * 3600_000;
           await this.store.update('events', ev.id, { status: 'deferred', error: msg });
-          await this.store.decide(mission.id, mission.cycle, 'supervisor', `deferred ${ev.type}`, msg);
-          await this.store.emit(mission.id, ev.type, ev.payload, 24 * 3600_000);
+          await this.store.decide(mission.id, mission.cycle, 'supervisor', `paused ${ev.type}`, `${msg} — resumes ${new Date(Date.now() + delay).toISOString()}`);
+          await this.store.emit(mission.id, ev.type, ev.payload, delay);
         } else {
           const attempts = ev.attempts + 1;
           await this.store.update('events', ev.id, { status: attempts >= 3 ? 'failed' : 'pending', attempts, error: msg, run_after: new Date(Date.now() + 60_000 * attempts).toISOString() });
@@ -88,6 +96,7 @@ export class Engine {
   }
 
   private async handle(ev: EngineEvent, m: Mission) {
+    this.S = (await this.store.activeStrategy()).params;
     this.log(`cycle ${m.cycle} · ${ev.type}`);
     switch (ev.type) {
       case 'cycle.start': return this.cycleStart(m);
@@ -168,49 +177,129 @@ Return {"focus": string, "gaps": [{"question": string, "capability": string|null
    */
   private async research(m: Mission) {
     const claims = await this.store.claims(m.id);
-    const gaps = (await this.store.openGaps(m.id)).slice(0, this.opts.maxGapsPerCycle ?? 3);
+    const gaps = await this.prioritiseGaps(m, this.opts.maxGapsPerCycle ?? this.S.maxGapsPerCycle);
 
     // 1. Desk verification of unverified claims that name a URL (seeded or previously found).
     const toVerify = claims.filter(c => c.status === 'assumption' && c.verify_url).slice(0, 4);
     for (const c of toVerify) await this.verifyClaimAtUrl(m, c);
 
-    // 2. Gap-directed research.
-    for (const gap of gaps) {
-      const plan = await ask<{ urls: string[]; paper_queries: string[]; repo_queries: string[] }>(this.sup, 'protocol_researcher', m,
-        `Plan research for this gap. Prefer official documentation URLs on these domains: ${m.policy.fetchAllowlist.join(', ')}.
-Return {"urls": [<=3 urls], "paper_queries": [<=2], "repo_queries": [<=2]}.`, { gap });
-      const docs: { url: string; title: string; text: string; kind: 'doc' | 'paper' | 'repo' }[] = [];
-      for (const url of (plan.urls ?? []).slice(0, 3)) {
-        try { const d = await this.tools.fetchDoc(url); docs.push({ ...d, kind: 'doc' }); } catch (e) { this.log(`fetch failed ${url}: ${(e as Error).message}`); }
-      }
-      for (const q of (plan.paper_queries ?? []).slice(0, 2)) {
-        try { for (const h of await this.tools.searchPapers(q, 3)) docs.push({ url: h.url, title: h.title, text: h.summary, kind: 'paper' }); } catch {}
-      }
-      for (const q of (plan.repo_queries ?? []).slice(0, 2)) {
-        try { for (const h of await this.tools.searchRepos(q, 3)) docs.push({ url: h.url, title: h.title, text: `${h.summary} ${JSON.stringify(h.meta)}`, kind: 'repo' }); } catch {}
-      }
-      if (!docs.length) { await this.store.decide(m.id, m.cycle, 'protocol_researcher', 'gap unresearched', `no sources reachable for: ${gap.question}`); continue; }
+    // 2. Deep research on the highest-value gaps.
+    for (const gap of gaps) await this.deepResearch(m, gap);
+  }
 
-      const extracted = await ask<{ claims: { text: string; capability: string; effect: 'enables' | 'forbids' | 'limits'; quote: string; url: string }[] }>(
+  /**
+   * Autonomous multi-step research on one question. Each hop: the researcher decides what to read
+   * (documentation URLs, scholarly and code search queries), sources are gathered in parallel and
+   * de-duplicated, accumulated memory is included, claims are extracted with verbatim quotes and verified
+   * against the fetched text, contradictions are flagged, and the researcher decides whether evidence is
+   * sufficient or which references and new queries to follow next. Stops when resolved, when the
+   * researcher judges evidence sufficient, after `researchHops`, or when the budget gate stops it.
+   */
+  private async deepResearch(m: Mission, gap: { id: string; question: string; capability: string | null; attempts?: number }) {
+    type Doc = { url: string; title: string; text: string; kind: 'doc' | 'paper' | 'repo' | 'memory'; quality: number };
+    const read = new Map<string, Doc>();
+    let next: { urls: string[]; paper_queries: string[]; repo_queries: string[] } | null = null;
+    let resolved = false;
+    const memory = await this.store.searchMemory(m.id, `${gap.question} ${gap.capability ?? ''}`, 8);
+    const memoryNotes = memory.claims.map(c => ({ id: c.id, status: c.status, text: c.text }));
+
+    for (let hop = 1; hop <= this.S.researchHops && !resolved; hop++) {
+      const plan = next ?? await ask<{ urls: string[]; paper_queries: string[]; repo_queries: string[] }>(this.sup, 'protocol_researcher', m,
+        `Plan research for this question. Prefer official documentation URLs on these domains: ${m.policy.fetchAllowlist.join(', ')}. Also search scholarly literature and code where useful.
+Return {"urls": [<=3 urls], "paper_queries": [<=2], "repo_queries": [<=2]}.`, { gap, already_known: memoryNotes });
+      const fresh: Doc[] = [];
+      const add = (d: Doc) => { if (d.url && !read.has(d.url)) { read.set(d.url, d); fresh.push(d); } };
+      await Promise.all([
+        ...(plan.urls ?? []).slice(0, 3).filter(u => !read.has(u)).map(async url => {
+          try { const d = await this.tools.fetchDoc(url); add({ ...d, kind: 'doc', quality: sourceQuality(url, 'doc') }); } catch (e) { this.log(`fetch failed ${url}: ${(e as Error).message}`); }
+        }),
+        ...(plan.paper_queries ?? []).slice(0, 2).map(async q => {
+          try { for (const h of await this.tools.searchPapers(q, 3)) add({ url: h.url, title: h.title, text: h.summary, kind: 'paper', quality: sourceQuality(h.url, 'paper', h.meta) }); } catch { /* source down */ }
+        }),
+        ...(plan.repo_queries ?? []).slice(0, 2).map(async q => {
+          try { for (const h of await this.tools.searchRepos(q, 3)) add({ url: h.url, title: h.title, text: `${h.summary} ${JSON.stringify(h.meta)}`, kind: 'repo', quality: sourceQuality(h.url, 'repo', h.meta) }); } catch { /* source down */ }
+        }),
+      ]);
+      await this.store.decide(m.id, m.cycle, 'protocol_researcher', `research hop ${hop}`, `${gap.question} — read ${fresh.length} new sources${fresh.length ? `: ${fresh.slice(0, 4).map(d => d.title || d.url).join('; ')}` : ''}`);
+      if (!fresh.length) break;
+
+      const r = await ask<{ claims: { text: string; capability: string; effect: 'enables' | 'forbids' | 'limits'; quote: string; url: string }[]; sufficient: boolean; follow_up?: { urls?: string[]; paper_queries?: string[]; repo_queries?: string[] }; new_questions?: string[] }>(
         this.sup, 'protocol_researcher', m,
-        `Extract atomic claims that answer the gap. Each claim needs a verbatim quote (<= 300 chars) copied exactly from one document, and that document's url.
-Return {"claims": [{"text","capability","effect":"enables|forbids|limits","quote","url"}]}. Return an empty list if the documents do not answer the gap.`,
-        { gap, documents: docs.map(d => ({ url: d.url, title: d.title, text: d.text.slice(0, 6000) })) }, 2500);
+        `Extract atomic claims that answer the question. Each claim needs a verbatim quote (<= 300 chars) copied exactly from one document, and that document's url.
+Then decide: is the evidence now sufficient to answer the question? If not, which references mentioned in these documents, or which new searches, should be followed next?
+Return {"claims":[{"text","capability","effect":"enables|forbids|limits","quote","url"}], "sufficient": boolean, "follow_up": {"urls":[],"paper_queries":[],"repo_queries":[]}, "new_questions": [<=2 related questions worth a separate investigation]}.`,
+        { gap, already_known: memoryNotes, documents: fresh.sort((a, b) => b.quality - a.quality).map(d => ({ url: d.url, title: d.title, kind: d.kind, quality: d.quality, text: d.text.slice(0, 6000) })) }, 2500);
 
-      let resolved = false;
-      for (const c of extracted.claims ?? []) {
-        const doc = docs.find(d => d.url === c.url);
+      for (const c of r.claims ?? []) {
+        const doc = read.get(c.url);
         const ok = !!doc && !!c.quote && normText(doc.text).includes(normText(c.quote));
-        const src = doc ? await this.store.addSource({ mission_id: m.id, url: doc.url, title: doc.title, kind: doc.kind, content_hash: await sha256(doc.text), excerpt: c.quote?.slice(0, 300) ?? null }) : null;
-        await this.store.addClaim({
-          mission_id: m.id, text: c.text, status: ok ? 'verified' : 'assumption', capability: c.capability ?? gap.capability,
-          effect: c.effect, quote: c.quote ?? null, source_ids: src ? [src.id] : [], verify_url: c.url ?? null,
-        });
+        const src = doc ? await this.store.addSource({ mission_id: m.id, url: doc.url, title: doc.title, kind: doc.kind === 'memory' ? 'doc' : doc.kind, content_hash: await sha256(doc.text), excerpt: c.quote?.slice(0, 300) ?? null, quality: doc.quality }) : null;
+        const cap = c.capability ?? gap.capability;
+        const claim = await this.store.addClaim({ mission_id: m.id, text: c.text, status: ok ? 'verified' : 'assumption', capability: cap, effect: c.effect, quote: c.quote ?? null, source_ids: src ? [src.id] : [], verify_url: c.url ?? null });
         if (!ok) await this.store.decide(m.id, m.cycle, 'protocol_researcher', 'quote not found', `claim kept as assumption: ${c.text}`);
-        if (ok && (c.capability ?? gap.capability) === gap.capability) resolved = true;
+        else await this.detectContradiction(m, claim);
+        if (ok && cap === gap.capability) resolved = true;
       }
-      if (resolved) await this.store.update('gaps', gap.id, { status: 'resolved', resolved_cycle: m.cycle });
+      for (const q of (r.new_questions ?? []).slice(0, 2)) await this.store.openGap(m.id, q, null, m.cycle);
+      if (r.sufficient && (r.claims ?? []).length) resolved = resolved || !gap.capability;
+      if (resolved || r.sufficient) break;
+      const fu = r.follow_up ?? {};
+      if (!(fu.urls?.length || fu.paper_queries?.length || fu.repo_queries?.length)) break;
+      next = { urls: fu.urls ?? [], paper_queries: fu.paper_queries ?? [], repo_queries: fu.repo_queries ?? [] };
     }
+    if (resolved) await this.store.update('gaps', gap.id, { status: 'resolved', resolved_cycle: m.cycle });
+    else await this.failedAttempt(m, gap);
+  }
+
+  /** Contradiction detection: verified claims about the same capability that point opposite ways. */
+  private async detectContradiction(m: Mission, c: Claim) {
+    if (!c.capability || !c.effect) return;
+    const opposite = (await this.store.claimsFor(m.id, c.capability)).filter(o => o.id !== c.id && o.status === 'verified' &&
+      ((o.effect === 'forbids') !== (c.effect === 'forbids')));
+    if (!opposite.length) return;
+    await this.store.decide(m.id, m.cycle, 'devils_advocate', 'contradiction detected', `"${c.text}" vs "${opposite[0].text}" (${c.capability}). Until resolved, the forbidding claim wins in feasibility checks.`);
+    await this.store.openGap(m.id, `Sources disagree about ${c.capability}: "${c.text}" vs "${opposite[0].text}". Which is current and under what conditions?`, null, m.cycle);
+  }
+
+  /**
+   * Uncertainty detector / adaptive inference allocation: research the gaps whose answer matters most.
+   * Value of information = summed score of the live hypotheses that depend on the gap's capability
+   * (unscored ideas count 0.5), divided by attempts so far. Gaps nobody depends on get a small base value.
+   */
+  private async prioritiseGaps(m: Mission, k: number) {
+    const gaps = await this.store.list<any>('gaps', "mission_id=? AND status='open'", [m.id]);
+    const alive = await this.store.hypotheses(m.id, "status IN ('proposed','unverified','feasible','testing')");
+    const voi = (g: any) => {
+      const dep = g.capability ? alive.filter(h => h.required_capabilities.includes(g.capability)) : [];
+      return (dep.reduce((s, h) => s + (h.scores.composite ?? 0.5), 0) || 0.1) / (1 + (g.attempts ?? 0));
+    };
+    const ranked = gaps.map(g => ({ g, v: voi(g) })).sort((a, b) => b.v - a.v);
+    if (ranked.length > k) await this.store.decide(m.id, m.cycle, 'chief_scientist', 'prioritised gaps', ranked.slice(0, k).map(x => `${x.g.question} (value ${x.v.toFixed(2)})`).join(' | '));
+    return ranked.slice(0, k).map(x => x.g);
+  }
+
+  /** Adaptive stopping for questions: after gapMaxAttempts failed attempts a gap is closed as unresolvable. */
+  private async failedAttempt(m: Mission, gap: { id: string; question: string; attempts?: number }) {
+    const attempts = (gap.attempts ?? 0) + 1;
+    if (attempts >= this.S.gapMaxAttempts) {
+      await this.store.update('gaps', gap.id, { attempts, status: 'unresolvable', resolved_cycle: m.cycle });
+      await this.store.decide(m.id, m.cycle, 'supervisor', 'stopped researching gap', `${gap.question}: ${attempts} attempts without verified evidence`);
+    } else await this.store.update('gaps', gap.id, { attempts });
+  }
+
+  /** Novelty detector: the conventional answers, generated once per mission and used as a repulsor. */
+  private async conventionalSet(m: Mission): Promise<{ title: string; mechanism: string; required_capabilities: string[]; sig: string }[]> {
+    const existing = (await this.store.list<any>('artifacts', "mission_id=? AND kind='conventional_set'", [m.id]))[0];
+    let items: { title: string; mechanism: string; required_capabilities?: string[] }[];
+    if (existing) items = JSON.parse(existing.content);
+    else {
+      const r = await ask<{ solutions: { title: string; mechanism: string; required_capabilities?: string[] }[] }>(this.sup, 'explorer', m,
+        `List the 10 most conventional, obvious solutions that a typical consultant or a search engine would suggest first for this problem. Be honest: these are the baseline the lab must go beyond.
+Return {"solutions":[{"title","mechanism","required_capabilities":[]}]}.`, { problem: m.problem });
+      items = r.solutions ?? [];
+      await this.store.addArtifact({ mission_id: m.id, hypothesis_id: null, kind: 'conventional_set', name: 'conventional-solutions.json', content: JSON.stringify(items, null, 1) });
+    }
+    return items.map(i => ({ ...i, required_capabilities: i.required_capabilities ?? [], sig: signature({ title: i.title, mechanism: i.mechanism, required_capabilities: i.required_capabilities ?? [] }) }));
   }
 
   async verifyClaimAtUrl(m: Mission, c: Claim) {
@@ -237,24 +326,27 @@ Return {"supported":"yes|no|contradicted","quote": string, "corrected_text"?: st
   }
 
   private async ideate(m: Mission) {
-    const ctx = await this.ledgerSummary(m);
-    const n = Math.max(1, Math.ceil(m.policy.hypothesesPerCycle / 2));
+    const conventional = await this.conventionalSet(m);
+    const ctx = { ...(await this.ledgerSummary(m)), conventional: conventional.map(c => c.title) };
+    const n = Math.max(1, Math.ceil(this.S.hypothesesPerCycle / 2));
+    const fields = sampleDomains(`${m.id}:${m.cycle}`, this.S.crossDomainSamples);
     const shape = `Return {"hypotheses":[{"title","mechanism","required_capabilities":[capability keys],"implementation":[steps],"validation":{"metric","method","successThreshold","environment"},"niche":"<${m.domains.join(' | ')}>","cross_domain":string|null,"new_capabilities":[{"capability","question"}]}]}.
-Every hypothesis must list ALL capabilities it depends on, reuse known_capabilities keys when they fit, and declare new keys in new_capabilities with the question that would verify them. Validation must be measurable with a threshold fixed in advance. Do not repeat anything in "rejected".`;
+Every hypothesis must list ALL capabilities it depends on, reuse known_capabilities keys when they fit, and declare new keys in new_capabilities with the question that would verify them. Validation must be measurable with a threshold fixed in advance. Do not repeat anything in "rejected". Do not propose anything in "conventional" or a close variant of it: those are the obvious answers the lab must go beyond.`;
     const batches = await Promise.all([
       ask<{ hypotheses: ProposedHypothesis[] }>(this.sup, 'inventor', m, `Propose ${n} unconventional, technically concrete hypotheses.\n${shape}`, ctx, 3000),
-      ask<{ hypotheses: ProposedHypothesis[] }>(this.sup, 'cross_domain', m, `Propose ${n} hypotheses that transplant a mechanism from an unrelated field; name the field in cross_domain.\n${shape}`, ctx, 3000),
+      ask<{ hypotheses: ProposedHypothesis[] }>(this.sup, 'cross_domain', m, `Propose ${n} hypotheses, each transplanting a concrete mechanism from one of these unrelated fields: ${fields.join(', ')}. Explain the analogy in the mechanism and name the field in cross_domain.\n${shape}`, ctx, 3000),
     ]);
     const claims = await this.store.claims(m.id);
     const archive = await this.store.hypotheses(m.id);
     const [inv, cross] = batches;
     for (const [agent, batch] of [['inventor', inv], ['cross_domain', cross]] as const) {
-      for (const p of batch.hypotheses ?? []) await this.admit(m, p, `${agent}:generate`, [], 0, claims, archive);
+      for (const p of batch.hypotheses ?? []) await this.admit(m, p, `${agent}:generate`, [], 0, claims, archive, conventional);
     }
   }
 
   /** Add a proposed hypothesis unless it duplicates a rejected one without new evidence. */
-  private async admit(m: Mission, p: ProposedHypothesis, origin: string, parents: string[], generation: number, claims: Claim[], archive: Hypothesis[]) {
+  private async admit(m: Mission, p: ProposedHypothesis, origin: string, parents: string[], generation: number, claims: Claim[], archive: Hypothesis[], conventional?: { title: string; sig: string }[]) {
+    conventional ??= await this.conventionalSet(m);
     const caps = [...new Set((p.required_capabilities ?? []).map(String))];
     const sig = signature({ title: p.title, mechanism: p.mechanism, required_capabilities: caps });
     const dup = duplicateOfRejected(sig, caps, archive, claims);
@@ -268,8 +360,15 @@ Every hypothesis must list ALL capabilities it depends on, reuse known_capabilit
       cross_domain: p.cross_domain ?? null, required_capabilities: caps, implementation: p.implementation ?? [],
       validation: p.validation ?? { metric: 'unspecified', method: 'unspecified', successThreshold: 'unspecified', environment: 'unspecified' },
       niche: String(p.niche ?? 'unclassified').toLowerCase().trim(), signature: sig, status: 'proposed', status_reason: null, proof: [],
-      scores: { novelty: +(1 - maxSimilarity(sig, archive)).toFixed(3) }, generation, visits: 0, value_sum: 0, created_cycle: m.cycle, updated_at: now(),
+      scores: {}, generation, visits: 0, value_sum: 0, created_cycle: m.cycle, updated_at: now(),
     };
+    const convMatch = conventional.map(c => ({ c, s: similarity(sig, c.sig) })).sort((a, b) => b.s - a.s)[0];
+    const convSim = convMatch?.s ?? 0;
+    h.scores.novelty = +(1 - Math.max(maxSimilarity(sig, archive), convSim)).toFixed(3);
+    if (convSim >= this.S.conventionalThreshold) {
+      h.scores.conventional = convMatch.c.title;
+      await this.store.decide(m.id, m.cycle, 'explorer', 'flagged conventional', `"${p.title}" is close to the conventional answer "${convMatch.c.title}" (similarity ${convSim.toFixed(2)})`);
+    }
     await this.store.addHypothesis(h);
     archive.push(h);
     return h;
@@ -297,7 +396,7 @@ Every hypothesis must list ALL capabilities it depends on, reuse known_capabilit
     const brief = hyps.map(h => ({ id: h.id, title: h.title, mechanism: h.mechanism, caps: h.required_capabilities, validation: h.validation, status: h.status, missing_evidence: h.status_reason }));
     const transcript: Record<string, { critique: string; severity: string; rebuttal?: string }[]> = {};
 
-    for (let round = 1; round <= Math.max(1, m.policy.debateRounds); round++) {
+    for (let round = 1; round <= Math.max(1, this.S.debateRounds); round++) {
       const crit = await ask<{ critiques: { id: string; argument: string; severity: 'fatal' | 'major' | 'minor'; claim_ids?: string[] }[] }>(
         this.sup, 'devils_advocate', m,
         `Attack every hypothesis. Give its single strongest objection. "fatal" means it cannot work even in principle under the evidence or policy.
@@ -358,7 +457,7 @@ Return {"ratings":[{"id","feasibility","impact","cost","rationale"}]}.`,
   private async evolve(m: Mission) {
     const all = await this.store.hypotheses(m.id);
     const frontier = all.filter(h => ['unverified', 'feasible', 'proposed'].includes(h.status));
-    const pick = uctSelect(frontier);
+    const pick = uctSelect(frontier, this.S.uctC, this.S.noveltyBonus);
     const elite = elites(all);
     if (!pick) return;
     const critiques = await this.store.critiques(pick.id);
@@ -392,6 +491,13 @@ Fix the success threshold now. If kind is prototype or simulation, include proto
 Return {"kind","plan","metric","success_threshold","environment","control","prototype_code"?}.`,
         { hypothesis: h }, 3000);
       let kind: ExperimentKind = (['desk', 'simulation', 'prototype', 'live'] as const).includes(plan.kind) ? plan.kind : 'live';
+      if ((kind === 'simulation' || kind === 'prototype') && !plan.prototype_code) {
+        // Program synthesis: the Engineer writes the executable test from the Experimenter's design.
+        const code = await ask<{ prototype_code: string }>(this.sup, 'engineer', m,
+          `Write the program for this experiment: a self-contained Node.js (ES module) script, no dependencies, no secrets, no network access to third-party platforms, under 60 seconds, deterministic (seeded randomness). Its LAST stdout line must be JSON {"passed": boolean, "metric_value": number, "result": string}, with passed decided by the pre-registered threshold.
+Return {"prototype_code": string}.`, { hypothesis: { title: h.title, mechanism: h.mechanism }, experiment: plan }, 3500);
+        plan.prototype_code = code.prototype_code;
+      }
       if (kind === 'simulation' && plan.prototype_code) kind = 'prototype';   // code gets the same gate and runner
       const gated = m.policy.gatedExperimentKinds.includes(kind);
       const ex = await this.store.addExperiment({
@@ -415,7 +521,9 @@ Return {"kind","plan","metric","success_threshold","environment","control","prot
       `Write the durable record of this cycle: what was learned (cite claim ids), what failed and why, and up to 3 next research questions.
 Return {"summary": string, "next_questions":[{"question","capability"}]}.`,
       { ...ctx, decisions: decisions.map(d => `${d.agent}: ${d.action} - ${d.rationale}`) });
-    await this.store.addHistory(m.id, m.cycle, r.summary ?? '', (r.next_questions ?? []).map(q => q.question));
+    const progress = await this.cycleProgress(m);
+    await this.store.addHistory(m.id, m.cycle, r.summary ?? '', (r.next_questions ?? []).map(q => q.question), progress);
+    await this.pruneLineages(m);
     for (const q of r.next_questions ?? []) await this.store.openGap(m.id, q.question, q.capability ?? null, m.cycle);
 
     const report = infeasibilityReport(await this.store.hypotheses(m.id));
@@ -426,9 +534,45 @@ Return {"summary": string, "next_questions":[{"question","capability"}]}.`,
     await this.notifySignificant(m, report.infeasible);
     await this.reviewMethods(m);
 
+    if (await this.stalled(m)) return;
     // Event-driven: schedule another cycle only if something is left to work on.
     const hasWork = (await this.store.openGaps(m.id)).length > 0 || report.openCount > 0;
     if (hasWork) await this.store.emit(m.id, 'cycle.start', {}, this.opts.cycleIntervalMs ?? 24 * 3600_000);
+  }
+
+  /** Measurable progress this cycle; ideas generated deliberately does not count. */
+  private async cycleProgress(m: Mission) {
+    const since = (await this.store.list<any>('decisions', 'mission_id=? AND cycle=?', [m.id, m.cycle], 'rowid LIMIT 1'))[0]?.created_at ?? now();
+    const claims = await this.store.claims(m.id);
+    const hyps = await this.store.hypotheses(m.id);
+    const prev = (await this.store.list<any>('history', 'mission_id=?', [m.id], 'cycle DESC LIMIT 1'))[0];
+    const best = Math.max(0, ...hyps.filter(h => !['blocked', 'rejected', 'failed'].includes(h.status)).map(h => h.scores.composite ?? 0));
+    const newVerified = claims.filter(c => (c.status === 'verified' || c.status === 'refuted') && c.updated_at >= since).length;
+    const validated = hyps.filter(h => h.status === 'validated' && h.updated_at >= since).length;
+    const prevBest = Number(prev?.progress?.best_composite ?? 0);
+    const improved = best > prevBest + 0.01;
+    return { new_verified: newVerified, validated, best_composite: +best.toFixed(4), improved, made_progress: newVerified > 0 || validated > 0 || improved };
+  }
+
+  /** Adaptive stopping for missions: pause after `stallCycles` consecutive cycles without progress. */
+  private async stalled(m: Mission): Promise<boolean> {
+    const hist = await this.store.list<any>('history', 'mission_id=?', [m.id], `cycle DESC LIMIT ${this.S.stallCycles}`);
+    if (hist.length < this.S.stallCycles || hist.some(h => h.progress?.made_progress !== false)) return false;
+    await this.store.update('missions', m.id, { status: 'paused', updated_at: now() });
+    const msg = `${this.S.stallCycles} cycles in a row without new verified evidence, validated hypotheses or score improvement. Paused to stop spending; resume after adding evidence, a project, or a new angle.`;
+    await this.store.decide(m.id, m.cycle, 'supervisor', 'adaptive stop', msg);
+    await this.notifier.notify(`${m.title}: ${msg}`);
+    return true;
+  }
+
+  /** Adaptive stopping for lineages: prune branches evaluated many times that keep scoring low. */
+  private async pruneLineages(m: Mission) {
+    for (const h of await this.store.hypotheses(m.id, "status IN ('proposed','unverified','feasible')")) {
+      if (h.visits >= this.S.pruneVisits && h.value_sum / h.visits < this.S.pruneValue) {
+        await this.store.patchHypothesis(h.id, { status: 'rejected', status_reason: `stopped: mean value ${(h.value_sum / h.visits).toFixed(2)} after ${h.visits} evaluations` });
+        await this.store.decide(m.id, m.cycle, 'supervisor', 'pruned lineage', h.title);
+      }
+    }
   }
 
   /** Tell the owner about verified results only: new verified claims, passed experiments, infeasibility proofs. */
@@ -480,6 +624,10 @@ Return {"role": <agent role>, "content": <one instruction sentence to add>, "rat
     const ap = await this.store.get<any>('approvals', p.approval_id); if (!ap) return;
     await this.store.update('approvals', ap.id, { status: p.approved ? 'approved' : 'denied', decided_at: now(), note: p.note ?? null });
     if (ap.kind === 'experiment') await this.store.update('experiments', ap.target_id, { status: p.approved ? 'ready' : 'cancelled', updated_at: now() });
+    if (ap.kind === 'strategy_change') {
+      if (p.approved) await this.store.activateStrategy(ap.target_id);
+      else await this.store.update('strategies', ap.target_id, { status: 'rejected' });
+    }
     if (ap.kind === 'method_change') {
       await this.store.update('method_changes', ap.target_id, p.approved
         ? { status: 'trial', baseline: await this.store.metrics(m.id), trial_from_cycle: m.cycle + 1 }

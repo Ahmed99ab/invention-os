@@ -28,7 +28,7 @@ export interface Mission {
   domains: string[];
   /** Existing projects the engine may inspect read-only (e.g. GitHub repos). */
   projects: { name: string; repo: string; notes?: string }[];
-  status: 'active' | 'paused' | 'solved' | 'infeasible';
+  status: 'active' | 'paused' | 'stopped' | 'solved' | 'infeasible';
   cycle: number;
   created_at: string;
   updated_at: string;
@@ -43,6 +43,7 @@ export interface Source {
   content_hash: string | null;
   excerpt: string | null;
   retrieved_at: string;
+  quality?: number | null;
 }
 
 export interface Claim {
@@ -99,6 +100,8 @@ export interface Scores {
   critique?: number;      // debate outcome 0..1 from the judge
   composite?: number;
   rationale?: string;
+  /** Title of the conventional answer this idea closely matches (novelty detector), if any. */
+  conventional?: string;
 }
 
 export interface ProofStep {
@@ -167,7 +170,7 @@ export interface Experiment {
 export interface Approval {
   id: string;
   mission_id: string;
-  kind: 'experiment' | 'paid_service' | 'production_access' | 'method_change';
+  kind: 'experiment' | 'paid_service' | 'production_access' | 'method_change' | 'strategy_change';
   target_id: string;
   summary: string;
   status: 'pending' | 'approved' | 'denied';

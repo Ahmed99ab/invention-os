@@ -5,15 +5,17 @@ import type {
   Approval, Claim, Critique, EngineEvent, EventType, Experiment, Gap, Hypothesis, Mission, Source,
 } from '../types.js';
 import { now, uid } from '../util.js';
+import { clampStrategy, DEFAULT_STRATEGY, type StrategyParams } from '../engine/strategy.js';
 
 const JSON_COLS: Record<string, string[]> = {
   missions: ['constraints', 'policy', 'domains', 'projects'],
   method_changes: ['baseline'],
+  strategies: ['params', 'benchmarks'],
   claims: ['source_ids'],
   hypotheses: ['parent_ids', 'required_capabilities', 'implementation', 'validation', 'proof', 'scores'],
   critiques: ['claim_ids'],
   events: ['payload'],
-  history: ['next_questions'],
+  history: ['next_questions', 'progress'],
 };
 
 function decode<T>(table: string, row: any): T {
@@ -77,6 +79,18 @@ export class Store {
     return claim;
   }
   claims(missionId: string) { return this.list<Claim>('claims', 'mission_id=?', [missionId]); }
+  /** Search accumulated research memory (claims, hypotheses, history) within one mission. */
+  async searchMemory(missionId: string, q: string, limit = 20) {
+    const terms = q.toLowerCase().split(/\s+/).filter(t => t.length > 2).slice(0, 6);
+    if (!terms.length) return { claims: [], hypotheses: [], history: [] };
+    const like = (cols: string[]) => terms.map(() => `(${cols.map(c => `LOWER(IFNULL(${c},'')) LIKE ?`).join(' OR ')})`).join(' AND ');
+    const params = (n: number) => terms.flatMap(t => Array(n).fill(`%${t}%`));
+    return {
+      claims: await this.list<Claim>('claims', `mission_id=? AND ${like(['text', 'quote', 'capability'])}`, [missionId, ...params(3)], `rowid DESC LIMIT ${limit}`),
+      hypotheses: await this.list<Hypothesis>('hypotheses', `mission_id=? AND ${like(['title', 'mechanism', 'status_reason'])}`, [missionId, ...params(3)], `rowid DESC LIMIT ${limit}`),
+      history: await this.list<any>('history', `mission_id=? AND ${like(['summary'])}`, [missionId, ...params(1)], `cycle DESC LIMIT ${limit}`),
+    };
+  }
   claimsFor(missionId: string, capability: string) {
     return this.list<Claim>('claims', 'mission_id=? AND capability=?', [missionId, capability]);
   }
@@ -139,8 +153,25 @@ export class Store {
   async addArtifact(a: { mission_id: string; hypothesis_id: string | null; kind: string; name: string; content: string }) {
     await this.insert('artifacts', { id: uid('art'), created_at: now(), ...a });
   }
-  async addHistory(missionId: string, cycle: number, summary: string, nextQuestions: string[]) {
-    await this.insert('history', { id: uid('his'), mission_id: missionId, cycle, summary, next_questions: nextQuestions, created_at: now() });
+  async addHistory(missionId: string, cycle: number, summary: string, nextQuestions: string[], progress: Record<string, unknown> = {}) {
+    await this.insert('history', { id: uid('his'), mission_id: missionId, cycle, summary, next_questions: nextQuestions, progress, created_at: now() });
+  }
+
+  // ---------- strategy library ----------
+  async activeStrategy(): Promise<{ id: string | null; version: number; params: StrategyParams }> {
+    const s = (await this.list<any>('strategies', "status='active'", [], 'version DESC LIMIT 1'))[0];
+    return s ? { id: s.id, version: s.version, params: clampStrategy(s.params) } : { id: null, version: 0, params: { ...DEFAULT_STRATEGY } };
+  }
+  strategies() { return this.list<any>('strategies', '1=1', [], 'version DESC'); }
+  async addStrategy(s: { name: string; params: Partial<StrategyParams>; status: 'active' | 'candidate'; parent_id?: string | null; rationale?: string }) {
+    const version = Number((await this.db.all<{ v: number | null }>('SELECT MAX(version) v FROM strategies'))[0]?.v ?? 0) + 1;
+    const row = { id: uid('stg'), version, name: s.name, params: clampStrategy(s.params), status: s.status, parent_id: s.parent_id ?? null, rationale: s.rationale ?? null, benchmarks: [], created_at: now(), activated_at: s.status === 'active' ? now() : null };
+    await this.insert('strategies', row as any);
+    return row;
+  }
+  async activateStrategy(id: string) {
+    await this.db.run("UPDATE strategies SET status='retired' WHERE status='active'");
+    await this.update('strategies', id, { status: 'active', activated_at: now() });
   }
 
   // ---------- self-improvement & metrics ----------

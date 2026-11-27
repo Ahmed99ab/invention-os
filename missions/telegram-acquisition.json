@@ -21,30 +21,127 @@
         "data.collected_ids_outreach",
         "contact.non_consenting_users"
       ],
-      "paidCapabilities": ["tg.ads.sponsored_messages", "tg.bot.affiliate_program", "tg.premium.giveaway"],
-      "budget": { "usdPerCycle": 0, "usdPerDay": 0, "maxModelCallsPerCycle": 40 },
-      "gatedExperimentKinds": ["live", "prototype"],
-      "fetchAllowlist": ["core.telegram.org", "telegram.org", "github.com", "api.github.com", "export.arxiv.org", "arxiv.org", "docs.telethon.dev", "docs.python-telegram-bot.org"],
+      "paidCapabilities": [
+        "tg.ads.sponsored_messages",
+        "tg.bot.affiliate_program",
+        "tg.premium.giveaway"
+      ],
+      "budget": {
+        "usdPerCycle": 0,
+        "usdPerDay": 0,
+        "maxModelCallsPerCycle": 40
+      },
+      "gatedExperimentKinds": [
+        "live",
+        "prototype"
+      ],
+      "fetchAllowlist": [
+        "core.telegram.org",
+        "telegram.org",
+        "github.com",
+        "api.github.com",
+        "export.arxiv.org",
+        "arxiv.org",
+        "docs.telethon.dev",
+        "docs.python-telegram-bot.org",
+        "api.openalex.org",
+        "api.semanticscholar.org",
+        "developers.cloudflare.com"
+      ],
       "hypothesesPerCycle": 6,
       "debateRounds": 1
     },
-    "projects": [],
-    "domains": ["invite-surface", "bot-funnel", "network-effect", "content-loop", "partnership", "discovery"]
+    "projects": [
+      {
+        "name": "Najda",
+        "repo": "Ahmed99ab/najda",
+        "notes": "Owner's cat rescue PWA and Telegram bot; production, read-only"
+      },
+      {
+        "name": "Telegram CRM",
+        "repo": "Ahmed99ab/telegram-crm",
+        "notes": "Owner's local Mac CRM of public cat groups; data never leaves the Mac; aggregates only"
+      }
+    ],
+    "domains": [
+      "invite-surface",
+      "bot-funnel",
+      "network-effect",
+      "content-loop",
+      "partnership",
+      "discovery"
+    ]
   },
   "claims": [
-    { "text": "Bots cannot start a conversation with a user; the user must message the bot first or add it to a group.", "capability": "tg.bot.message_user_without_start", "effect": "forbids", "verify_url": "https://core.telegram.org/bots" },
-    { "text": "Adding a user to a group or channel can fail with USER_PRIVACY_RESTRICTED because of the user's privacy settings.", "capability": "tg.user.add_member_respecting_privacy", "effect": "limits", "verify_url": "https://core.telegram.org/method/channels.inviteToChannel" },
-    { "text": "Admins can create invite links with an expiry date, a usage limit, and a join-request requirement.", "capability": "tg.invite_link.create", "effect": "enables", "verify_url": "https://core.telegram.org/api/invites" },
-    { "text": "When a user sends a join request, a bot admin may message that user for a short window while the request is pending.", "capability": "tg.join_request.bot_dm", "effect": "enables", "verify_url": "https://core.telegram.org/bots/api" },
-    { "text": "Chat folders can be shared as a link that lets someone join several chats at once.", "capability": "tg.chatlist.share", "effect": "enables", "verify_url": "https://core.telegram.org/api/folders" },
-    { "text": "Telegram shows similar-channel recommendations for public channels.", "capability": "tg.channel.recommendations", "effect": "enables", "verify_url": "https://core.telegram.org/api/recommend" },
-    { "text": "Bot deep links can carry a start parameter, which allows attribution of where a user came from.", "capability": "tg.deep_link.start_param", "effect": "enables", "verify_url": "https://core.telegram.org/bots/features" },
-    { "text": "Mini Apps can let a user share a prepared message to chats of the user's choosing.", "capability": "tg.mini_app.user_share", "effect": "enables", "verify_url": "https://core.telegram.org/bots/webapps" },
-    { "text": "Bot affiliate programs pay referrers a commission in Stars, which costs the bot owner money.", "capability": "tg.bot.affiliate_program", "effect": "enables", "verify_url": "https://core.telegram.org/api/bots/referrals" },
-    { "text": "Using Telegram to send spam to users is prohibited by the Terms of Service.", "capability": "tg.account.bulk_unsolicited_messaging", "effect": "forbids", "verify_url": "https://telegram.org/tos" }
+    {
+      "text": "Bots cannot start a conversation with a user; the user must message the bot first or add it to a group.",
+      "capability": "tg.bot.message_user_without_start",
+      "effect": "forbids",
+      "verify_url": "https://core.telegram.org/bots"
+    },
+    {
+      "text": "Adding a user to a group or channel can fail with USER_PRIVACY_RESTRICTED because of the user's privacy settings.",
+      "capability": "tg.user.add_member_respecting_privacy",
+      "effect": "limits",
+      "verify_url": "https://core.telegram.org/method/channels.inviteToChannel"
+    },
+    {
+      "text": "Admins can create invite links with an expiry date, a usage limit, and a join-request requirement.",
+      "capability": "tg.invite_link.create",
+      "effect": "enables",
+      "verify_url": "https://core.telegram.org/api/invites"
+    },
+    {
+      "text": "When a user sends a join request, a bot admin may message that user for a short window while the request is pending.",
+      "capability": "tg.join_request.bot_dm",
+      "effect": "enables",
+      "verify_url": "https://core.telegram.org/bots/api"
+    },
+    {
+      "text": "Chat folders can be shared as a link that lets someone join several chats at once.",
+      "capability": "tg.chatlist.share",
+      "effect": "enables",
+      "verify_url": "https://core.telegram.org/api/folders"
+    },
+    {
+      "text": "Telegram shows similar-channel recommendations for public channels.",
+      "capability": "tg.channel.recommendations",
+      "effect": "enables",
+      "verify_url": "https://core.telegram.org/api/recommend"
+    },
+    {
+      "text": "Bot deep links can carry a start parameter, which allows attribution of where a user came from.",
+      "capability": "tg.deep_link.start_param",
+      "effect": "enables",
+      "verify_url": "https://core.telegram.org/bots/features"
+    },
+    {
+      "text": "Mini Apps can let a user share a prepared message to chats of the user's choosing.",
+      "capability": "tg.mini_app.user_share",
+      "effect": "enables",
+      "verify_url": "https://core.telegram.org/bots/webapps"
+    },
+    {
+      "text": "Bot affiliate programs pay referrers a commission in Stars, which costs the bot owner money.",
+      "capability": "tg.bot.affiliate_program",
+      "effect": "enables",
+      "verify_url": "https://core.telegram.org/api/bots/referrals"
+    },
+    {
+      "text": "Using Telegram to send spam to users is prohibited by the Terms of Service.",
+      "capability": "tg.account.bulk_unsolicited_messaging",
+      "effect": "forbids",
+      "verify_url": "https://telegram.org/tos"
+    }
   ],
   "gaps": [
-    { "question": "What rate limits apply to a bot answering join requests and sending messages in groups it administers?", "capability": "tg.bot.rate_limits" },
-    { "question": "Can a public group's own admins pin or forward a cross-promotion message, and what does Telegram's anti-spam do with forwarded invite links?", "capability": "tg.group.crosspost_invite" }
+    {
+      "question": "What rate limits apply to a bot answering join requests and sending messages in groups it administers?",
+      "capability": "tg.bot.rate_limits"
+    },
+    {
+      "question": "Can a public group's own admins pin or forward a cross-promotion message, and what does Telegram's anti-spam do with forwarded invite links?",
+      "capability": "tg.group.crosspost_invite"
+    }
   ]
 }

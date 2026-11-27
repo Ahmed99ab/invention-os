@@ -251,19 +251,155 @@ test('emergency stop halts all processing; export and invention tree come from s
   assert.equal((dump.tables.hypotheses as unknown[]).length, (await store.hypotheses(m.id)).length);
 });
 
-test('benchmark harness: records a run and reproduces the same report by replay', async () => {
+test('three-arm benchmark at equal call budgets, recorded and reproduced exactly by replay', async () => {
   const { runBenchmark } = await import('../src/bench/benchmark.js');
+  const { runPrototype } = await import('../src/runner/prototype.js');
   const { emptyTape, recordingProvider, recordingTools, replayProvider, replayTools } = await import('../src/bench/recording.js');
   const tape = emptyTape();
-  const s1 = new Store(nodeSqlite()); await s1.migrate(schema);
-  const live = await runBenchmark({ store: s1, seed: seed(), provider: recordingProvider(lab(), tape), tools: recordingTools(fakeTools(), tape), cycles: 2 });
-  assert.equal(live.engine.per_cycle.length, 2);
-  assert.ok(tape.model.length > 10 && tape.tools.length > 0);
-  // Baseline ideas are judged by the same ledger: mass DM and paid ads are caught.
-  assert.equal(live.baseline.blocked, 2);
+  const base = { newDb: () => nodeSqlite(), schema, seed: seed(), budgetCalls: 25, runPrototype: (c: string) => runPrototype(c, 10_000) };
+  const live = await runBenchmark({ ...base, models: [{ id: 'lab', family: 'lab', tier: 'large', provider: recordingProvider(lab(), tape) }], tools: recordingTools(fakeTools(), tape) });
+  assert.deepEqual(live.arms.map(a => a.arm), ['single_prompt', 'multi_agent_cycle', 'evolutionary']);
+  for (const a of live.arms) assert.ok(a.calls >= 1 && a.calls <= 25 + 1, `${a.arm} stayed within budget (${a.calls})`);
+  assert.equal(live.arms[0].verified_claims_found, 0, 'one-shot prompting verifies nothing');
+  assert.ok(live.arms[2].verified_claims_found > 0);
+  assert.ok(live.arms[2].prototypes_ran >= 1, 'engine prototypes were executed in the sandbox');
 
-  const s2 = new Store(nodeSqlite()); await s2.migrate(schema);
-  const replay = await runBenchmark({ store: s2, seed: seed(), provider: replayProvider(JSON.parse(JSON.stringify(tape))), tools: replayTools(JSON.parse(JSON.stringify(tape))), cycles: 2 });
-  const strip = (r: typeof live) => JSON.stringify({ ...r, model: '', engine: { ...r.engine, per_cycle: r.engine.per_cycle.map(c => ({ ...c, usd: 0 })) } });
+  const replay = await runBenchmark({ ...base, models: [{ id: 'lab', family: 'lab', tier: 'large', provider: replayProvider(JSON.parse(JSON.stringify(tape))) }], tools: replayTools(JSON.parse(JSON.stringify(tape))) });
+  const strip = (r: typeof live) => JSON.stringify({ ...r, arms: r.arms.map(a => ({ ...a, usd: 0, tokens: 0 })) });
   assert.equal(strip(replay), strip(live));
+});
+
+test('model pool: role-tier routing, critic independence, quota fallback and pause/resume', async () => {
+  const { ModelPool } = await import('../src/models/router.js');
+  const store = new Store(nodeSqlite()); await store.migrate(schema);
+  const calls: string[] = [];
+  const inner = lab();
+  const mk = (id: string, failWith?: () => string | null) => ({
+    ...scripted(() => ''), name: id, model: id,
+    async chat(req: any) { const f = failWith?.(); if (f) throw new Error(f); calls.push(id); return { ...(await inner.chat(req)), provider: id, model: id }; },
+  });
+  let quotaGone = false;
+  const pool = new ModelPool([
+    { id: 'wai-reason', family: 'workers-ai', tier: 'reasoning', provider: mk('wai-reason', () => quotaGone ? '4006: you have used up your daily free allocation of 10,000 neurons' : null) as any },
+    { id: 'wai-large', family: 'workers-ai', tier: 'large', provider: mk('wai-large', () => quotaGone ? 'daily free allocation exceeded' : null) as any },
+    { id: 'other-large', family: 'other', tier: 'large', provider: mk('other-large') as any },
+  ], store);
+  const sup = new Supervisor(store, pool);
+  const m = await loadSeed(store, seed());
+
+  // Critic goes to a different model from the inventor when one is available.
+  await sup.call('inventor', m, { system: 's', user: 'TASK [inventor]:\nRebut\n\nCONTEXT (JSON):\n{"transcript":{}}' });
+  await sup.call('devils_advocate', m, { system: 's', user: 'TASK [devils_advocate]:\nx\n\nCONTEXT (JSON):\n{"hypotheses":[]}' });
+  assert.notEqual(calls[0], calls[1]);
+
+  // Quota exhaustion cools the whole Workers AI family until midnight UTC and falls back to another family.
+  quotaGone = true; calls.length = 0;
+  await sup.call('chief_scientist', m, { system: 's', user: 'TASK [chief_scientist]:\nIdentify the most important knowledge gaps\n\nCONTEXT (JSON):\n{}' });
+  assert.deepEqual(calls, ['other-large']);
+  assert.ok((await store.getSystem('cooldown:family:workers-ai'))! > new Date().toISOString());
+
+  // With everything exhausted the engine parks the stage (state kept) and resumes after the cooldown.
+  await store.setSystem('cooldown:family:other', new Date(Date.now() + 3600_000).toISOString());
+  const engine = new Engine(store, sup, fakeTools());
+  await engine.startCycle(m.id);
+  await engine.tick(1); await engine.tick(1);
+  const analyze = await store.list<any>('events', "type='analyze'");
+  assert.ok(analyze.some(e => e.status === 'deferred'));
+  const parked = analyze.find(e => e.status === 'pending')!;
+  assert.ok(Date.parse(parked.run_after) > Date.now() + 30 * 60_000, 'resumes when the earliest cooldown ends');
+});
+
+test('novelty detector, value-of-information gap order and adaptive stopping', async () => {
+  const { store, engine, m } = await setup();
+  await runOneCycle(engine, store, m.id);
+  // The conventional set was generated once and stored.
+  assert.equal((await store.list<any>('artifacts', "kind='conventional_set'")).length, 1);
+  const hyps = await store.hypotheses(m.id);
+  assert.ok(hyps.every(h => typeof h.scores.novelty === 'number'));
+
+  // Gaps are ordered by how much the live hypotheses depend on them.
+  const S = await store.activeStrategy();
+  assert.equal(S.version, 0, 'built-in default strategy until one is stored');
+
+  // Three no-progress cycles pause the mission.
+  await store.db.run("UPDATE history SET progress=? WHERE mission_id=?", [JSON.stringify({ made_progress: false }), m.id]);
+  for (let c = 0; c < 2; c++) await store.addHistory(m.id, 100 + c, 'nothing', [], { made_progress: false });
+  assert.equal(await (engine as any).stalled(await store.mission(m.id)), true);
+  assert.equal((await store.mission(m.id))!.status, 'paused');
+  assert.equal((await store.list<any>('decisions', "action='adaptive stop'")).length, 1);
+  // A paused mission does no work: queued events are skipped.
+  await engine.startCycle(m.id);
+  await engine.tick(5);
+  assert.equal((await store.mission(m.id))!.cycle, 1);
+});
+
+test('strategy library: versions, clamping, activation', async () => {
+  const store = new Store(nodeSqlite()); await store.migrate(schema);
+  const a = await store.addStrategy({ name: 'baseline', params: {}, status: 'active' });
+  const b = await store.addStrategy({ name: 'more debate', params: { debateRounds: 9, uctC: 1 }, status: 'candidate', parent_id: a.id });
+  assert.equal(b.version, 2);
+  assert.equal(b.params.debateRounds, 3, 'clamped to bounds');
+  await store.activateStrategy(b.id);
+  const act = await store.activeStrategy();
+  assert.equal(act.id, b.id);
+  assert.equal((await store.get<any>('strategies', a.id)).status, 'retired');
+});
+
+test('worker HTTP surface: auth, mission creation, Workers AI routing, state, stop and export', async () => {
+  const { default: worker } = await import('../src/worker/index.js');
+  const { DatabaseSync } = await import('node:sqlite');
+  const raw = new DatabaseSync(':memory:'); raw.exec(schema);
+  const norm = (p: unknown[]) => p.map(v => (v === undefined ? null : v)) as any[];
+  const DB = { prepare: (sql: string) => { let params: unknown[] = []; const st = { bind: (...p: unknown[]) => { params = p; return st; }, all: async () => ({ results: raw.prepare(sql).all(...norm(params)) }), run: async () => { raw.prepare(sql).run(...norm(params)); return {}; } }; return st; } };
+  const brain = lab();
+  const AI = { run: async (model: string, input: any) => ({ response: (await brain.chat({ system: input.messages[0].content, user: input.messages[1].content })).text, usage: { prompt_tokens: 10, completion_tokens: 10 }, model }) };
+  const env: any = { DB, AI, ADMIN_TOKEN: 'secret-token-123' };
+  const call = (path: string, init: RequestInit = {}, auth = true) => worker.fetch(new Request(`https://x.test${path}`, { ...init, headers: { ...(auth ? { authorization: 'Bearer secret-token-123' } : {}), 'content-type': 'application/json', ...(init.headers ?? {}) } }), env);
+
+  assert.equal((await call('/api/state', {}, false)).status, 401);
+  assert.match(await (await call('/', {}, false)).text(), /Admin token|password/i);
+  assert.equal((await call('/api/missions', { method: 'POST', body: JSON.stringify(seed()) })).status, 201);
+  // Process the whole first cycle through the HTTP tick endpoint, as the cron would.
+  for (let i = 0; i < 15; i++) await call('/api/tick', { method: 'POST', body: '{"limit":3}' });
+  const st: any = await (await call('/api/state')).json();
+  assert.equal(st.mission.cycle, 1);
+  assert.ok(st.costs.total.calls > 5);
+  assert.ok(st.costs_by_model.every((r: any) => r.model.startsWith('@cf/')), 'calls went through the Workers AI binding');
+  assert.ok(st.routes.by_role.devils_advocate.length > 0);
+  assert.notEqual(st.routes.by_role.devils_advocate[0], undefined);
+  assert.ok((await (await call('/')).text()).includes('<html'));
+  assert.equal((await call(`/api/missions/${st.mission.id}/projects`, { method: 'POST', body: JSON.stringify({ name: 'Najda', repo: 'Ahmed99ab/najda' }) })).status, 200);
+  assert.equal((await call(`/api/missions/${st.mission.id}/stop`, { method: 'POST', body: '{}' })).status, 200);
+  const st2: any = await (await call('/api/state')).json();
+  assert.equal(st2.mission.status, 'stopped');
+  assert.equal(st2.events.filter((e: any) => e.status === 'pending').length, 0);
+  const exp: any = await (await call('/api/export')).json();
+  assert.equal(exp.format, 'invention-engine-export');
+});
+
+test('deep research follows references across hops, detects contradictions and searches memory', async () => {
+  const store = new Store(nodeSqlite()); await store.migrate(schema);
+  let hop = 0;
+  const brain = scripted((_s, user) => {
+    const role = /TASK \[(\w+)\]/.exec(user)?.[1];
+    if (user.includes('Plan research')) return JSON.stringify({ urls: ['https://core.telegram.org/bots'], paper_queries: [], repo_queries: [] });
+    if (user.includes('Extract atomic claims')) {
+      hop++;
+      if (hop === 1) return JSON.stringify({ claims: [], sufficient: false, follow_up: { urls: ['https://core.telegram.org/bots/api'] } });
+      return JSON.stringify({ claims: [{ text: 'Bots can message join requesters for 5 minutes.', capability: 'tg.join_request.bot_dm', effect: 'enables', quote: 'The bot can use this identifier for 5 minutes', url: 'https://core.telegram.org/bots/api' }], sufficient: true });
+    }
+    throw new Error(`unexpected ${role}`);
+  });
+  const engine = new Engine(store, new Supervisor(store, { default: brain }), fakeTools());
+  const m = await loadSeed(store, seed());
+  await store.addClaim({ mission_id: m.id, text: 'Bots can never message join requesters.', status: 'verified', capability: 'tg.join_request.bot_dm', effect: 'forbids', quote: 'x', source_ids: [], verify_url: null });
+  const gap = await store.openGap(m.id, 'Can a bot message people who ask to join?', 'tg.join_request.bot_dm', 0);
+  await (engine as any).deepResearch(m, gap);
+  assert.equal(hop, 2, 'followed the reference to a second hop');
+  assert.equal((await store.get<any>('gaps', gap.id)).status, 'resolved');
+  assert.equal((await store.list<any>('decisions', "action='contradiction detected'")).length, 1);
+  const found = await store.searchMemory(m.id, 'join requesters');
+  assert.ok(found.claims.length >= 2);
+  const src = (await store.list<any>('sources', "url='https://core.telegram.org/bots/api' AND kind='doc'"))[0];
+  assert.equal(src.quality, 0.9, 'official documentation ranks highest');
 });

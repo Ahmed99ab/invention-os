@@ -1,0 +1,650 @@
+<title>Invention OS</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a private research lab you open every day for years; Linear precision, terminal density
+   IDEA mission control for evidence: every mark on screen is a row in the engine's database
+   PICTURE the invention tree (problem → hypotheses → generations → experiments, wired to evidence)
+   COLOUR midnight charcoal / paper white; violet ideas, electric blue in-progress, emerald verified, coral blocked or needs you
+   TYPE Inter + JetBrains Mono for ids, capabilities, code
+   LAYOUT laptop: grouped rail + 12-col grid; tablet: icon rail; phone: one column + bottom tabs */
+:root{color-scheme:light dark;--bg:light-dark(#f4f5f8,#0a0c10);--panel:light-dark(#ffffff,#10131a);--raise:light-dark(#eef0f4,#171b24);--line:light-dark(#e1e4ea,#222835);--ink:light-dark(#0e1117,#e8eaf0);--mut:light-dark(#596173,#8b92a5);--dim:light-dark(#8b91a1,#596075);--vio:light-dark(#6a4fe6,#a594ff);--blue:light-dark(#1769d8,#4ea6ff);--emer:light-dark(#05875f,#38d39f);--coral:light-dark(#cf3a2b,#ff6c5c);--amber:light-dark(#a96c00,#f3b64a);--on:light-dark(#ffffff,#07110d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink)}
+body{font:14.5px/1.5 Inter,system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+.mono{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:.92em}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:var(--blue);overflow-wrap:anywhere}
+.app{display:grid;grid-template-columns:236px minmax(0,1fr);min-height:100vh}
+.rail{position:sticky;top:0;height:100vh;overflow-y:auto;border-right:1px solid var(--line);background:var(--panel);padding:16px 10px;display:flex;flex-direction:column;gap:2px}
+.brand{display:flex;gap:10px;align-items:center;padding:4px 8px 14px;font-weight:700;font-size:16px;letter-spacing:-.01em}
+.grp{font-size:12px;color:var(--dim);padding:12px 10px 4px}
+.nav{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;color:var(--mut);padding:8px 10px;border-radius:7px;text-align:left;font-size:14px}
+.nav:hover{background:var(--raise);color:var(--ink)}
+.nav[aria-current=true]{background:var(--raise);color:var(--ink);font-weight:500}
+.nav svg{width:18px;height:18px;flex:none}
+.cnt{margin-left:auto;background:var(--coral);color:var(--on);border-radius:9px;font-size:11.5px;font-weight:600;padding:0 6px;line-height:18px}
+.railfoot{margin-top:auto;padding:10px;font-size:12.5px;color:var(--dim)}
+main{padding:14px max(2.5vw,16px,env(safe-area-inset-right,0px)) 48px max(2.5vw,16px,env(safe-area-inset-left,0px))}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding-bottom:14px;border-bottom:1px solid var(--line);margin-bottom:16px}
+.top h1{font-size:clamp(22px,2.4vw,30px);letter-spacing:-.02em;line-height:1.1;margin:0;flex:1 1 260px}
+.top h1 small{display:block;font-size:13.5px;letter-spacing:0;font-weight:400;color:var(--mut);margin-top:5px}
+.ctl{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--panel);border-radius:7px;padding:6px 10px;font-size:13px;min-height:34px;color:var(--ink);white-space:nowrap}
+.ctl:hover{border-color:var(--mut)}
+select.ctl{max-width:230px}
+.stop{border-color:color-mix(in srgb,var(--coral) 50%,var(--line));color:var(--coral);font-weight:600}
+.stop[aria-pressed=true]{background:var(--coral);color:var(--on)}
+.mode{font-size:12.5px;color:var(--mut);display:inline-flex;align-items:center;gap:6px}
+.pulse{width:7px;height:7px;border-radius:50%;background:var(--amber)}
+.mode.live .pulse{background:var(--emer)}
+.banner{border:1px solid color-mix(in srgb,var(--coral) 45%,var(--line));background:color-mix(in srgb,var(--coral) 9%,var(--panel));color:var(--ink);border-radius:8px;padding:10px 12px;margin-bottom:14px;font-size:13.5px}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(12,minmax(0,1fr))}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow-wrap:anywhere}
+.disc{overflow-wrap:anywhere}
+.card>h2{font-size:14.5px;font-weight:600;margin:0 0 10px;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
+.card>h2 .s{font-weight:400;font-size:13px;color:var(--mut)}
+.card>h2 .r{margin-left:auto;font-weight:400;font-size:13px}
+.c12{grid-column:span 12}.c8{grid-column:span 8}.c7{grid-column:span 7}.c6{grid-column:span 6}.c5{grid-column:span 5}.c4{grid-column:span 4}.c3{grid-column:span 3}
+.bd{display:inline-block;font-size:12px;font-weight:500;border-radius:5px;padding:1px 7px;white-space:nowrap;line-height:18px}
+.c-emer{color:var(--emer);background:color-mix(in srgb,var(--emer) 13%,transparent)}
+.c-blue{color:var(--blue);background:color-mix(in srgb,var(--blue) 13%,transparent)}
+.c-vio{color:var(--vio);background:color-mix(in srgb,var(--vio) 14%,transparent)}
+.c-coral{color:var(--coral);background:color-mix(in srgb,var(--coral) 13%,transparent)}
+.c-amber{color:var(--amber);background:color-mix(in srgb,var(--amber) 15%,transparent)}
+.c-dim{color:var(--mut);background:var(--raise)}
+.mut{color:var(--mut)}.small{font-size:13px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(10em,1fr));gap:0}
+.kpi{padding:4px 14px 6px;border-left:1px solid var(--line)}
+.kpi:first-child{border-left:0;padding-left:0}
+.kpi b{display:block;font-size:28px;font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1.2}
+.kpi span{font-size:13px;color:var(--mut)}
+.pipe{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:4px}
+.stg{border:1px solid var(--line);border-radius:7px;padding:8px 8px 7px;background:var(--bg);font-size:12.5px;color:var(--mut);position:relative}
+.stg b{display:block;color:var(--ink);font-size:17px;font-weight:600;font-variant-numeric:tabular-nums}
+.stg.done{border-color:color-mix(in srgb,var(--emer) 45%,var(--line))}
+.stg.wait{border-color:var(--coral);color:var(--ink)}
+.stg.wait::after{content:"";position:absolute;top:7px;right:7px;width:7px;height:7px;border-radius:50%;background:var(--coral)}
+@media(prefers-reduced-motion:no-preference){.stg.wait::after{animation:bl 1.6s ease-in-out infinite}}
+@keyframes bl{50%{opacity:.25}}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:start;padding:10px 0;border-top:1px solid var(--line)}
+.row:first-child{border-top:0;padding-top:2px}
+.row>.bd{justify-self:start}
+#tdetail .dl{grid-template-columns:minmax(0,1fr)}
+#tdetail .dl dt{margin-top:6px;font-size:12.5px}
+.row p{margin:3px 0 0;font-size:13px;color:var(--mut)}
+.btns{display:flex;gap:6px;flex-wrap:wrap}
+.b{border:1px solid var(--line);background:var(--raise);border-radius:7px;padding:7px 12px;min-height:36px;font-size:13.5px}
+.b:hover{border-color:var(--mut)}
+.b.p{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:500}
+.b.ok{background:var(--emer);color:var(--on);border-color:var(--emer);font-weight:600}
+.b.no{color:var(--coral)}
+.b:disabled{opacity:.45;cursor:not-allowed}
+.feed{list-style:none;margin:0;padding:0}
+.feed li{display:grid;grid-template-columns:118px minmax(0,1fr);gap:4px 10px;padding:8px 0;border-top:1px solid var(--line);font-size:13.5px}
+.feed li:first-child{border-top:0}
+.ag{font-weight:600;font-size:13px}
+.feed .when{font-size:12px;color:var(--dim)}
+.list{list-style:none;margin:0;padding:0}
+.list li{border-top:1px solid var(--line)}
+.list li:first-child{border-top:0}
+.it{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;width:100%;text-align:left;background:none;border:0;padding:9px 6px;align-items:center;border-radius:6px}
+.it:hover{background:var(--raise)}
+.it[aria-current=true]{background:var(--raise);box-shadow:inset 2px 0 0 var(--vio)}
+.it.role{grid-template-columns:150px minmax(0,1fr) auto}
+td.mono{white-space:nowrap}
+.code{font-family:"JetBrains Mono",monospace;font-size:12px;color:var(--mut)}
+.fig{position:relative;min-height:380px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linejoin:round;font-family:Inter,sans-serif}
+.nd{cursor:pointer;outline:none}
+.nd:focus-visible .hit,.nd.sel .hit{stroke:var(--ink);stroke-width:1.6}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;color:var(--mut);margin-top:8px}
+.sw{display:inline-block;width:14px;height:0;border-top:2px solid;vertical-align:middle;margin-right:5px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.chip{border:1px solid var(--line);background:none;border-radius:99px;padding:4px 11px;font-size:13px;color:var(--mut);min-height:32px}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.dl{display:grid;grid-template-columns:130px minmax(0,1fr);gap:6px 12px;margin:10px 0;font-size:13.5px}
+.dl dt{color:var(--mut)}.dl dd{margin:0}
+.quote{border-left:2px solid var(--emer);padding:2px 0 2px 10px;margin:6px 0;font-size:13.5px}
+.quote.no{border-color:var(--coral)}
+pre{margin:6px 0 0;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:10px;font:12px/1.5 "JetBrains Mono",monospace;overflow-x:auto;white-space:pre}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th{text-align:left;font-weight:500;color:var(--mut);font-size:12.5px;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+.bar{height:6px;border-radius:3px;background:var(--raise);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--blue)}
+.stack{display:flex;height:12px;border-radius:3px;overflow:hidden;background:var(--raise)}
+.stack i{display:block;height:100%}
+.empty{border:1px dashed var(--line);border-radius:8px;padding:14px;color:var(--mut);font-size:13.5px}
+.empty b{color:var(--ink);font-weight:600;display:block;margin-bottom:2px}
+.ladder{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:8px 0 4px}
+.ladder div{font-size:12px;color:var(--mut);border-top:3px solid var(--line);padding-top:5px}
+.ladder div.on{border-color:var(--blue);color:var(--ink)}
+.ladder div.ok{border-color:var(--emer);color:var(--ink)}
+.disc{border:1px solid var(--line);border-radius:10px;padding:14px;background:var(--panel);margin-bottom:10px}
+.disc h3{margin:0;font-size:15.5px;line-height:1.35;font-weight:600}
+.dh{display:flex;gap:8px;align-items:flex-start}
+.dh h3{flex:1}
+.star{border:0;background:none;font-size:18px;line-height:1;color:var(--dim);padding:4px;min-width:32px;min-height:32px}
+.star[aria-pressed=true]{color:var(--amber)}
+.inp{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:9px 11px;font-size:16px}
+textarea.inp{min-height:96px;resize:vertical}
+label.f{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
+.tog{width:44px;height:26px;border-radius:13px;border:1px solid var(--line);background:var(--raise);position:relative;flex:none}
+.tog::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:var(--mut);transition:left .15s}
+.tog[aria-pressed=true]{background:var(--emer);border-color:var(--emer)}
+.tog[aria-pressed=true]::after{left:21px;background:var(--on)}
+.tog:disabled{opacity:.5;cursor:not-allowed}
+.setting{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line);font-size:13.5px}
+.setting:first-of-type{border-top:0}
+.setting small{display:block;color:var(--mut);font-size:12.5px}
+.capl{display:flex;flex-wrap:wrap;gap:5px}
+.cap{font:12px "JetBrains Mono",monospace;border:1px solid var(--line);border-radius:5px;padding:1px 6px;color:var(--mut);overflow-wrap:anywhere}
+.toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:9px 14px;border-radius:8px;font-size:13.5px;z-index:20;max-width:calc(100% - 32px)}
+.tabbar,.sheet{display:none}
+@media(max-width:1180px){.c8,.c7,.c6,.c5,.c4,.c3{grid-column:span 12}.pipe{grid-template-columns:repeat(5,minmax(0,1fr))}}
+@media(min-width:761px) and (max-width:1180px){.app{grid-template-columns:64px minmax(0,1fr)}.rail .lbl,.grp,.railfoot,.brand span{display:none}.nav{justify-content:center;position:relative}.nav .cnt{position:absolute;top:2px;right:4px}.c6.t6,.c4.t6{grid-column:span 6}}
+@media(max-width:760px){
+.app{grid-template-columns:minmax(0,1fr)}
+.rail{display:none}
+main{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px))}
+.tabbar{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));position:fixed;left:0;right:0;bottom:0;z-index:10;background:var(--panel);border-top:1px solid var(--line);padding:4px max(4px,env(safe-area-inset-left,0px)) calc(4px + env(safe-area-inset-bottom,0px)) max(4px,env(safe-area-inset-right,0px))}
+.tabbar button{background:none;border:0;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;color:var(--mut);min-height:52px;padding:6px 0;position:relative}
+.tabbar button[aria-current=true]{color:var(--ink)}
+.tabbar svg{width:21px;height:21px}
+.tabbar .cnt{position:absolute;top:3px;left:calc(50% + 5px);margin:0}
+.sheet.open{display:grid;position:fixed;left:8px;right:8px;bottom:calc(68px + env(safe-area-inset-bottom,0px));z-index:11;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.top h1{flex-basis:100%}
+.pipe{grid-template-columns:repeat(5,minmax(0,1fr))}
+.stg{padding:6px 5px;font-size:11.5px}
+.kpi{padding:6px 10px 6px 0;border-left:0;border-top:1px solid var(--line)}
+.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+.feed li{grid-template-columns:minmax(0,1fr)}
+.dl{grid-template-columns:minmax(0,1fr)}.dl dt{margin-top:4px}
+.row{grid-template-columns:minmax(0,1fr)}
+table.st thead{display:none}.it.role{grid-template-columns:minmax(0,1fr) auto}.it.role>span:nth-child(2){grid-column:1/-1;grid-row:2}table.st tr{display:grid;padding:8px 0;border-bottom:1px solid var(--line)}table.st td{border:0;padding:3px 0;display:flex;gap:10px;justify-content:space-between}table.st td::before{content:attr(data-l);color:var(--mut);font-size:12.5px;flex:none}
+}
+</style>
+
+<div class="app">
+  <nav class="rail" aria-label="Modules">
+    <div class="brand"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M13 21V13M13 13 6.5 7M13 13l6.5-6" stroke="currentColor" stroke-width="1.7" fill="none"/><circle cx="13" cy="21" r="3" fill="var(--emer)"/><circle cx="6.5" cy="6.5" r="2.6" fill="var(--vio)"/><circle cx="19.5" cy="6.5" r="2.6" fill="none" stroke="var(--blue)" stroke-width="1.7"/></svg><span>Invention OS</span></div>
+    <div id="railnav"></div>
+    <div class="railfoot" id="railfoot"></div>
+  </nav>
+  <main>
+    <div class="top">
+      <h1 id="ttl"></h1>
+      <span class="mode" id="mode"><span class="pulse"></span><span id="modetx"></span></span>
+      <select class="ctl" id="msel" aria-label="Mission"></select>
+      <button class="ctl" id="theme" aria-label="Colour theme"></button>
+      <button class="ctl stop" id="stop" aria-pressed="false">Emergency stop</button>
+    </div>
+    <div id="banner"></div>
+    <div id="view"></div>
+  </main>
+</div>
+<nav class="tabbar" id="tabbar" aria-label="Modules"></nav>
+<div class="sheet" id="sheet"></div>
+<div class="toast" id="toast" hidden></div>
+<script type="application/json" id="fixture">__FIXTURE__</script>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const P=(d,extra='')=>`<svg viewBox="0 0 24 24" aria-hidden="true" ${extra}><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${d}</g></svg>`;
+const IC={
+command:'<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
+missions:'<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1" fill="currentColor"/>',
+discoveries:'<path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/><circle cx="12" cy="12" r="3"/>',
+tree:'<circle cx="12" cy="19.5" r="2"/><circle cx="5" cy="5" r="2"/><circle cx="12" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><path d="M12 17.5V12M12 12 5 7M12 12V7M12 12l7-5"/>',
+agents:'<circle cx="12" cy="5" r="2.2"/><circle cx="5" cy="17" r="2.2"/><circle cx="19" cy="17" r="2.2"/><path d="M10.9 7 6.1 15M13.1 7l4.8 8M7.2 17h9.6"/>',
+experiments:'<path d="M9 3h6M10 3v6L4.6 18.6A1.6 1.6 0 0 0 6 21h12a1.6 1.6 0 0 0 1.4-2.4L14 9V3M7.2 15h9.6"/>',
+radar:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12 18 6"/><circle cx="15.5" cy="9.5" r="1" fill="currentColor"/>',
+vault:'<ellipse cx="12" cy="5.5" rx="8" ry="2.5"/><path d="M4 5.5v13c0 1.4 3.6 2.5 8 2.5s8-1.1 8-2.5v-13M4 12c0 1.4 3.6 2.5 8 2.5s8-1.1 8-2.5"/>',
+evolution:'<path d="M4 18c4 0 4-12 8-12s4 12 8 12"/><path d="M17 6h3v3"/><path d="M20 6l-4 4"/>',
+projects:'<rect x="3" y="4" width="8" height="7" rx="1.5"/><rect x="13" y="4" width="8" height="7" rx="1.5"/><rect x="8" y="14" width="8" height="7" rx="1.5"/><path d="M7 11v1.5h10V11M12 12.5V14"/>',
+controls:'<path d="M5 4v6M5 14v6M12 4v3M12 11v9M19 4v9M19 17v3"/><circle cx="5" cy="12" r="2"/><circle cx="12" cy="9" r="2"/><circle cx="19" cy="15" r="2"/>',
+more:'<circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/>'};
+const MODS=[
+['command','Command Center','Overview','Everything happening across the lab right now'],
+['missions','Mission Control','Overview','Problems the lab is working on, their rules, budget and history'],
+['discoveries','Discoveries','Overview','Findings backed by evidence the engine fetched or measured itself'],
+['tree','Invention Tree','Research','How ideas were proposed, attacked, blocked, evolved and tested'],
+['agents','Agent Laboratory','Research','The 12 roles, what each one actually did, and how they hand work to each other'],
+['experiments','Experiment Lab','Research','Plans, code, thresholds fixed in advance, and results'],
+['radar','Technology Radar','Research','Sources the lab has read or is allowed to read, and what it still needs to find'],
+['vault','Knowledge Vault','Memory','Every claim, failure and cycle record, permanently'],
+['evolution','System Evolution','Memory','Which methods produce verified results, and changes the lab proposes to itself'],
+['projects','Project Hub','Lab','Existing projects the lab may inspect, read-only'],
+['controls','Controls','Lab','Permissions, budget, approvals, schedule and the emergency stop']];
+const TABS=['command','missions','tree','discoveries'];
+const ST={verified:['Verified','emer'],assumption:['Assumption','blue'],refuted:['Refuted','coral'],speculation:['Speculation','vio'],hypothesis:['Hypothesis','vio'],
+proposed:['Proposed','vio'],testing:['Testing','amber'],feasible:['Feasible','blue'],validated:['Validated','emer'],rejected:['Rejected','coral'],blocked:['Blocked','coral'],infeasible:['Infeasible','coral'],
+awaiting_approval:['Needs you','coral'],ready:['Approved, queued','blue'],running:['Running','blue'],passed:['Passed','emer'],failed:['Failed','coral'],cancelled:['Cancelled','dim'],
+pending:['Pending','amber'],approved:['Approved','emer'],denied:['Denied','coral'],active:['Active','emer'],paused:['Paused','amber'],solved:['Solved','emer'],
+open:['Open','amber'],resolved:['Resolved','emer'],unresolvable:['Unresolvable','coral'],trial:['On trial','blue'],adopted:['Adopted','emer'],reverted:['Reverted','coral'],
+done:['Done','emer'],deferred:['Deferred','amber']};
+const bd=s=>{const t=ST[s]||[String(s||'unknown').replace(/_/g,' '),'dim'];return `<span class="bd c-${t[1]}">${esc(t[0])}</span>`};
+const col=s=>`var(--${(ST[s]||['','dim'])[1]==='dim'?'mut':(ST[s]||['','dim'])[1]})`;
+const ROLES={
+chief_scientist:['Chief Scientist','Turns the problem into research questions, picks what to investigate, judges debates on evidence.','analyze, debate verdicts'],
+explorer:['Explorer','Finds unfamiliar technologies, papers and repos; inspects your existing projects read-only.','inspectProjects'],
+protocol_researcher:['Protocol Researcher','Reads official docs and specs, extracts atomic claims with verbatim quotes.','research, verifyClaimAtUrl'],
+inventor:['Inventor','Generates unconventional, concrete mechanisms that name the capabilities they need. Rebuts critiques.','ideate, debate rebuttal'],
+cross_domain:['Cross-Domain','Transplants mechanisms from unrelated fields, naming the source analogy. Works blind to the Inventor.','ideate'],
+devils_advocate:["Devil's Advocate",'Tries to disprove every hypothesis: hidden assumptions, limits, cost, policy.','debate'],
+economist:['Economist','Rates cost, effort, feasibility and impact on 1 to 5 scales with a rationale. Never gives probabilities.','score'],
+evolution:['Evolution','Mutates survivors to fix critiques and crosses niches. Lineage chosen by UCT, diversity kept by MAP-Elites.','evolve'],
+experimenter:['Experimenter','Designs one-metric experiments with a control and a threshold fixed before running.','planExperiments'],
+engineer:['Engineer','Writes the smallest runnable prototype for a hypothesis.','defined, not called yet'],
+memory:['Memory','Compresses each cycle into a record: what was learned, what failed, next questions. Suppresses repeats.','consolidate, admit'],
+supervisor:['Supervisor','Budget gate on every model call, feasibility proofs, approvals, notifications, method reviews.','feasibility, notify, reviewMethods']};
+const ROLE_ORDER=['chief_scientist','explorer','protocol_researcher','inventor','cross_domain','devils_advocate','economist','evolution','experimenter','engineer','memory','supervisor'];
+const LINKS=[['chief_scientist','protocol_researcher','del','assigns research questions'],['explorer','protocol_researcher','del','project repos to read'],['protocol_researcher','inventor','ev','verified claims'],['protocol_researcher','cross_domain','ev','verified claims'],['inventor','cross_domain','comp','generate independently'],['devils_advocate','inventor','chal','attacks, gets rebuttals'],['devils_advocate','cross_domain','chal','attacks'],['devils_advocate','chief_scientist','ev','critiques to judge'],['supervisor','inventor','chal','feasibility proofs'],['supervisor','cross_domain','chal','feasibility proofs'],['economist','evolution','ev','scores'],['chief_scientist','evolution','del','survivors'],['evolution','experimenter','del','best lineages'],['experimenter','engineer','del','prototype spec (planned)'],['experimenter','supervisor','del','approval gate'],['memory','chief_scientist','ev','cycle record, next questions'],['supervisor','memory','ev','method review']];
+const LC={del:'var(--blue)',ev:'var(--emer)',chal:'var(--coral)',comp:'var(--vio)'};
+
+/* ---------- state ---------- */
+let S=null,LIVE=false,MID=null,cur='command';
+const FIX=JSON.parse($('fixture').textContent);
+const ui={hyp:null,exp:null,agent:'devils_advocate',claim:null,src:0,evi:true,col:new Set(),vtab:'claims',vq:'',cmp:[],dfilter:'all'};
+let D={};
+const store={get(k,d){try{const v=localStorage.getItem('ios.'+k);return v?JSON.parse(v):d}catch{return d}},set(k,v){try{localStorage.setItem('ios.'+k,JSON.stringify(v))}catch{}}};
+let marks=store.get('marks',[]);
+function derive(){
+ const H=S.hypotheses||[],C=S.claims||[],X=S.experiments||[],SRC=S.sources||[];
+ D={H,C,X,SRC,hn:{},cn:{},xn:{},sn:{},hy:{},cl:{},ex:{},so:{}};
+ H.forEach((h,i)=>{D.hn[h.id]='H'+(i+1);D.hy[h.id]=h});
+ C.forEach((c,i)=>{D.cn[c.id]='C'+(i+1);D.cl[c.id]=c});
+ X.forEach((x,i)=>{D.xn[x.id]='X'+(i+1);D.ex[x.id]=x});
+ SRC.forEach((s,i)=>{D.sn[s.id]='S'+(i+1);D.so[s.id]=s});
+ const m=S.mission;const nodes=[{id:m.id,type:'problem',label:m.title,status:m.status}],edges=[];
+ H.forEach(h=>{nodes.push({id:h.id,type:'hypothesis',label:h.title,status:h.status,gen:h.generation||0});
+  if(h.parent_ids?.length)h.parent_ids.forEach(p=>edges.push({from:p,to:h.id,type:h.parent_ids.length>1?'crossover':'mutation'}));else edges.push({from:m.id,to:h.id,type:'proposed'});
+  (h.required_capabilities||[]).forEach(cap=>C.filter(c=>c.capability===cap).forEach(c=>edges.push({from:c.id,to:h.id,type:(c.effect==='forbids'||c.status==='refuted')?'contradicts':'supports'})))});
+ const used=new Set(edges.map(e=>e.from));C.forEach(c=>{if(used.has(c.id))nodes.push({id:c.id,type:'evidence',label:c.text,status:c.status})});
+ X.forEach(x=>{nodes.push({id:x.id,type:'experiment',label:x.kind+': '+x.metric,status:x.status});edges.push({from:x.hypothesis_id,to:x.id,type:'tested_by'})});
+ D.tree={nodes,edges};
+ D.pending=(S.approvals||[]).filter(a=>a.status==='pending');
+ D.capH=cap=>H.filter(h=>(h.required_capabilities||[]).includes(cap));
+ if(!ui.hyp||!D.hy[ui.hyp])ui.hyp=(H.find(h=>h.status==='testing')||H[0]||{}).id;
+ if(!ui.exp||!D.ex[ui.exp])ui.exp=X[0]?.id;
+ if(!ui.claim||!D.cl[ui.claim])ui.claim=(C.find(c=>c.status==='verified')||C[0]||{}).id;
+}
+async function load(mid){
+ try{
+  const r=await fetch('api/state'+(mid?'?mission='+encodeURIComponent(mid):''),{credentials:'same-origin',headers:{accept:'application/json'}});
+  const ct=r.headers.get('content-type')||'';
+  if(!r.ok||!ct.includes('json'))throw 0;
+  const j=await r.json();if(!j||!Array.isArray(j.missions))throw 0;
+  S=j;LIVE=true;
+ }catch(e){if(!S||LIVE)S=JSON.parse(JSON.stringify(FIX));LIVE=false}
+ MID=S.mission?.id;derive();render();
+}
+async function act(path,body,demo,msg){
+ if(LIVE){try{const r=await fetch(path,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(body||{})});if(!r.ok)throw new Error(r.status);toast(msg||'Sent to the engine');await load(MID)}catch(e){toast('The engine refused it ('+e.message+')')}}
+ else{demo&&demo();derive();render();toast('Demo data: nothing was sent to an engine')}
+}
+let tt;function toast(t){const el=$('toast');el.textContent=t;el.hidden=false;clearTimeout(tt);tt=setTimeout(()=>el.hidden=true,2600)}
+const ago=iso=>{if(!iso)return '';const d=new Date(iso);return isNaN(d)?'':d.toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})};
+const role=a=>(ROLES[a]||[a==='human'?'You':String(a).replace(/_/g,' ')])[0];
+const host=u=>{try{return new URL(u).hostname}catch{return u}};
+const empty=(t,d)=>`<div class="empty"><b>${t}</b>${d}</div>`;
+const hl=id=>`<button class="b" style="padding:2px 8px;min-height:26px" data-hyp="${id}">${D.hn[id]||'?'}</button>`;
+
+/* ---------- shell ---------- */
+function shell(){
+ const n=D.pending.length;
+ let g='';$('railnav').innerHTML=MODS.map(([k,name,grp])=>{const h=grp!==g?`<div class="grp">${grp}</div>`:'';g=grp;return h+`<button class="nav" data-v="${k}" aria-current="${k===cur}" title="${name}">${P(IC[k])}<span class="lbl">${name}</span>${k==='command'&&n?`<span class="cnt">${n}</span>`:''}</button>`}).join('');
+ $('tabbar').innerHTML=TABS.map(k=>{const m=MODS.find(x=>x[0]===k);return `<button data-v="${k}" aria-current="${k===cur}">${P(IC[k])}${m[1].split(' ')[0]}${k==='command'&&n?`<span class="cnt">${n}</span>`:''}</button>`}).join('')+`<button id="morebtn" aria-current="${!TABS.includes(cur)}">${P(IC.more)}More</button>`;
+ $('sheet').innerHTML=MODS.filter(m=>!TABS.includes(m[0])).map(([k,name])=>`<button class="nav" data-v="${k}" aria-current="${k===cur}">${P(IC[k])}${name}</button>`).join('');
+ const M=MODS.find(m=>m[0]===cur);
+ $('ttl').innerHTML=esc(M[1])+`<small>${esc(M[3])}</small>`;
+ $('msel').innerHTML=(S.missions||[]).map(m=>`<option value="${esc(m.id)}" ${m.id===MID?'selected':''}>${esc(m.title)}</option>`).join('')+`<option value="__new">+ New mission</option>`;
+ $('mode').className='mode'+(LIVE?' live':'');
+ $('modetx').textContent=LIVE?'Live from your engine':'Demo data: one offline engine cycle';
+ const stop=S.emergency_stop==='on';$('stop').setAttribute('aria-pressed',stop);$('stop').textContent=stop?'Stopped. Resume':'Emergency stop';
+ $('banner').innerHTML=stop?`<div class="banner"><b>Emergency stop is on.</b> No events are processed and no model is called until you resume.</div>`:'';
+ $('railfoot').innerHTML=`${(S.missions||[]).length} mission${(S.missions||[]).length===1?'':'s'} · cycle ${S.mission?.cycle??0}<br>Spent today $${(S.costs?.today?.usd??0).toFixed(2)} · ${S.costs?.today?.calls??0} model calls`;
+}
+function render(){
+ shell();
+ $('view').innerHTML=V[cur]();
+ ro.disconnect();document.querySelectorAll('.fig').forEach(f=>ro.observe(f));
+ drawAll();
+}
+const ro=new ResizeObserver(()=>drawAll());
+function drawAll(){document.querySelectorAll('.fig').forEach(f=>{const fn=DRAW[f.dataset.draw];fn&&fn(f)})}
+function go(k){if(!MODS.some(m=>m[0]===k))k='command';cur=k;$('sheet').classList.remove('open');render();scrollTo(0,0)}
+
+/* ---------- views ---------- */
+const V={};
+V.command=()=>{
+ const m=S.mission,M=S.metrics||{},X=D.X,H=D.H;
+ const cyc=m.cycle;const dec=(S.decisions||[]).filter(d=>d.cycle===cyc);
+ const cnt=(f)=>dec.filter(f).length;
+ const stages=[
+  ['Plan',cnt(d=>d.action==='analyze'||d.action==='start cycle'),'done'],
+  ['Verify',D.C.filter(c=>c.status==='verified').length,'done'],
+  ['Ideate',H.filter(h=>h.created_cycle===cyc&&!h.parent_ids?.length).length,'done'],
+  ['Feasibility',H.filter(h=>h.status==='blocked').length,'done'],
+  ['Debate',cnt(d=>/debate/.test(d.action)),'done'],
+  ['Evolve',H.filter(h=>h.parent_ids?.length&&h.created_cycle===cyc).length,'done'],
+  ['Design',X.length,'done'],
+  ['Approve',D.pending.length,D.pending.length?'wait':'done'],
+  ['Test',X.filter(x=>['passed','failed'].includes(x.status)).length,X.some(x=>x.status==='running')?'':'idle'],
+  ['Record',(S.history||[]).filter(h=>h.cycle===cyc).length,'done']];
+ const next=(S.events||[])[0];
+ return `<div class="grid">
+ <div class="card c12"><h2>Outcomes <span class="s">${esc(m.title)} · ideas generated are not counted</span></h2><div class="kpis">
+ ${[['Verified discoveries',M.verified_discoveries],['Experiments passed',M.experiments_passed],['Experiments failed',M.experiments_failed],['Working prototypes',M.prototypes],['Infeasibility proofs',M.infeasibility_proofs],['Spent',`$${(M.usd??0).toFixed(2)}`]].map(([n,v])=>`<div class="kpi"><b>${esc(v??0)}</b><span>${n}</span></div>`).join('')}</div></div>
+ <div class="card c12"><h2>Cycle ${cyc} <span class="s">${D.pending.length?'Waiting on you to approve experiments':'Running on schedule'}</span><span class="r mut">${next?`Next: ${esc(next.type)} ${ago(next.run_after)}`:'Nothing queued'}</span></h2>
+ <div class="pipe">${stages.map(([n,c,s])=>`<div class="stg ${s}"><b>${c}</b>${n}</div>`).join('')}</div></div>
+ <div class="card c7"><h2>Pending decisions <span class="s">${D.pending.length} waiting</span></h2>${D.pending.length?D.pending.map(a=>{const x=D.ex[a.target_id];return `<div class="row"><div><b>${esc(a.summary.split(':')[0])}</b> <span class="bd c-${a.kind==='experiment'?'blue':'vio'}">${esc(a.kind.replace(/_/g,' '))}</span><p>${esc(x?x.plan.split('\n')[0]:a.summary)}${x?` Threshold ${esc(x.success_threshold)} on ${esc(x.metric)}, in ${esc(x.environment)}.`:''}</p></div><div class="btns"><button class="b no" data-apr="${a.id}:0">Deny</button><button class="b ok" data-apr="${a.id}:1">Approve</button></div></div>`}).join(''):empty('Nothing needs you','The lab asks here before live tests, prototypes, paid services, production access or method changes.')}</div>
+ <div class="card c5"><h2>Agent activity <span class="s">latest first</span></h2><ul class="feed">${(S.decisions||[]).slice(0,7).map(d=>`<li><div><div class="ag">${esc(role(d.agent))}</div><div class="when">${ago(d.created_at)}</div></div><div><b style="font-weight:500">${esc(d.action)}</b><div class="mut small">${esc(d.rationale)}</div></div></li>`).join('')}</ul></div>
+ <div class="card c4 t6"><h2>Recent discoveries <a class="r" href="#discoveries">All</a></h2>${D.C.filter(c=>c.status==='verified').slice(0,3).map(c=>`<div class="row"><div>${esc(c.text)}<p>${esc(host(c.verify_url))} · ${D.cn[c.id]}</p></div></div>`).join('')||empty('None yet','')}</div>
+ <div class="card c4 t6"><h2>Experiments <a class="r" href="#experiments">Lab</a></h2>${X.map(x=>`<div class="row"><div>${esc(D.hy[x.hypothesis_id]?.title)}<p>${esc(x.kind)} · ${esc(x.metric)} ${esc(x.success_threshold)}</p></div>${bd(x.status)}</div>`).join('')||empty('No experiments yet','')}</div>
+ <div class="card c4"><h2>System health</h2>
+ ${[['Engine',S.emergency_stop==='on'?bd('paused'):bd('active')],['Mission',bd(m.status)],['Queued events',`${(S.events||[]).filter(e=>e.status==='pending').length} pending, ${(S.events||[]).filter(e=>e.status==='failed').length} failed`],['Scheduler','Every 15 min, Cloudflare cron'],['Model calls today',`${S.costs?.today?.calls??0} of ${m.policy?.budget?.maxModelCallsPerCycle??'?'} per cycle cap`],['Budget',`$${m.policy?.budget?.usdPerDay??0}/day, paid models refused`]].map(([a,b])=>`<div class="setting"><span>${a}</span><span>${b}</span></div>`).join('')}</div>
+ <div class="card c6"><h2>Connected projects <a class="r" href="#projects">Hub</a></h2>${(m.projects||[]).length?(m.projects).map(p=>`<div class="row"><div>${esc(p.name)}<p class="mono">${esc(p.repo)}</p></div></div>`).join(''):empty('No project connected to this mission','Telegram CRM and Najda are not linked yet. Add their repos in Project Hub and the Explorer reads them once, read-only.')}</div>
+ <div class="card c6"><h2>Research history</h2>${(S.history||[]).map(h=>`<div class="row"><div>Cycle ${h.cycle}: ${esc(h.summary)}${h.next_questions?.length?`<p>Next: ${h.next_questions.map(q=>esc(q.question||q)).join('; ')}</p>`:''}</div><span class="mut small">${ago(h.created_at)}</span></div>`).join('')||empty('No cycles recorded','')}</div>
+ </div>`;
+};
+V.missions=()=>{
+ const m=S.mission,p=m.policy||{},gaps=S.gaps||[];
+ return `<div class="grid">
+ <div class="card c8"><h2>${esc(m.title)} ${bd(m.status)}<span class="r mut">cycle ${m.cycle} · since ${ago(m.created_at)}</span></h2>
+ <p style="margin:0 0 12px;font-size:15px">${esc(m.problem)}</p>
+ <div class="btns" style="margin-bottom:12px">${m.status==='paused'?`<button class="b ok" data-mact="resume">Resume</button>`:`<button class="b" data-mact="pause">Pause</button>`}<button class="b p" data-mact="cycle">Run a cycle now</button><button class="b no" data-mact="stopm" title="The engine has no per-mission stop yet; pause is the closest">Stop mission</button></div>
+ <dl class="dl"><dt>Constraints</dt><dd>${(m.constraints||[]).map(c=>`<div style="margin-bottom:4px">${esc(c)}</div>`).join('')}</dd>
+ <dt>Budget</dt><dd>$${p.budget?.usdPerCycle??0} per cycle, $${p.budget?.usdPerDay??0} per day, at most ${p.budget?.maxModelCallsPerCycle??'?'} model calls per cycle</dd>
+ <dt>Success criteria</dt><dd>Each experiment fixes its own metric and threshold before it runs. See the lab.</dd>
+ <dt>Research depth</dt><dd>${p.hypothesesPerCycle??'?'} hypotheses per cycle, ${p.debateRounds??'?'} debate round${p.debateRounds===1?'':'s'}, niches: ${(m.domains||[]).map(d=>`<span class="cap">${esc(d)}</span>`).join(' ')}</dd>
+ <dt>Needs approval</dt><dd>${(p.gatedExperimentKinds||[]).map(k=>`<span class="cap">${esc(k)} experiments</span>`).join(' ')} <span class="cap">paid services</span> <span class="cap">production access</span> <span class="cap">method changes</span></dd>
+ <dt>Forbidden</dt><dd class="capl">${(p.forbiddenCapabilities||[]).map(c=>`<span class="cap" style="color:var(--coral)">${esc(c)}</span>`).join('')}</dd>
+ <dt>Paid, blocked at $0</dt><dd class="capl">${(p.paidCapabilities||[]).map(c=>`<span class="cap" style="color:var(--amber)">${esc(c)}</span>`).join('')}</dd>
+ <dt>Schedule</dt><dd>Event-driven. A cron every 15 minutes processes due events only; no model is called when nothing is due.</dd></dl></div>
+ <div class="card c4"><h2>Research questions <span class="s">${gaps.filter(g=>g.status==='open').length} open</span></h2>${gaps.map(g=>`<div class="row"><div>${esc(g.question)}${g.capability?`<p class="mono">${esc(g.capability)}</p>`:''}</div>${bd(g.status)}</div>`).join('')}</div>
+ <div class="card c7" id="composer"><h2>New mission <span class="s">describe any problem; the Chief Scientist turns it into research questions on the first cycle</span></h2>
+ <label class="f" for="nm-t">Name</label><input class="inp" id="nm-t" placeholder="Cheaper live monitoring for the CRM">
+ <label class="f" for="nm-p">Problem, in plain words</label><textarea class="inp" id="nm-p" placeholder="What must be true when this is solved, and how will you know?"></textarea>
+ <label class="f" for="nm-c">Hard constraints, one per line</label><textarea class="inp" id="nm-c" style="min-height:70px">Budget is 0: anything paid is blocked unless approved.
+Existing projects are read-only.</textarea>
+ <div class="btns" style="margin-top:10px"><button class="b p" id="nm-go">Create mission</button><span class="mut small" style="align-self:center">Starts at $0, with live and prototype experiments gated.</span></div></div>
+ <div class="card c5"><h2>Mission history</h2><ul class="feed">${(S.decisions||[]).slice().reverse().map(d=>`<li><div><div class="ag">${esc(role(d.agent))}</div><div class="when">cycle ${d.cycle}</div></div><div>${esc(d.action)}<div class="mut small">${esc(d.rationale)}</div></div></li>`).join('')}</ul></div>
+ </div>`;
+};
+function discList(){
+ const out=[];
+ D.C.filter(c=>c.status==='verified').forEach(c=>out.push({id:c.id,kind:'claim',title:c.text,level:'verified',c}));
+ D.X.filter(x=>x.status==='passed').forEach(x=>out.push({id:x.id,kind:'exp',title:`${D.hy[x.hypothesis_id]?.title}: ${x.result}`,level:'passed',x}));
+ D.H.filter(h=>h.status==='blocked'&&h.proof?.length).forEach(h=>out.push({id:h.id,kind:'proof',title:`Ruled out: ${h.title}`,level:'blocked',h}));
+ return out;
+}
+function discCard(d,compact){
+ let what='',why='',ev='',conf='',apps='',val='',lim='',cost='',next='';
+ if(d.kind==='claim'){const c=d.c,hs=D.capH(c.capability);
+  why=c.effect==='forbids'?`Rules out any mechanism that needs <span class="cap">${esc(c.capability)}</span>.`:c.effect==='limits'?`Sets a hard limit on <span class="cap">${esc(c.capability)}</span>.`:`Makes <span class="cap">${esc(c.capability)}</span> usable.`;
+  ev=`<div class="quote">“${esc(c.quote)}”</div>${[...new Set((c.source_ids||[]).map(s=>D.so[s]?.url).filter(Boolean))].map(u=>({url:u})).map(s=>`<a href="${esc(s.url)}" rel="noopener">${esc(s.url)}</a>`).join('<br>')}`;
+  conf=`Verified: the quote was found in text the engine fetched itself. Not yet tested live.`;
+  apps=hs.length?hs.map(h=>`${hl(h.id)} ${esc(h.title)}`).join('<br>'):'No hypothesis uses it yet.';
+  const xs=D.X.filter(x=>hs.some(h=>h.id===x.hypothesis_id));val=xs.length?xs.map(x=>`${D.xn[x.id]} ${esc(x.kind)} ${bd(x.status)}`).join('<br>'):'None planned.';
+  const ls=D.C.filter(o=>o.id!==c.id&&o.capability===c.capability&&o.effect==='limits');lim=c.effect==='limits'?esc(c.text):ls.length?ls.map(o=>esc(o.text)).join('<br>'):'Only checked against documentation.';
+  const sc=hs.map(h=>h.scores).filter(s=>s&&s.cost);cost=sc.length?`Economist: cost ${sc[0].cost} of 5. ${esc(sc[0].rationale||'')}`:'Not estimated yet.';
+  const pa=D.pending.filter(a=>xs.some(x=>x.id===a.target_id));const og=(S.gaps||[]).filter(g=>g.status==='open'&&g.capability===c.capability);
+  next=pa.length?`Approve ${pa.length} pending experiment${pa.length>1?'s':''}.`:og.length?esc(og[0].question):'Use it in the next ideation round.';
+ }else if(d.kind==='exp'){const x=d.x;why='An experiment met a threshold fixed before it ran.';ev=`<pre>${esc(x.result)}</pre>`;conf=`Passed: ${esc(x.metric)} = ${esc(x.metric_value)} vs ${esc(x.success_threshold)}.`;apps=hl(x.hypothesis_id);val=`${esc(x.kind)} in ${esc(x.environment)}`;lim=x.kind==='live'?'Single run.':'Sandbox or simulation only, not yet live.';cost='See hypothesis scores.';next='Decide whether to take it live.';}
+ else{const h=d.h;why='Saves the lab from ever spending effort on it again unless the evidence changes.';ev=h.proof.map(p=>`<div class="quote no">${esc(p.claim_text)} <span class="mono mut">(${esc(p.reason)})</span></div>`).join('');conf='Deterministic proof: a verified forbidding claim or policy rule.';apps='Rejection memory blocks repeats.';val='No experiment needed.';lim='Reopens only if evidence about these capabilities changes.';cost='None.';next='None.';}
+ const on=marks.includes(d.id),cmp=ui.cmp.includes(d.id);
+ return `<div class="disc"><div class="dh">${bd(d.level)}<h3>${esc(d.title)}</h3><button class="star" data-mark="${d.id}" aria-pressed="${on}" aria-label="Bookmark">${on?'★':'☆'}</button></div>
+ <dl class="dl"><dt>Why it matters</dt><dd>${why}</dd><dt>Evidence</dt><dd>${ev}</dd><dt>Confidence</dt><dd>${conf}</dd>${compact?'':`<dt>Applications</dt><dd>${apps}</dd><dt>Validation</dt><dd>${val}</dd><dt>Limitations</dt><dd>${lim}</dd><dt>Cost</dt><dd>${cost}</dd><dt>Next</dt><dd>${next}</dd>`}</dl>
+ ${compact?'':`<div class="btns"><button class="b" data-cmp="${d.id}" aria-pressed="${cmp}">${cmp?'In comparison':'Compare'}</button><button class="b" data-tomission="${d.id}">Turn into a mission</button></div>`}</div>`;
+}
+V.discoveries=()=>{
+ const all=discList();const list=all.filter(d=>ui.dfilter==='all'||(ui.dfilter==='marked'?marks.includes(d.id):d.kind===ui.dfilter));
+ const cmp=ui.cmp.map(id=>all.find(d=>d.id===id)).filter(Boolean);
+ return `<div class="chips">${[['all','All '+all.length],['claim','Verified facts'],['exp','Passed experiments'],['proof','Ruled out'],['marked','Bookmarked']].map(([k,n])=>`<button class="chip" data-df="${k}" aria-pressed="${ui.dfilter===k}">${n}</button>`).join('')}</div>
+ ${cmp.length===2?`<div class="card" style="margin-bottom:12px"><h2>Comparing two discoveries <button class="b r" data-cmpclear>Clear</button></h2><div class="grid">${cmp.map(d=>`<div class="c6">${discCard(d,true)}</div>`).join('')}</div></div>`:cmp.length===1?`<div class="banner" style="border-color:var(--line);background:var(--panel)">Pick one more discovery to compare.</div>`:''}
+ <div class="grid">${list.map(d=>`<div class="c6">${discCard(d)}</div>`).join('')||`<div class="c12">${empty('Nothing here','Bookmark discoveries with the star.')}</div>`}</div>`;
+};
+V.tree=()=>{
+ const h=D.hy[ui.hyp];
+ return `<div class="grid"><div class="card c8"><h2>${esc(S.mission.title)} <span class="s">tap any node</span><span class="r"><button class="chip" id="evi" aria-pressed="${ui.evi}">Evidence</button></span></h2>
+ <div class="fig" data-draw="tree" id="treefig"></div>
+ <div class="legend"><span><i class="sw" style="border-color:var(--line)"></i>proposed / mutation</span><span><i class="sw" style="border-color:var(--vio);border-top-style:dashed"></i>crossover</span><span><i class="sw" style="border-color:var(--emer)"></i>supports</span><span><i class="sw" style="border-color:var(--coral)"></i>contradicts</span><span><i class="sw" style="border-color:var(--blue)"></i>tested by</span></div></div>
+ <div class="card c4" id="tdetail">${treeDetail()}</div>
+ <div class="card c12"><h2>Hypothesis explorer</h2><ul class="list">${D.H.map(x=>`<li><button class="it" data-hyp="${x.id}" aria-current="${x.id===ui.hyp}"><span class="code">${D.hn[x.id]}</span><span>${esc(x.title)}<span class="mut small" style="display:block">${esc(x.origin)} · ${esc(x.niche)}${x.cross_domain?` · from ${esc(x.cross_domain)}`:''}</span></span>${bd(x.status)}</button></li>`).join('')}</ul></div></div>`;
+};
+function treeDetail(){
+ const id=ui.sel||ui.hyp;const n=D.tree.nodes.find(x=>x.id===id);if(!n)return '';
+ if(n.type==='hypothesis'){const h=D.hy[id],xs=D.X.filter(x=>x.hypothesis_id===id),kids=D.H.filter(k=>k.parent_ids?.includes(id));
+  const crit=(S.decisions||[]).filter(d=>d.rationale?.startsWith(h.title+':'));
+  return `<div class="mut small">${D.hn[id]} · ${esc(h.origin)} · generation ${h.generation}</div><h2 style="margin:4px 0 6px;font-size:17px">${esc(h.title)}</h2>${bd(h.status)} <span class="mut small">${esc(h.status_reason||'')}</span>
+  <p style="font-size:14px">${esc(h.mechanism)}</p>
+  <dl class="dl"><dt>Needs</dt><dd>${(h.required_capabilities||[]).map(cap=>{const cs=D.C.filter(c=>c.capability===cap);const v=cs.find(c=>c.status==='verified');return `<div><span class="cap">${esc(cap)}</span> ${v?bd('verified'):cs.length?bd('assumption'):'<span class="bd c-dim">no evidence</span>'}</div>`}).join('')}</dd>
+  ${h.proof?.length?`<dt>Proof</dt><dd>${h.proof.map(p=>`<div class="quote no">${esc(p.claim_text)}</div>`).join('')}</dd>`:''}
+  ${crit.length?`<dt>Debate</dt><dd>${crit.map(d=>`${esc(role(d.agent))}: ${esc(d.action)}`).join('<br>')}</dd>`:''}
+  ${h.scores?.composite!=null?`<dt>Scores</dt><dd>feasibility ${h.scores.feasibility}/5 · impact ${h.scores.impact}/5 · cost ${h.scores.cost}/5<br><span class="mut small">${esc(h.scores.rationale||'')}</span></dd>`:''}
+  ${h.validation?.metric?`<dt>Validation</dt><dd>${esc(h.validation.metric)} ${esc(h.validation.successThreshold)} · ${esc(h.validation.method)}</dd>`:''}
+  <dt>Lineage</dt><dd>${h.parent_ids?.length?'From '+h.parent_ids.map(hl).join(' '):'Proposed from the problem'}${kids.length?'<br>Children '+kids.map(k=>hl(k.id)).join(' '):''}</dd>
+  ${xs.length?`<dt>Experiments</dt><dd>${xs.map(x=>`<a href="#experiments" data-exp="${x.id}">${D.xn[x.id]} ${esc(x.kind)}</a> ${bd(x.status)}`).join('<br>')}</dd>`:''}</dl>
+  ${kids.length||xs.length?`<button class="b" data-collapse="${id}">${ui.col.has(id)?'Expand branch':'Collapse branch'}</button>`:''}`;}
+ if(n.type==='evidence'){const c=D.cl[id];return `<div class="mut small">${D.cn[id]} · evidence · ${esc(c.effect)}</div><h2 style="margin:4px 0 6px;font-size:16px">${esc(c.text)}</h2>${bd(c.status)}${c.quote?`<div class="quote">“${esc(c.quote)}”</div>`:`<p class="mut small">No quote yet. Stays an assumption until a fetched source contains it.</p>`}<p class="small"><a href="${esc(c.verify_url)}" rel="noopener">${esc(c.verify_url)}</a></p><dl class="dl"><dt>Used by</dt><dd>${D.capH(c.capability).map(h=>hl(h.id)).join(' ')}</dd></dl>`;}
+ if(n.type==='experiment'){const x=D.ex[id];return `<div class="mut small">${D.xn[id]} · experiment</div><h2 style="margin:4px 0 6px;font-size:16px">${esc(x.plan.split('\n')[0])}</h2>${bd(x.status)}<dl class="dl"><dt>Metric</dt><dd>${esc(x.metric)} ${esc(x.success_threshold)}</dd><dt>Where</dt><dd>${esc(x.environment)}</dd></dl><a href="#experiments" data-exp="${x.id}">Open in the lab</a>`;}
+ return `<div class="mut small">Problem</div><h2 style="margin:4px 0 6px;font-size:17px">${esc(S.mission.title)}</h2><p class="small">${esc(S.mission.problem)}</p>`;
+}
+V.agents=()=>{
+ const a=ui.agent,R=ROLES[a],dec=(S.decisions||[]).filter(d=>d.agent===a);
+ const own=D.H.filter(h=>h.origin.startsWith(a+':'));
+ return `<div class="grid"><div class="card c7"><h2>Intelligence network <span class="s">who hands work to whom in a cycle</span></h2><div class="fig" data-draw="net" style="min-height:420px"></div>
+ <div class="legend"><span><i class="sw" style="border-color:var(--blue)"></i>delegates</span><span><i class="sw" style="border-color:var(--emer)"></i>passes evidence</span><span><i class="sw" style="border-color:var(--coral)"></i>challenges</span><span><i class="sw" style="border-color:var(--vio);border-top-style:dashed"></i>competes</span><span>Node size: actions this mission</span></div></div>
+ <div class="card c5"><h2>${esc(R[0])} ${a==='engineer'?'<span class="bd c-amber">Not called yet</span>':''}</h2><p style="margin:0 0 8px">${esc(R[1])}</p>
+ <dl class="dl"><dt>Backend</dt><dd class="mono">${esc(R[2])}</dd><dt>Model</dt><dd>${a==='supervisor'?'Deterministic code, no model for feasibility':'Default route (Workers AI). Per-role routes come from ROLE_ROUTES.'}</dd>
+ <dt>Works with</dt><dd>${LINKS.filter(l=>l[0]===a||l[1]===a).map(l=>`${esc(ROLES[l[0]===a?l[1]:l[0]][0])} <span class="mut small">(${esc(l[3])})</span>`).join('<br>')}</dd>
+ ${own.length?`<dt>Contributions</dt><dd>${own.map(h=>`${hl(h.id)} ${bd(h.status)}`).join(' ')}</dd>`:''}</dl>
+ <h2 style="font-size:14px;margin:14px 0 4px">Recorded actions <span class="s mut" style="font-weight:400">${dec.length}</span></h2>${dec.length?`<ul class="feed">${dec.map(d=>`<li><div class="when">cycle ${d.cycle}</div><div>${esc(d.action)}<div class="mut small">${esc(d.rationale)}</div></div></li>`).join('')}</ul>`:empty('No recorded actions yet',a==='engineer'?'The role is defined but the engine never calls it. Prototype code currently comes from the Experimenter.':'This role works inside other steps without logging its own decisions yet.')}
+ <h2 style="font-size:14px;margin:14px 0 4px">Performance history</h2>${own.length?`<div class="stack" title="share of its hypotheses by status">${own.map(h=>`<i style="flex:1;background:${col(h.status)}"></i>`).join('')}</div><p class="mut small">${own.filter(h=>!['blocked','rejected'].includes(h.status)).length} of ${own.length} of its ideas are still alive.</p>`:empty('Not tracked for this role yet','Per-role outcome history needs a few cycles of data.')}</div>
+ <div class="card c12"><h2>All roles</h2><ul class="list">${ROLE_ORDER.map(k=>{const n=(S.decisions||[]).filter(d=>d.agent===k).length;return `<li><button class="it role" data-agent="${k}" aria-current="${k===a}"><b style="font-weight:600">${esc(ROLES[k][0])}</b><span class="mut small">${esc(ROLES[k][1])}</span><span class="mut small">${k==='engineer'?'unused':n+' actions'}</span></button></li>`}).join('')}</ul></div></div>`;
+};
+V.experiments=()=>{
+ const x=D.ex[ui.exp];
+ if(!x)return empty('No experiments yet','The Experimenter designs them after a hypothesis survives debate.');
+ const h=D.hy[x.hypothesis_id],art=(S.artifacts||[]).find(a=>a.name===x.id+'.txt');
+ const lv=x.status==='passed'?(x.kind==='live'?4:3):x.status==='running'||x.status==='ready'?2:1;
+ const ctrl=(x.plan.split('\n').find(l=>/^Control:/i.test(l))||'').replace(/^Control:\s*/i,'');
+ return `<div class="grid"><div class="card c4"><h2>Experiments <span class="s">${D.X.length}</span></h2><ul class="list">${D.X.map(e=>`<li><button class="it" data-exp="${e.id}" aria-current="${e.id===ui.exp}"><span class="code">${D.xn[e.id]}</span><span>${esc(D.hy[e.hypothesis_id]?.title)}<span class="mut small" style="display:block">${esc(e.kind)} · ${esc(e.environment)}</span></span>${bd(e.status)}</button></li>`).join('')}</ul>
+ <h2 style="margin-top:16px">Side by side</h2><div class="scroll"><table><thead><tr><th>Id</th><th>Kind</th><th>Metric</th><th>Threshold</th><th>Value</th></tr></thead><tbody>${D.X.map(e=>`<tr><td class="mono">${D.xn[e.id]}</td><td>${esc(e.kind)}</td><td>${esc(e.metric)}</td><td class="mono">${esc(e.success_threshold)}</td><td class="mono">${e.metric_value??'—'}</td></tr>`).join('')}</tbody></table></div></div>
+ <div class="card c8"><h2>${D.xn[x.id]} ${esc(x.plan.split('\n')[0])} ${bd(x.status)}</h2>
+ <div class="ladder">${['Idea','Planned','Run in sandbox','Verified live'].map((n,i)=>`<div class="${i+1<lv?'ok':i+1===lv?'on':''}">${n}</div>`).join('')}</div>
+ <p class="mut small" style="margin:2px 0 10px">${x.kind==='prototype'||x.kind==='simulation'?'A sandbox or simulation result is labelled simulated and never shown as a verified discovery until tested live.':x.kind==='desk'?'Desk study: theoretical until tested.':'Live test in an authorised environment.'}</p>
+ <dl class="dl"><dt>Tests</dt><dd>${hl(x.hypothesis_id)} ${esc(h?.title)}</dd><dt>Primary metric</dt><dd>${esc(x.metric)}</dd><dt>Threshold</dt><dd class="mono">${esc(x.success_threshold)} <span class="mut" style="font-family:Inter">fixed before running</span></dd>${ctrl?`<dt>Control</dt><dd>${esc(ctrl)}</dd>`:''}<dt>Environment</dt><dd>${esc(x.environment)}</dd>
+ <dt>Result</dt><dd>${x.result?esc(x.result)+(x.metric_value!=null?` (${x.metric_value})`:''):'<span class="mut">Not run. '+(x.status==='awaiting_approval'?'Waiting for your approval.':'Queued.')+'</span>'}</dd>
+ <dt>Failure analysis</dt><dd class="mut">${x.status==='failed'?esc(x.result):'Written here by the Memory agent if it fails, and the idea is then blocked from returning without new evidence.'}</dd></dl>
+ ${x.status==='awaiting_approval'?`<div class="btns" style="margin:8px 0 12px"><button class="b no" data-apr="${x.approval_id}:0">Deny</button><button class="b ok" data-apr="${x.approval_id}:1">Approve this experiment</button></div>`:''}
+ ${art?`<h2 style="font-size:14px;margin:12px 0 0">Prototype code <span class="s">${esc(art.name)}</span></h2><pre>${esc(art.content)}</pre>`:''}
+ <h2 style="font-size:14px;margin:14px 0 4px">Reproduce</h2><p class="small" style="margin:0">Approved prototypes are pulled from <span class="mono">/api/experiments/ready</span> and run by <span class="mono">scripts/run-prototypes.ts</span> on a disposable GitHub Actions machine: separate process, empty environment, memory cap, timeout. The run URL is stored as the evidence source.</p>
+ <pre>ENGINE_URL=… ENGINE_TOKEN=… npm run prototypes</pre></div></div>`;
+};
+V.radar=()=>{
+ const s=D.SRC[ui.src]||D.SRC[0];const gaps=(S.gaps||[]).filter(g=>g.status==='open');
+ const linked=s?D.C.filter(c=>(c.source_ids||[]).includes(s.id)):[];
+ return `<div class="grid"><div class="card c7"><h2>Source radar <span class="s">${D.SRC.length} sources, by documentation area and how far each got</span></h2><div class="fig" data-draw="radar" style="min-height:400px"></div>
+ <div class="legend"><span>Inner ring: quoted in a verified claim</span><span>Middle: fetched</span><span>Outer: queued seed, not fetched yet</span></div></div>
+ <div class="card c5">${s?`<h2>${D.sn[s.id]} ${esc(host(s.url))} <span class="bd c-${s.kind==='seed'?'dim':'blue'}">${esc(s.kind)}</span></h2><p class="small"><a href="${esc(s.url)}" rel="noopener">${esc(s.url)}</a></p>${s.excerpt?`<div class="quote">${esc(s.excerpt)}</div>`:''}<dl class="dl"><dt>Feeds</dt><dd>${linked.length?linked.map(c=>`${D.cn[c.id]} ${esc(c.text)} ${bd(c.status)}`).join('<br>'):'No claim yet'}</dd><dt>Retrieved</dt><dd>${ago(s.retrieved_at)}</dd></dl>`:''}
+ <h2 style="font-size:14px;margin:14px 0 6px">Still looking for</h2>${gaps.map(g=>`<div class="row"><div class="small">${esc(g.question)}</div></div>`).join('')}
+ <h2 style="font-size:14px;margin:14px 0 6px">Allowed to read</h2><div class="capl">${(S.mission.policy?.fetchAllowlist||[]).map(d=>`<span class="cap">${esc(d)}</span>`).join('')}</div>
+ <p class="mut small">Papers (arXiv), GitHub repos and patents appear here as the Explorer finds them. Patent search is not built into the engine yet.</p></div></div>`;
+};
+V.vault=()=>{
+ const q=ui.vq.toLowerCase(),f=t=>!q||t.toLowerCase().includes(q);
+ const tabs=[['claims','Claims '+D.C.length],['fail','Failure memory '+D.H.filter(h=>['blocked','rejected'].includes(h.status)).length],['records','Cycle records'],['sources','Sources '+D.SRC.length]];
+ let body='';
+ if(ui.vtab==='claims'){const rows=D.C.filter(c=>f(c.text+' '+c.capability+' '+(c.quote||'')));
+  body=`<div class="grid"><div class="c8"><div class="scroll"><table class="st"><thead><tr><th>Id</th><th>Status</th><th>Effect</th><th>Claim</th><th>Capability</th></tr></thead><tbody>${rows.map(c=>`<tr data-claim="${c.id}" style="cursor:pointer;${c.id===ui.claim?'background:var(--raise)':''}"><td data-l="Id" class="mono">${D.cn[c.id]}</td><td data-l="Status">${bd(c.status)}</td><td data-l="Effect">${esc(c.effect)}</td><td data-l="Claim">${esc(c.text)}</td><td data-l="Capability" class="mono" style="font-size:12px;overflow-wrap:anywhere">${esc(c.capability)}</td></tr>`).join('')||`<tr><td colspan="5" class="mut">No claim matches.</td></tr>`}</tbody></table></div></div>
+  <div class="c4"><div class="fig" data-draw="kg" style="min-height:300px"></div><p class="mut small">Sources on the left, the claim in the middle, hypotheses that depend on it on the right. Tap a row to re-centre.</p></div></div>`;}
+ if(ui.vtab==='fail')body=`<div class="scroll"><table class="st"><thead><tr><th>Id</th><th>Tried</th><th>Outcome</th><th>Why</th><th>Reopens only if</th></tr></thead><tbody>${D.H.filter(h=>['blocked','rejected'].includes(h.status)&&f(h.title+' '+h.status_reason)).map(h=>`<tr><td data-l="Id" class="mono">${D.hn[h.id]}</td><td data-l="Tried">${esc(h.title)}</td><td data-l="Outcome">${bd(h.status)}</td><td data-l="Why">${esc(h.status_reason)}</td><td data-l="Reopens if">${h.status==='blocked'?'Evidence about '+(h.proof||[]).map(p=>`<span class="cap">${esc(p.capability)}</span>`).join(' ')+' changes':'New evidence answers the critique'}</td></tr>`).join('')}</tbody></table></div><p class="mut small">The Memory agent suppresses any new idea that repeats one of these without new evidence.</p>`;
+ if(ui.vtab==='records')body=(S.history||[]).map(h=>`<div class="row"><div><b>Cycle ${h.cycle}</b> ${esc(h.summary)}</div><span class="mut small">${ago(h.created_at)}</span></div>`).join('')+((S.decisions||[]).filter(d=>f(d.action+' '+d.rationale)).map(d=>`<div class="row"><div><b style="font-weight:500">${esc(role(d.agent))}</b> ${esc(d.action)}<p>${esc(d.rationale)}</p></div><span class="mut small">cycle ${d.cycle}</span></div>`).join(''));
+ if(ui.vtab==='sources')body=`<div class="scroll"><table class="st"><thead><tr><th>Id</th><th>Kind</th><th>URL</th><th>Retrieved</th></tr></thead><tbody>${D.SRC.filter(s=>f(s.url+' '+(s.excerpt||''))).map(s=>`<tr><td data-l="Id" class="mono">${D.sn[s.id]}</td><td data-l="Kind">${esc(s.kind)}</td><td data-l="URL"><a href="${esc(s.url)}" rel="noopener">${esc(s.url)}</a></td><td data-l="Retrieved">${ago(s.retrieved_at)}</td></tr>`).join('')}</tbody></table></div>`;
+ return `<div class="card"><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><input class="inp" id="vq" type="search" style="flex:1 1 260px" placeholder="Search claims, failures, records and sources" value="${esc(ui.vq)}" aria-label="Search the vault">${LIVE?`<a class="b" href="api/export" style="text-decoration:none;display:inline-flex;align-items:center">Export everything (JSON)</a>`:`<button class="b" disabled title="Available when served by your engine">Export everything (JSON)</button>`}</div>
+ <div class="chips">${tabs.map(([k,n])=>`<button class="chip" data-vt="${k}" aria-pressed="${ui.vtab===k}">${n}</button>`).join('')}</div>${body}
+ <p class="mut small" style="margin-top:12px">Stored as plain SQL tables (D1/SQLite) and exportable as JSON, so the knowledge outlives any model, framework or host. Search is text matching today; semantic search is not built yet.</p></div>`;
+};
+V.evolution=()=>{
+ const groups={};D.H.forEach(h=>{const k=h.origin.split(':')[0];(groups[k]=groups[k]||[]).push(h)});
+ const fails={};D.H.filter(h=>h.status==='blocked').forEach(h=>(h.proof||[]).forEach(p=>{fails[p.reason]=(fails[p.reason]||0)+1}));
+ D.H.filter(h=>h.status==='rejected').forEach(h=>{fails['lost debate']=(fails['lost debate']||0)+1});
+ const M=S.metrics||{},mc=S.method_changes||[];
+ const order=['validated','testing','feasible','proposed','rejected','blocked'];
+ return `<div class="grid">
+ <div class="card c6"><h2>Which strategies produce ideas that survive</h2>${Object.entries(groups).map(([k,hs])=>`<div style="margin:10px 0"><div style="display:flex;justify-content:space-between;font-size:13.5px"><span>${esc(role(k))}</span><span class="mut">${hs.filter(h=>!['blocked','rejected'].includes(h.status)).length} of ${hs.length} alive</span></div><div class="stack" style="margin-top:4px">${hs.slice().sort((a,b)=>order.indexOf(a.status)-order.indexOf(b.status)).map(h=>`<i style="flex:1;background:${col(h.status)};border-right:2px solid var(--panel)" title="${esc(h.title)}"></i>`).join('')}</div></div>`).join('')}
+ <div class="legend">${['testing','proposed','rejected','blocked'].map(s=>`<span><i class="sw" style="border-color:${col(s)};border-top-width:6px"></i>${ST[s][0]}</span>`).join('')}</div></div>
+ <div class="card c6"><h2>What keeps failing</h2>${Object.entries(fails).sort((a,b)=>b[1]-a[1]).map(([r,n])=>`<div class="setting"><span>${esc(r)}</span><b>${n}</b></div>`).join('')||empty('Nothing yet','')}</div>
+ <div class="card c6"><h2>Efficiency <span class="s">the number the Supervisor optimises</span></h2><div class="kpis"><div class="kpi"><b>${(M.discoveries_per_10_calls??0).toFixed(2)}</b><span>Verified discoveries per 10 model calls</span></div><div class="kpi"><b>${M.model_calls??0}</b><span>Model calls</span></div><div class="kpi"><b>$${(M.usd??0).toFixed(2)}</b><span>Spent</span></div></div></div>
+ <div class="card c6"><h2>Models: cost and performance</h2>${empty('Not measured yet','The engine records total cost and calls but not which model made each call. Once it does, each model gets a row: calls, cost, and discoveries per call.')}</div>
+ <div class="card c12"><h2>Changes the lab proposes to itself <span class="s">every few cycles the Supervisor proposes one, you approve it, it runs on trial, then it is adopted or reverted</span></h2>${mc.length?`<div class="scroll"><table class="st"><thead><tr><th>Role</th><th>Change</th><th>Why</th><th>Status</th><th>Outcome</th></tr></thead><tbody>${mc.map(c=>`<tr><td data-l="Role">${esc(role(c.role))}</td><td data-l="Change">${esc(c.content)}</td><td data-l="Why">${esc(c.rationale)}</td><td data-l="Status">${bd(c.status)}</td><td data-l="Outcome">${esc(c.outcome||'')}</td></tr>`).join('')}</tbody></table></div>`:empty('No method changes yet','The first review runs after a few cycles, so there is a baseline to compare against.')}</div></div>`;
+};
+V.projects=()=>{
+ const ps=S.mission.projects||[];
+ const known=[['Telegram CRM','Audience intelligence: member records, public cat-group messages, live monitoring'],['Najda','najda-cats.com: product, services, conversions, Telegram integration']];
+ return `<div class="grid">
+ ${known.map(([n,d])=>{const p=ps.find(x=>x.name.toLowerCase().includes(n.toLowerCase().split(' ')[0].toLowerCase()));return `<div class="card c6"><h2>${n} ${p?bd('active'):'<span class="bd c-coral">Not connected</span>'}</h2><p style="margin:0 0 10px">${esc(d)}</p>${p?`<p class="mono small">${esc(p.repo)}</p>`:`<dl class="dl"><dt>To connect</dt><dd>Attach its GitHub repo to this project, add a <span class="mono">GITHUB_TOKEN</span> secret with read-only access, then list it in the mission's projects. The Explorer reads it once and records what it can and cannot do as claims.</dd><dt>Access</dt><dd>Read-only. Writes go to sandbox branches and need your approval; production is never touched without it.</dd></dl>`}</div>`}).join('')}
+ <div class="card c7"><h2>Add a project <span class="s">software, a physical product, an engineering or science problem, or a business</span></h2>
+ <label class="f" for="pj-n">Name</label><input class="inp" id="pj-n" placeholder="Shelter feeder prototype">
+ <label class="f" for="pj-k">Kind</label><select class="inp" id="pj-k"><option>Software repository</option><option>Physical product</option><option>Engineering problem</option><option>Scientific research</option><option>Business innovation</option></select>
+ <label class="f" for="pj-r">Repository or notes location</label><input class="inp" id="pj-r" placeholder="owner/repo">
+ <div class="btns" style="margin-top:10px"><button class="b p" id="pj-go">Add to this mission</button></div></div>
+ <div class="card c5"><h2>Isolation</h2><div class="setting"><span>Each mission sees only its own projects<small>Claims from a project are stored under the mission that read it</small></span><button class="tog" aria-pressed="true" disabled aria-label="Isolation on"></button></div><div class="setting"><span>Share findings across missions<small>Off until you allow it, per pair of missions. Not built yet.</small></span><button class="tog" aria-pressed="false" disabled aria-label="Cross-mission sharing"></button></div></div></div>`;
+};
+V.controls=()=>{
+ const m=S.mission,p=m.policy||{},stop=S.emergency_stop==='on';
+ return `<div class="grid">
+ <div class="card c12" style="border-color:color-mix(in srgb,var(--coral) 40%,var(--line))"><h2>Emergency stop <span class="s">halts every mission: no events processed, no model calls</span></h2><div class="btns"><button class="b ${stop?'ok':'no'}" data-stop style="min-width:200px;font-weight:600">${stop?'Resume the lab':'Stop everything now'}</button><span class="mut small" style="align-self:center">Currently ${stop?'stopped':'running'}.</span></div></div>
+ <div class="card c6"><h2>Approval gates</h2>${[['Live experiments','Anything that touches a real community',(p.gatedExperimentKinds||[]).includes('live')],['Prototypes','Code run in the sandbox',(p.gatedExperimentKinds||[]).includes('prototype')],['Paid services','Refused while the budget is 0',true],['Production access','Changes to your existing projects',true],['Method changes','The lab editing its own instructions',true],['External messages','Only you are ever messaged, by your own bot',true]].map(([a,b,on])=>`<div class="setting"><span>${a}<small>${b}</small></span><button class="tog" aria-pressed="${on}" disabled aria-label="${a}"></button></div>`).join('')}<p class="mut small">Gates are set in the mission policy and enforced in code, so they are shown here, not toggled.</p></div>
+ <div class="card c6"><h2>Financial limits</h2>${[['Per day',`$${p.budget?.usdPerDay??0}`],['Per cycle',`$${p.budget?.usdPerCycle??0}`],['Model calls per cycle',p.budget?.maxModelCallsPerCycle??'?'],['Spent today',`$${(S.costs?.today?.usd??0).toFixed(2)}, ${S.costs?.today?.calls??0} calls`],['Spent in total',`$${(S.costs?.total?.usd??0).toFixed(2)}, ${S.costs?.total?.calls??0} calls`]].map(([a,b])=>`<div class="setting"><span>${a}</span><b class="mono">${esc(b)}</b></div>`).join('')}
+ <h2 style="font-size:14px;margin:14px 0 6px">Free-tier ceilings</h2>${[['Workers requests','100,000 a day'],['D1 storage','5 GB'],['Workers AI','10,000 neurons a day'],['GitHub Actions','2,000 minutes a month on private repos']].map(([a,b])=>`<div class="setting"><span>${a}</span><span class="mut">${b}</span></div>`).join('')}<p class="mut small">Published free-plan limits, about. Live usage meters need the Cloudflare and GitHub usage APIs; not wired yet.</p></div>
+ <div class="card c6"><h2>Models</h2><div class="setting"><span>Default<small>Set in wrangler.toml</small></span><span class="mono small">workers-ai · llama-3.3-70b</span></div><div class="setting"><span>Per-role routes<small>ROLE_ROUTES secret, e.g. critics on a different model</small></span><span class="mut small">not visible to the dashboard</span></div><div class="setting"><span>Unknown price<small>Treated as paid, so refused at $0</small></span><button class="tog" aria-pressed="true" disabled aria-label="Unknown price treated as paid"></button></div></div>
+ <div class="card c6"><h2>Schedule and data</h2><div class="setting"><span>Scheduler<small>Cron every 15 minutes, processes only due events</small></span><span class="mono small">*/15 * * * *</span></div><div class="setting"><span>Prototype runner<small>GitHub Actions</small></span><span class="mono small">every 6 h</span></div><div class="setting"><span>Notify me<small>Only on verified results, to your own Telegram chat</small></span><button class="tog" aria-pressed="true" disabled aria-label="Notify"></button></div><div class="setting"><span>Data retention<small>Everything is kept. Retention rules are not built yet.</small></span><span class="mut small">keep all</span></div></div></div>`;
+};
+
+/* ---------- drawings ---------- */
+const DRAW={};
+DRAW.tree=s=>{
+ const W=s.clientWidth;if(!W)return;
+ const T=D.tree,hidden=new Set();
+ const desc=id=>T.edges.filter(e=>e.from===id&&e.type!=='supports'&&e.type!=='contradicts').map(e=>e.to);
+ ui.col.forEach(id=>{const st=[...desc(id)];while(st.length){const n=st.pop();if(!hidden.has(n)){hidden.add(n);st.push(...desc(n))}}});
+ const N=T.nodes.filter(n=>!hidden.has(n.id)&&(ui.evi||n.type!=='evidence'));
+ const ids=new Set(N.map(n=>n.id));const E=T.edges.filter(e=>ids.has(e.from)&&ids.has(e.to));
+ const maxG=Math.max(0,...N.filter(n=>n.type==='hypothesis').map(n=>n.gen));
+ const cols=[['Problem'],...Array.from({length:maxG+1},(_,g)=>['Gen '+g]),['Experiments']];if(ui.evi)cols.push(['Evidence']);
+ const ci=n=>n.type==='problem'?0:n.type==='hypothesis'?1+n.gen:n.type==='experiment'?maxG+2:maxG+3;
+ const byC=cols.map(()=>[]);N.forEach(n=>byC[ci(n)].push(n));
+ const hIdx=id=>D.H.findIndex(h=>h.id===id);
+ byC[maxG+2].sort((a,b)=>hIdx(D.ex[a.id].hypothesis_id)-hIdx(D.ex[b.id].hypothesis_id));
+ if(ui.evi)byC[maxG+3].sort((a,b)=>Math.min(...E.filter(e=>e.from===a.id).map(e=>hIdx(e.to)))-Math.min(...E.filter(e=>e.from===b.id).map(e=>hIdx(e.to))));
+ const maxN=Math.max(...byC.map(c=>c.length));const Hh=Math.max(360,maxN*48+56);
+ if(Math.abs(s.clientHeight-Hh)>2){s.style.height=Hh+'px'}
+ const mx=W<560?16:40,top=30,bot=16,cw=(W-2*mx)/(cols.length-1||1),r=W<560?9:11;
+ const pos={};byC.forEach((c,i)=>c.forEach((n,j)=>pos[n.id]=[mx+cw*i,top+(Hh-top-bot)*(j+.5)/c.length]));
+ const lab=n=>n.type==='hypothesis'?D.hn[n.id]:n.type==='evidence'?D.cn[n.id]:n.type==='experiment'?D.xn[n.id]:'';
+ const maxC=Math.floor((cw-22)/6.6);const short=t=>t.length>maxC?t.slice(0,Math.max(0,maxC-1))+'…':t;
+ let o=cols.map((c,i)=>`<text x="${i===0?mx-r-2:i===cols.length-1?W-4:mx+cw*i}" y="14" text-anchor="${i===0?'start':i===cols.length-1?'end':'middle'}" font-size="12" fill="var(--mut)">${c[0]}</text>`).join('');
+ const EC={proposed:'var(--line)',mutation:'var(--mut)',crossover:'var(--vio)',supports:'var(--emer)',contradicts:'var(--coral)',tested_by:'var(--blue)'};
+ E.forEach(e=>{let[a,b]=pos[e.from],[c,d]=pos[e.to];if(e.type==='supports'||e.type==='contradicts'){[a,b,c,d]=[c,d,a,b]}const k=(c-a)/2;const on=[e.from,e.to].includes(ui.sel||ui.hyp);
+  o+=`<path d="M${a} ${b}C${a+k} ${b} ${c-k} ${d} ${c} ${d}" fill="none" stroke="${EC[e.type]}" stroke-width="${on?2:1.1}" stroke-opacity="${on?1:.55}" ${e.type==='crossover'?'stroke-dasharray="4 3"':''}/>`});
+ N.forEach(n=>{const[x,y]=pos[n.id],c=col(n.status),sel=(ui.sel||ui.hyp)===n.id;let shp='';
+  if(n.type==='problem')shp=`<rect x="${x-r-2}" y="${y-r-2}" width="${2*r+4}" height="${2*r+4}" rx="4" fill="var(--ink)"/>`;
+  else if(n.type==='hypothesis'){const hol=['proposed','rejected','blocked'].includes(n.status);shp=`<circle cx="${x}" cy="${y}" r="${r}" fill="${hol?'var(--panel)':c}" stroke="${c}" stroke-width="2"/>`+(n.status==='blocked'||n.status==='rejected'?`<path d="M${x-r*.45} ${y-r*.45}L${x+r*.45} ${y+r*.45}${n.status==='blocked'?`M${x+r*.45} ${y-r*.45}L${x-r*.45} ${y+r*.45}`:''}" stroke="${c}" stroke-width="1.8"/>`:'');}
+  else if(n.type==='experiment')shp=`<rect x="${x-r}" y="${y-r*.75}" width="${2*r}" height="${1.5*r}" rx="3" fill="var(--panel)" stroke="${c}" stroke-width="2"/>`;
+  else shp=`<path d="M${x} ${y-r*.8}L${x+r*.8} ${y}L${x} ${y+r*.8}L${x-r*.8} ${y}Z" fill="${n.status==='verified'?c:'var(--panel)'}" stroke="${c}" stroke-width="1.6"/>`;
+  const tl=lab(n)+(cw>120&&n.type!=='problem'?' '+short(n.label):'');
+  const last=ci(n)===cols.length-1;
+  o+=`<g class="nd ${sel?'sel':''}" data-node="${n.id}" tabindex="0" role="button" aria-label="${esc((lab(n)||'Problem')+': '+n.label+', '+(ST[n.status]||[n.status])[0])}"><circle class="hit" cx="${x}" cy="${y}" r="${r+5}" fill="transparent" stroke="${sel?'var(--ink)':'transparent'}"/>${shp}${tl?`<text x="${last?x+r:x}" y="${y+r+14}" text-anchor="${last?'end':'middle'}" font-size="11.5" fill="var(--ink)">${esc(tl)}</text>`:''}${ui.col.has(n.id)?`<text x="${x+r+4}" y="${y-r}" font-size="12" fill="var(--mut)">+</text>`:''}</g>`});
+ s.innerHTML=`<svg viewBox="0 0 ${W} ${Hh}">${o}</svg>`;
+};
+DRAW.net=s=>{
+ const W=s.clientWidth,H=s.clientHeight;if(!W)return;
+ const cx=W/2,cy=H/2,R=Math.min(W*.5-(W<480?78:70),H/2-34);if(R<40)return;const pos={};
+ ROLE_ORDER.forEach((k,i)=>{const a=-Math.PI/2+i*2*Math.PI/ROLE_ORDER.length;pos[k]=[cx+R*Math.cos(a),cy+R*Math.sin(a),a]});
+ const cnt=k=>(S.decisions||[]).filter(d=>d.agent===k).length+D.H.filter(h=>h.origin.startsWith(k+':')).length;
+ let o='';LINKS.forEach(([a,b,t])=>{const[x1,y1]=pos[a],[x2,y2]=pos[b];const on=a===ui.agent||b===ui.agent;const qx=(x1+x2)/2+(cx-(x1+x2)/2)*.35,qy=(y1+y2)/2+(cy-(y1+y2)/2)*.35;
+  o+=`<path d="M${x1} ${y1}Q${qx} ${qy} ${x2} ${y2}" fill="none" stroke="${LC[t]}" stroke-width="${on?2.2:1.1}" stroke-opacity="${on?1:.35}" ${t==='comp'?'stroke-dasharray="4 3"':''}/>`});
+ ROLE_ORDER.forEach(k=>{const[x,y,a]=pos[k],n=cnt(k),r=7+Math.min(10,n*1.6),sel=k===ui.agent;const ca=Math.cos(a);const anc=ca>.3?'start':ca<-.3?'end':'middle';const lx=x+(r+6)*Math.cos(a),ly=y+(r+6)*Math.sin(a)+4;
+  const nm=W<480?ROLES[k][0].replace("Devil's Advocate","Devil's adv.").replace('Protocol Researcher','Protocol').replace('Chief Scientist','Chief').replace('Experimenter','Experim.').replace('Cross-Domain','Cross-dom.'):ROLES[k][0];
+  o+=`<g class="nd ${sel?'sel':''}" data-agentn="${k}" tabindex="0" role="button" aria-label="${esc(ROLES[k][0])}"><circle class="hit" cx="${x}" cy="${y}" r="${r+5}" fill="transparent" stroke="${sel?'var(--ink)':'transparent'}"/><circle cx="${x}" cy="${y}" r="${r}" fill="${k==='engineer'?'var(--panel)':sel?'var(--vio)':'var(--raise)'}" stroke="${k==='engineer'?'var(--dim)':'var(--vio)'}" stroke-width="1.6" ${k==='engineer'?'stroke-dasharray="3 3"':''}/><text x="${lx}" y="${ly}" text-anchor="${anc}" font-size="12" fill="var(--ink)" font-weight="${sel?600:400}">${esc(nm)}</text></g>`});
+ s.innerHTML=`<svg viewBox="0 0 ${W} ${H}">${o}</svg>`;
+};
+DRAW.radar=s=>{
+ const W=s.clientWidth,H=s.clientHeight;if(!W)return;
+ const cx=W/2,cy=H/2,R=Math.min(W/2-58,H/2-30);
+ const grpOf=x=>{try{const u=new URL(x.url);return u.pathname.split('/')[1]||u.hostname}catch{return 'other'}};
+ const hosts=[...new Set(D.SRC.map(grpOf))];const RR=[.4,.72,1];if(R<40)return;const quoted=new Set(D.C.filter(c=>c.status==='verified').flatMap(c=>c.source_ids||[]));
+ const ring=x=>quoted.has(x.id)?0:x.kind!=='seed'?1:2;
+ let o=[0,1,2].map(i=>`<circle cx="${cx}" cy="${cy}" r="${R*RR[i]}" fill="${i===0?'color-mix(in srgb,var(--emer) 8%,transparent)':'none'}" stroke="var(--line)"/>`).join('');
+ const sw=2*Math.PI/hosts.length;
+ hosts.forEach((h,i)=>{const a=-Math.PI/2+i*sw;o+=`<line x1="${cx}" y1="${cy}" x2="${cx+R*Math.cos(a)}" y2="${cy+R*Math.sin(a)}" stroke="var(--line)"/>`;const m=a+sw/2;o+=`<text x="${cx+(R+10)*Math.cos(m)}" y="${cy+(R+10)*Math.sin(m)+4}" text-anchor="${Math.cos(m)>.3?'start':Math.cos(m)<-.3?'end':'middle'}" font-size="12" fill="var(--mut)">/${esc(h)}</text>`});
+ hosts.forEach((h,i)=>{const items=D.SRC.filter(x=>grpOf(x)===h);[0,1,2].forEach(rg=>{const its=items.filter(x=>ring(x)===rg);its.forEach((x,j)=>{const a=-Math.PI/2+i*sw+sw*(j+1)/(its.length+1);const rr=R*((rg?RR[rg-1]:0)+RR[rg])/2+(rg===0?R*.08:0);const px=cx+rr*Math.cos(a),py=cy+rr*Math.sin(a);const k=D.SRC.indexOf(x),sel=k===ui.src;const c=rg===0?'var(--emer)':rg===1?'var(--blue)':'var(--mut)';
+  o+=`<g class="nd ${sel?'sel':''}" data-src="${k}" tabindex="0" role="button" aria-label="${esc(x.url)}"><circle class="hit" cx="${px}" cy="${py}" r="11" fill="transparent" stroke="${sel?'var(--ink)':'transparent'}"/><circle cx="${px}" cy="${py}" r="${sel?8:6}" fill="${c}"/></g>`})})});
+ s.innerHTML=`<svg viewBox="0 0 ${W} ${H}">${o}</svg>`;
+};
+DRAW.kg=s=>{
+ const W=s.clientWidth,H=s.clientHeight;if(!W)return;const c=D.cl[ui.claim];if(!c){s.innerHTML='';return}
+ const srcs=(c.source_ids||[]).map(i=>D.so[i]).filter(Boolean),hs=D.capH(c.capability);
+ const cx=W/2,cy=H/2,lx=40,rx=W-40;
+ let o='';const yy=(i,n)=>H*(i+.5)/Math.max(n,1);
+ srcs.forEach((x,i)=>{o+=`<path d="M${lx} ${yy(i,srcs.length)}C${(lx+cx)/2} ${yy(i,srcs.length)} ${(lx+cx)/2} ${cy} ${cx} ${cy}" fill="none" stroke="var(--emer)" stroke-opacity=".6"/><circle cx="${lx}" cy="${yy(i,srcs.length)}" r="6" fill="var(--blue)"/><text x="${lx}" y="${yy(i,srcs.length)+20}" text-anchor="middle" font-size="11.5" fill="var(--ink)">${D.sn[x.id]}</text>`});
+ hs.forEach((h,i)=>{const contra=c.effect==='forbids'||c.status==='refuted';o+=`<path d="M${cx} ${cy}C${(rx+cx)/2} ${cy} ${(rx+cx)/2} ${yy(i,hs.length)} ${rx} ${yy(i,hs.length)}" fill="none" stroke="${contra?'var(--coral)':'var(--emer)'}" stroke-opacity=".7"/><g class="nd" data-hyp="${h.id}"><circle cx="${rx}" cy="${yy(i,hs.length)}" r="8" fill="${col(h.status)}"/><text x="${rx}" y="${yy(i,hs.length)+22}" text-anchor="middle" font-size="11.5" fill="var(--ink)">${D.hn[h.id]}</text></g>`});
+ o+=`<path d="M${cx} ${cy-12}L${cx+12} ${cy}L${cx} ${cy+12}L${cx-12} ${cy}Z" fill="${col(c.status)}"/><text x="${cx}" y="${cy+30}" text-anchor="middle" font-size="12" fill="var(--ink)" font-weight="600">${D.cn[c.id]}</text>`;
+ if(!hs.length)o+=`<text x="${rx}" y="${cy+4}" text-anchor="end" font-size="11.5" fill="var(--mut)">no hypothesis uses it</text>`;
+ s.innerHTML=`<svg viewBox="0 0 ${W} ${H}">${o}</svg>`;
+};
+
+/* ---------- events ---------- */
+document.addEventListener('click',e=>{
+ const t=e.target;
+ const v=t.closest('[data-v]');if(v){location.hash=v.dataset.v;if(cur===v.dataset.v)go(cur);return}
+ if(t.closest('#morebtn')){$('sheet').classList.toggle('open');return}
+ if(!t.closest('#sheet'))$('sheet').classList.remove('open');
+ const a=t.closest('[data-apr]');if(a){const[id,ok]=a.dataset.apr.split(':');const ap=S.approvals.find(x=>x.id===id);
+  act('api/approvals/'+id,{approved:ok==='1'},()=>{ap.status=ok==='1'?'approved':'denied';ap.decided_at=new Date().toISOString();const x=D.ex[ap.target_id];if(x)x.status=ok==='1'?'ready':'cancelled';S.decisions.unshift({id:'local',cycle:S.mission.cycle,agent:'human',action:ok==='1'?'approved':'denied',rationale:ap.summary,created_at:new Date().toISOString()})},ok==='1'?'Approved':'Denied');return}
+ const nd=t.closest('[data-node]');if(nd){const id=nd.dataset.node;ui.sel=id;if(D.hy[id])ui.hyp=id;render();return}
+ const hy=t.closest('[data-hyp]');if(hy){ui.hyp=hy.dataset.hyp;ui.sel=null;if(cur!=='tree'){location.hash='tree'}else render();return}
+ const ex=t.closest('[data-exp]');if(ex){ui.exp=ex.dataset.exp;if(cur!=='experiments'){e.preventDefault();location.hash='experiments'}else render();return}
+ const cl=t.closest('[data-collapse]');if(cl){const id=cl.dataset.collapse;ui.col.has(id)?ui.col.delete(id):ui.col.add(id);render();return}
+ if(t.closest('#evi')){ui.evi=!ui.evi;render();return}
+ const ag=t.closest('[data-agent],[data-agentn]');if(ag){ui.agent=ag.dataset.agent||ag.dataset.agentn;render();return}
+ const sr=t.closest('[data-src]');if(sr){ui.src=+sr.dataset.src;render();return}
+ const vt=t.closest('[data-vt]');if(vt){ui.vtab=vt.dataset.vt;render();return}
+ const cr=t.closest('[data-claim]');if(cr){ui.claim=cr.dataset.claim;render();return}
+ const df=t.closest('[data-df]');if(df){ui.dfilter=df.dataset.df;render();return}
+ const mk=t.closest('[data-mark]');if(mk){const id=mk.dataset.mark;marks=marks.includes(id)?marks.filter(x=>x!==id):[...marks,id];store.set('marks',marks);render();return}
+ const cp=t.closest('[data-cmp]');if(cp){const id=cp.dataset.cmp;ui.cmp=ui.cmp.includes(id)?ui.cmp.filter(x=>x!==id):[...ui.cmp,id].slice(-2);render();scrollTo({top:0,behavior:'smooth'});return}
+ if(t.closest('[data-cmpclear]')){ui.cmp=[];render();return}
+ const tm=t.closest('[data-tomission]');if(tm){const d=discList().find(x=>x.id===tm.dataset.tomission);location.hash='missions';setTimeout(()=>{$('nm-t').value='Build on: '+d.title.slice(0,60);$('nm-p').value='Starting from the verified finding "'+d.title+'", find the most valuable way to use it, and measure it.';$('composer').scrollIntoView({behavior:'smooth'})},60);return}
+ const ma=t.closest('[data-mact]');if(ma){const k=ma.dataset.mact;const id=S.mission.id;
+  if(k==='stopm'){act('api/missions/'+id+'/pause',{},()=>{S.mission.status='paused'},'Mission paused');return}
+  act('api/missions/'+id+'/'+k,{},()=>{if(k==='pause')S.mission.status='paused';if(k==='resume')S.mission.status='active';if(k==='cycle')S.events.unshift({id:'local',type:'cycle.start',status:'pending',run_after:new Date().toISOString()})},k==='cycle'?'Cycle queued':'Done');return}
+ if(t.closest('#stop')||t.closest('[data-stop]')){const on=S.emergency_stop!=='on';act('api/stop',{on},()=>{S.emergency_stop=on?'on':'off'},on?'Emergency stop is on':'Lab resumed');return}
+ if(t.closest('#theme')){const order=['auto','dark','light'];theme=order[(order.indexOf(theme)+1)%3];applyTheme();store.set('theme',theme);return}
+ if(t.closest('#nm-go')){const ti=$('nm-t').value.trim(),pr=$('nm-p').value.trim();if(!ti||!pr){toast('Give the mission a name and a problem');return}
+  const seed={mission:{title:ti,problem:pr,constraints:$('nm-c').value.split('\n').map(x=>x.trim()).filter(Boolean),policy:{forbiddenCapabilities:[],paidCapabilities:[],budget:{usdPerCycle:0,usdPerDay:0,maxModelCallsPerCycle:40},gatedExperimentKinds:['live','prototype'],fetchAllowlist:['github.com','api.github.com','export.arxiv.org','arxiv.org'],hypothesesPerCycle:6,debateRounds:1},domains:[]},claims:[],gaps:[]};
+  act('api/missions',seed,()=>{S.missions.push({id:'draft-'+Date.now(),title:ti,status:'active'})},'Mission created; first cycle queued');return}
+ if(t.closest('#pj-go')){const n=$('pj-n').value.trim();if(!n){toast('Name the project');return}toast(LIVE?'Adding projects needs an engine endpoint that does not exist yet':'Demo data: nothing was sent');return}
+});
+document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('g.nd')){e.preventDefault();e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}))}});
+document.addEventListener('input',e=>{if(e.target.id==='vq'){ui.vq=e.target.value;const p=e.target.selectionStart;render();const q=$('vq');q.focus();q.setSelectionRange(p,p)}});
+$('msel').addEventListener('change',e=>{if(e.target.value==='__new'){location.hash='missions';setTimeout(()=>$('composer')?.scrollIntoView({behavior:'smooth'}),60);e.target.value=MID;return}load(e.target.value)});
+addEventListener('hashchange',()=>go(location.hash.slice(1)));
+let theme=store.get('theme','auto');
+function applyTheme(){if(theme==='auto')document.documentElement.removeAttribute('data-theme');else document.documentElement.setAttribute('data-theme',theme);$('theme').textContent=theme==='auto'?'Theme: auto':theme==='dark'?'Theme: dark':'Theme: light'}
+applyTheme();
+cur=MODS.some(m=>m[0]===location.hash.slice(1))?location.hash.slice(1):'command';
+S=JSON.parse(JSON.stringify(FIX));MID=S.mission.id;derive();render();
+load();
+}
+</script>

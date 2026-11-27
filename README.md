@@ -6,7 +6,7 @@ experiments with a fixed success threshold, runs approved prototypes in a sandbo
 every result. Missions are data files; the first one is Telegram community acquisition, but nothing in
 the engine is specific to Telegram.
 
-**Status:** working core, 14 passing tests. Not deployed yet. No cycle has been run with a real AI model yet: the offline demo and tests use scripted, hand-written agent replies to exercise the machinery. `docs/BENCHMARK.md` describes the reproducible engine-vs-baseline benchmark that will measure the real thing.
+**Status:** 19 passing tests (offline, scripted agents, plus a Worker HTTP test). Deploys to Cloudflare from GitHub Actions (`.github/workflows/deploy.yml`). No real-model research has run yet; the first deploy's smoke test is the first. See `docs/INTELLIGENCE.md` for every capability and its status, and `docs/BENCHMARK.md` for the measurement.
 
 ## What makes it more than a prompt chain
 
@@ -61,7 +61,11 @@ OPENAI_BASE_URL=https://... OPENAI_API_KEY=... OPENAI_MODEL=... OPENAI_PRICE=0,0
 
 If the price is unknown, leave `*_PRICE` unset: the engine then treats the model as paid and refuses it at budget 0.
 
-## Deploy (free tier)
+## Deploy (free tier, from GitHub Actions)
+
+Add two repository secrets, `CLOUDFLARE_API_TOKEN` and `ADMIN_TOKEN`, and push to `main`. `scripts/cf-deploy.sh` creates the D1 database, applies the schema, deploys the Worker with its 15-minute schedule, sets the password, creates the first mission and runs a smoke test with real Workers AI calls. Other workflows: `prototypes.yml` (runs approved prototypes), `benchmark.yml` (three-arm benchmark), `internal-research.yml` (weekly self-improvement).
+
+### Manual deploy
 
 1. `npx wrangler login`, then `npx wrangler d1 create invention-engine` and paste the id into `wrangler.toml`.
 2. `npx wrangler d1 execute invention-engine --remote --file schema.sql`

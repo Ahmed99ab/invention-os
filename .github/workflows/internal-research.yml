@@ -1,0 +1,22 @@
+name: Internal research (improve the engine itself)
+on:
+  schedule: [{ cron: '40 3 * * 0' }]   # weekly
+  workflow_dispatch: {}
+permissions: { contents: read }
+jobs:
+  improve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci && npm run build
+      - run: . scripts/cf-env.sh && ENGINE_TOKEN="$ADMIN_TOKEN" node dist/scripts/internal-research.js
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: internal-research, path: runs/, if-no-files-found: ignore }

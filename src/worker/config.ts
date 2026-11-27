@@ -1,35 +1,68 @@
-// Builds providers from environment. Defaults to Cloudflare Workers AI (free daily allocation).
-import { anthropic, openAICompatible, workersAI, type ModelProvider } from '../models/provider.js';
+// Builds the model pool from environment. Default: several Cloudflare Workers AI models (free daily
+// allocation, one shared quota family). Extra models (free API tiers, or paid ones you approve) are
+// added with MODEL_POOL. Unknown prices are treated as paid, so the zero budget blocks them.
+import { anthropic, openAICompatible, workersAI, workersAIRest, type ModelProvider } from '../models/provider.js';
+import { ModelPool, type ModelSpec, type Tier } from '../models/router.js';
+import type { Store } from '../store/store.js';
 import type { Role } from '../engine/supervisor.js';
 
 export interface Env {
   DB: D1Database;
   AI?: Ai;
   ADMIN_TOKEN: string;
-  WORKERS_AI_MODEL?: string;
-  ANTHROPIC_API_KEY?: string; ANTHROPIC_MODEL?: string; ANTHROPIC_PRICE?: string;        // "in,out" USD per 1M tokens
-  OPENAI_BASE_URL?: string; OPENAI_API_KEY?: string; OPENAI_MODEL?: string; OPENAI_PRICE?: string;
-  DEFAULT_PROVIDER?: 'workers-ai' | 'anthropic' | 'openai';
-  ROLE_ROUTES?: string;                 // JSON: {"devils_advocate":"anthropic", ...}
+  /** JSON list overriding the default Workers AI models: [{"id","model","tier"}] */
+  WORKERS_AI_MODELS?: string;
+  /** JSON list of extra models: [{"id","kind":"openai"|"anthropic","model","baseUrl"?,"keyEnv","price":[in,out],"tier","family"?}] */
+  MODEL_POOL?: string;
   GITHUB_TOKEN?: string;
   OWNER_TELEGRAM_BOT_TOKEN?: string; OWNER_CHAT_ID?: string;   // notifications to the owner only
+  [key: string]: unknown;                                      // API keys named by MODEL_POOL[].keyEnv
 }
 
-const price = (s?: string): [number, number] => {
-  const [a, b] = (s ?? '').split(',').map(Number);
-  // Unknown price is treated as paid so the zero budget blocks it.
-  return Number.isFinite(a) && Number.isFinite(b) ? [a, b] : [1, 1];
-};
+/** Default Workers AI line-up. Model ids can be retired by Cloudflare; a missing model is skipped automatically. */
+export const DEFAULT_WORKERS_AI: { id: string; model: string; tier: Tier }[] = [
+  { id: 'wai-qwq-32b', model: '@cf/qwen/qwq-32b', tier: 'reasoning' },
+  { id: 'wai-llama-3.3-70b', model: '@cf/meta/llama-3.3-70b-instruct-fp8-fast', tier: 'large' },
+  { id: 'wai-mistral-small-3.1', model: '@cf/mistralai/mistral-small-3.1-24b-instruct', tier: 'medium' },
+  { id: 'wai-llama-3.1-8b', model: '@cf/meta/llama-3.1-8b-instruct-fast', tier: 'small' },
+];
 
-export function providersFromEnv(env: Env): Partial<Record<Role | 'default', ModelProvider>> {
-  const pool: Record<string, ModelProvider> = {};
-  if (env.AI) pool['workers-ai'] = workersAI(env.AI, env.WORKERS_AI_MODEL);
-  if (env.ANTHROPIC_API_KEY && env.ANTHROPIC_MODEL) pool.anthropic = anthropic({ apiKey: env.ANTHROPIC_API_KEY, model: env.ANTHROPIC_MODEL, price: price(env.ANTHROPIC_PRICE) });
-  if (env.OPENAI_BASE_URL && env.OPENAI_API_KEY && env.OPENAI_MODEL) pool.openai = openAICompatible({ baseUrl: env.OPENAI_BASE_URL, apiKey: env.OPENAI_API_KEY, model: env.OPENAI_MODEL, price: price(env.OPENAI_PRICE), name: 'openai' });
-  const out: Partial<Record<Role | 'default', ModelProvider>> = {};
-  const def = pool[env.DEFAULT_PROVIDER ?? 'workers-ai'] ?? Object.values(pool)[0];
-  if (def) out.default = def;
-  const routes: Record<string, string> = env.ROLE_ROUTES ? JSON.parse(env.ROLE_ROUTES) : {};
-  for (const [role, name] of Object.entries(routes)) if (pool[name]) out[role as Role] = pool[name];
-  return out;
+export function modelSpecsFromEnv(env: Record<string, unknown>): ModelSpec[] {
+  const specs: ModelSpec[] = [];
+  const ai = env.AI as Ai | undefined;
+  if (ai) {
+    const list = env.WORKERS_AI_MODELS ? JSON.parse(String(env.WORKERS_AI_MODELS)) : DEFAULT_WORKERS_AI;
+    for (const w of list) specs.push({ id: w.id, family: 'workers-ai', tier: w.tier, provider: workersAI(ai, w.model) });
+  } else if (env.CLOUDFLARE_ACCOUNT_ID && env.CLOUDFLARE_API_TOKEN) {
+    const list = env.WORKERS_AI_MODELS ? JSON.parse(String(env.WORKERS_AI_MODELS)) : DEFAULT_WORKERS_AI;
+    for (const w of list) specs.push({ id: w.id, family: 'workers-ai', tier: w.tier, provider: workersAIRest({ accountId: String(env.CLOUDFLARE_ACCOUNT_ID), apiToken: String(env.CLOUDFLARE_API_TOKEN), model: w.model }) });
+  }
+  const extra: any[] = env.MODEL_POOL ? JSON.parse(String(env.MODEL_POOL)) : [];
+  for (const x of extra) {
+    const key = String(env[x.keyEnv] ?? '');
+    if (!key) continue;
+    const price: [number, number] = Array.isArray(x.price) && x.price.length === 2 ? x.price : [1, 1];
+    let p: ModelProvider;
+    if (x.kind === 'anthropic') p = anthropic({ apiKey: key, model: x.model, price });
+    else p = openAICompatible({ baseUrl: x.baseUrl, apiKey: key, model: x.model, price, name: x.id });
+    specs.push({ id: x.id, family: x.family ?? x.id, tier: x.tier ?? 'large', provider: p });
+  }
+  // Simple single-model variables, kept for local runs.
+  if (env.OPENAI_BASE_URL && env.OPENAI_API_KEY && env.OPENAI_MODEL) {
+    const [a, b] = String(env.OPENAI_PRICE ?? '').split(',').map(Number);
+    specs.push({ id: 'openai-env', family: 'openai-env', tier: 'large', provider: openAICompatible({ baseUrl: String(env.OPENAI_BASE_URL), apiKey: String(env.OPENAI_API_KEY), model: String(env.OPENAI_MODEL), price: Number.isFinite(a) && Number.isFinite(b) ? [a, b] : [1, 1], name: 'openai-env' }) });
+  }
+  if (env.ANTHROPIC_API_KEY && env.ANTHROPIC_MODEL) {
+    const [a, b] = String(env.ANTHROPIC_PRICE ?? '').split(',').map(Number);
+    specs.push({ id: 'anthropic-env', family: 'anthropic', tier: 'reasoning', provider: anthropic({ apiKey: String(env.ANTHROPIC_API_KEY), model: String(env.ANTHROPIC_MODEL), price: Number.isFinite(a) && Number.isFinite(b) ? [a, b] : [1, 1] }) });
+  }
+  return specs;
+}
+
+export function poolFromEnv(env: Record<string, unknown>, store: Store) { return new ModelPool(modelSpecsFromEnv(env), store); }
+
+/** Back-compat for scripts: first available model as the default provider. */
+export function providersFromEnv(env: Record<string, unknown>): Partial<Record<Role | 'default', ModelProvider>> {
+  const specs = modelSpecsFromEnv(env);
+  return specs.length ? { default: specs[0].provider } : {};
 }

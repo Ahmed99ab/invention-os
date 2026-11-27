@@ -11,6 +11,34 @@ export interface ResearchTools {
   inspectRepo(fullName: string): Promise<Doc>;
 }
 
+/** Rough source quality prior (0..1) used to rank and to break contradictions; never used to mark anything verified. */
+export function sourceQuality(url: string, kind: string, meta?: Record<string, unknown>): number {
+  let host = ''; try { host = new URL(url).hostname; } catch { /* non-URL sources like experiments */ }
+  if (kind === 'experiment') return 0.95;
+  if (/(^|\.)(core\.telegram\.org|developers\.cloudflare\.com|docs\.github\.com)$/.test(host)) return 0.9;
+  if (kind === 'repo' && host === 'github.com' && /\/Ahmed99ab\//i.test(url)) return 0.85;   // the owner's own code
+  if (kind === 'paper') return Math.min(0.85, 0.6 + Math.log10(1 + Number(meta?.cited_by ?? 0)) / 10);
+  if (kind === 'repo') return Math.min(0.8, 0.4 + Math.log10(1 + Number(meta?.stars ?? 0)) / 10);
+  if (kind === 'doc') return 0.6;
+  return 0.4;
+}
+
+/** Caches tool results in the database so repeated research does not refetch (and respects source rate limits). */
+export function cachedTools(inner: ResearchTools, cache: { getSystem(k: string): Promise<string | null>; setSystem(k: string, v: string): Promise<void> }, ttlHours = 72): ResearchTools {
+  const wrap = <A extends unknown[], R>(op: string, f: (...a: A) => Promise<R>) => async (...a: A): Promise<R> => {
+    const key = `cache:${op}:${JSON.stringify(a)}`.slice(0, 500);
+    const hit = await cache.getSystem(key);
+    if (hit) { const { at, v } = JSON.parse(hit); if (Date.now() - at < ttlHours * 3600_000) return v as R; }
+    const v = await f(...a);
+    await cache.setSystem(key, JSON.stringify({ at: Date.now(), v })).catch(() => {});
+    return v;
+  };
+  return {
+    fetchDoc: wrap('fetchDoc', inner.fetchDoc.bind(inner)), searchPapers: wrap('searchPapers', inner.searchPapers.bind(inner)),
+    searchRepos: wrap('searchRepos', inner.searchRepos.bind(inner)), inspectRepo: wrap('inspectRepo', inner.inspectRepo.bind(inner)),
+  };
+}
+
 export function htmlToText(html: string): { title: string; text: string } {
   const title = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? '').trim();
   const text = html
@@ -37,14 +65,38 @@ export function webTools(opts: { allowlist: string[]; githubToken?: string; user
       const { title, text } = /html/i.test(res.headers.get('content-type') ?? '') ? htmlToText(body) : { title: url, text: body };
       return { url, title, text: text.slice(0, 200_000) };
     },
+    /** Scholarly search fanned out in parallel to arXiv, OpenAlex and Semantic Scholar (all free, no key), merged and de-duplicated. */
     async searchPapers(query, max = 5) {
-      const u = `https://export.arxiv.org/api/query?search_query=${encodeURIComponent(`all:${query}`)}&max_results=${max}`;
-      const xml = await (await fetch(u, { headers: { 'user-agent': ua } })).text();
-      return [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map(m => {
-        const e = m[1];
-        const pick = (tag: string) => (e.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`))?.[1] ?? '').replace(/\s+/g, ' ').trim();
-        return { title: pick('title'), url: pick('id'), summary: pick('summary').slice(0, 800), meta: { published: pick('published') } };
-      });
+      const arxiv = async (): Promise<Hit[]> => {
+        const u = `https://export.arxiv.org/api/query?search_query=${encodeURIComponent(`all:${query}`)}&max_results=${max}`;
+        const xml = await (await fetch(u, { headers: { 'user-agent': ua } })).text();
+        return [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map(m => {
+          const e = m[1];
+          const pick = (tag: string) => (e.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`))?.[1] ?? '').replace(/\s+/g, ' ').trim();
+          return { title: pick('title'), url: pick('id'), summary: pick('summary').slice(0, 800), meta: { source: 'arxiv', published: pick('published') } };
+        });
+      };
+      const openalex = async (): Promise<Hit[]> => {
+        const j: any = await (await fetch(`https://api.openalex.org/works?search=${encodeURIComponent(query)}&per-page=${max}`, { headers: { 'user-agent': ua } })).json();
+        return (j.results ?? []).map((w: any) => {
+          // OpenAlex ships abstracts as an inverted index; rebuild the text.
+          const inv = w.abstract_inverted_index ?? {}; const words: string[] = [];
+          for (const [word, pos] of Object.entries(inv)) for (const p of pos as number[]) words[p] = word;
+          return { title: w.title ?? '', url: w.doi ?? w.id, summary: words.join(' ').slice(0, 800), meta: { source: 'openalex', year: w.publication_year, cited_by: w.cited_by_count } };
+        });
+      };
+      const s2 = async (): Promise<Hit[]> => {
+        const j: any = await (await fetch(`https://api.semanticscholar.org/graph/v1/paper/search?query=${encodeURIComponent(query)}&limit=${max}&fields=title,abstract,url,year,citationCount`, { headers: { 'user-agent': ua } })).json();
+        return (j.data ?? []).map((p: any) => ({ title: p.title ?? '', url: p.url, summary: (p.abstract ?? '').slice(0, 800), meta: { source: 'semantic_scholar', year: p.year, cited_by: p.citationCount } }));
+      };
+      const settled = await Promise.allSettled([arxiv(), openalex(), s2()]);
+      const seen = new Set<string>(), out: Hit[] = [];
+      for (const s of settled) if (s.status === 'fulfilled') for (const h of s.value) {
+        const key = h.title.toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (!key || seen.has(key)) continue; seen.add(key); out.push(h);
+      }
+      if (!out.length && settled.every(s => s.status === 'rejected')) throw new Error('all scholarly sources failed');
+      return out;
     },
     async searchRepos(query, max = 5) {
       const headers: Record<string, string> = { 'user-agent': ua, accept: 'application/vnd.github+json' };
