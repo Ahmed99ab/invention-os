@@ -14,6 +14,7 @@ import { backprop } from '../engine/search.js';
 import type { Experiment, Hypothesis, Mission } from '../types.js';
 import { now, sha256, uid } from '../util.js';
 import { BENCHMARKS, benchmarkFor, type Benchmark } from './benchmarks.js';
+import { classifyRun, errorSignature, lessons } from './failures.js';
 
 export const MAX_ITERATIONS = 6;
 export const PLATEAU = 3;            // stop after this many working versions without a gain of MIN_GAIN
@@ -82,17 +83,19 @@ async function writeMethod(engine: Engine, m: Mission, h: Hypothesis, bench: Ben
   const attempts = history.filter(r => r.split === 'dev').map(r => ({
     version: r.iteration, status: r.status, measured_on_dev: r.metrics ? { top1: r.metrics.top1, top5: r.metrics.top5, mrr: r.metrics.mrr } : null,
     seconds: r.seconds, error: r.status !== 'ok' ? clip(r.error_tail, 1500) : undefined,
+    failure: r.status !== 'ok' ? { ...classifyRun(r), signature: errorSignature(r.error_tail) } : undefined,
   }));
+  const learned = await lessons(engine.store, m.id, bench.id, ex.id);
   const last = history.filter(r => r.split === 'dev').at(-1);
   const prev = last ? await code(engine, ex.id, last.iteration) : null;
   const base = history.find(r => r.baselines)?.baselines ?? null;
   const r = await ask<any>(engine.sup, 'engineer', m,
     history.length
-      ? `Improve the method. Study every attempt below: its measured development results, or the exact error it raised. If the last version crashed, fix the cause. If it ran, change ONE idea that should raise ${prereg(ex)?.metric ?? bench.primary}, and say why. Never print or invent results: the evaluator measures them.
+      ? `Improve the method. Study every attempt below: its measured development results, or the exact error it raised. If the last version failed, its failure class and the advice say what kind of failure it was: fix that cause first. Avoid every failure listed for other experiments on this benchmark. If it ran, change ONE idea that should raise ${prereg(ex)?.metric ?? bench.primary}, and say why. Never print or invent results: the evaluator measures them.
 Return {"analysis": string, "change": string, "code": string} where code is the complete new Python module.`
       : `Write the first version of a method that tests the hypothesis on this benchmark. Start with the simplest faithful implementation of the hypothesis.
 Return {"notes": string, "code": string} where code is the complete Python module.`,
-    { hypothesis: { title: h.title, mechanism: h.mechanism }, interface: bench.interface, task: bench.task, preregistered: prereg(ex), baselines_on_dev: base, attempts, last_version_code: prev }, 3500);
+    { hypothesis: { title: h.title, mechanism: h.mechanism }, interface: bench.interface, task: bench.task, preregistered: prereg(ex), baselines_on_dev: base, attempts, failures_in_other_experiments_on_this_benchmark: learned, last_version_code: prev }, 3500);
   return { code: extractCode(r), notes: String(r?.change ?? r?.notes ?? '').slice(0, 300), analysis: String(r?.analysis ?? '').slice(0, 600) };
 }
 

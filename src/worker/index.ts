@@ -19,6 +19,7 @@ import { comparePredictions, type Observation } from '../lab/experiment.js';
 import { PLATFORMS } from '../lab/platforms.js';
 import { computeFinal, computeIteration, computeQueue, planCompute } from '../compute/compute.js';
 import { outputs } from '../compute/outputs.js';
+import { failureReport } from '../compute/failures.js';
 import { BENCHMARKS } from '../compute/benchmarks.js';
 
 const notifierFor = (env: Env) => env.OWNER_TELEGRAM_BOT_TOKEN && env.OWNER_CHAT_ID ? telegramOwner(env.OWNER_TELEGRAM_BOT_TOKEN, env.OWNER_CHAT_ID) : silent;
@@ -240,6 +241,10 @@ export default {
     if (url.pathname === '/api/outputs') {
       const id = url.searchParams.get('mission') ?? (await store.missions())[0]?.id;
       return id ? json(await outputs(store, id)) : json({ error: 'no mission' }, 404);
+    }
+    if (url.pathname === '/api/failures') {
+      const id = url.searchParams.get('mission') ?? (await store.missions())[0]?.id;
+      return id ? json(await failureReport(store, id)) : json({ error: 'no mission' }, 404);
     }
     if (url.pathname === '/api/compute/benchmarks') return json(Object.values(BENCHMARKS).map(b => ({ ...b, match: String(b.match) })));
     if (url.pathname === '/api/compute/queue') return json(await computeQueue(engine));
