@@ -103,3 +103,27 @@ test('compute lab: below the pass mark fails as a measured refutation; never run
   assert.equal((await b.store.get<any>('hypotheses', 'hyp_dino')).status, 'testing', 'an idea that was never measured is not refuted');
   assert.equal((await outputs(b.store, b.m.id)).counts.working_prototypes, 0);
 });
+
+test('failure taxonomy: rules classify runs and hypotheses; only measured results refute; lessons carry across experiments', async () => {
+  const { classifyRun, classifyHypothesis, errorSignature, failureReport, lessons } = await import('../src/compute/failures.js');
+  assert.equal(classifyRun({ status: 'timeout', error_tail: '' }).category, 'resource.timeout');
+  assert.equal(classifyRun({ status: 'error', error_tail: "Traceback...\nModuleNotFoundError: No module named 'timm'" }).category, 'implementation.dependency');
+  assert.equal(classifyRun({ status: 'error', error_tail: 'ValueError: embed() must return shape (n_images, dim); got (3,)' }).category, 'implementation.interface');
+  assert.equal(classifyRun({ status: 'error', error_tail: 'Killed' }).category, 'resource.memory');
+  assert.equal(classifyRun({ status: 'error', error_tail: "NameError: name 'torch' is not defined" }).category, 'implementation.crash');
+  assert.equal(errorSignature("x\nNameError: name 'torch' is not defined at line 12"), "NameError: name '…' is not defined at line N");
+  assert.equal(classifyRun({ status: 'error', error_tail: 'x' }).refutes, false, 'a crash never refutes a hypothesis');
+  assert.equal(classifyHypothesis({ status: 'rejected', status_reason: 'lost the debate' } as any)!.category, 'reasoning.rejected');
+
+  const { store, engine, m } = await setup();
+  await planCompute(engine, m);
+  const [job] = await computeQueue(engine);
+  let r: any = await computeIteration(engine, job.id, { iteration: 1, status: 'error', code_sha256: job.code_sha256, error_tail: "NameError: name 'torch' is not defined" });
+  r = await computeIteration(engine, job.id, { iteration: 2, status: 'error', code_sha256: r.code_sha256, error_tail: "NameError: name 'torch' is not defined" });
+  const rep = await failureReport(store, m.id);
+  assert.equal(rep.by_category['implementation.crash'], 2);
+  assert.equal(rep.repeated[0].times, 2, 'the repeated mistake is recognised');
+  assert.equal(rep.refuting, 0);
+  assert.equal((await lessons(store, m.id, 'cat-reid-v1', 'other-experiment'))[0].times, 2);
+  assert.deepEqual(await lessons(store, m.id, 'cat-reid-v1', job.id), [], 'an experiment does not learn from itself twice');
+});
