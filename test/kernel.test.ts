@@ -269,3 +269,14 @@ test('event-paced targeted window: independent steps at once, kernel left to the
   for (let i = 0; i < 6; i++) { assert.equal((await scheduleAutonomy(store, undefined, { tests: [6], pace: 'event' })).ok, true, `targeted ${i}`); await closeAutonomy(store, 'done'); }
   assert.equal((await scheduleAutonomy(store, undefined, { tests: [6], pace: 'event' })).ok, false, 'six targeted windows a day');
 });
+
+test('kernel daily cap counts its own reasoning calls, not model benchmarking', async () => {
+  const { engine, store } = await setup(() => JSON.stringify({ summary: 's', root_cause: 'r', test: 't', files: [{ path: 'src/util.ts', content: 'export const x = 1;\n' }] }));
+  const { LIMITS } = await import('../src/kernel/constitution.js');
+  const row = (role: string) => store.addCost({ mission_id: null, cycle: null, role, provider: 'p', model: 'm', tokens_in: 1, tokens_out: 1, usd: 0 } as any);
+  for (let i = 0; i < LIMITS.kernelCallsPerDay; i++) await row('kernel:benchmark');
+  const ok: any = await writePatch(engine, { kind: 'repair', goal: 'fix', files: [] });
+  assert.equal(ok.ok, true, 'a benchmark sweep does not use up the repair allowance');
+  for (let i = 0; i < LIMITS.kernelCallsPerDay; i++) await row('kernel:engineer');
+  await assert.rejects(writePatch(engine, { kind: 'repair', goal: 'fix', files: [] }), /daily model-call limit/);
+});

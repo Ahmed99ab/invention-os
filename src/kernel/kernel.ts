@@ -72,7 +72,10 @@ export async function drill(engine: Engine, kind: string) {
 /** Kernel model calls go through the engine's supervisor (same budget, same cost ledger) with a daily cap. */
 async function kernelCall(engine: Engine, role: 'engineer' | 'chief_scientist', system: string, user: string, maxTokens: number) {
   const day = new Date(); day.setUTCHours(0, 0, 0, 0);
-  const used = Number((await engine.store.db.all<{ n: number }>(`SELECT COUNT(*) n FROM costs WHERE role LIKE 'kernel:%' AND created_at >= ?`, [day.toISOString()]))[0]?.n ?? 0);
+  // The cap counts the kernel's own reasoning calls (repairs, patches, weakness finding). Model benchmarking is
+  // metered separately as kernel:benchmark and bounded by its own schedule (src/kernel/models.ts); counting it here
+  // let one benchmark sweep use up the whole day's repair allowance (autonomy test, 2026-11-28 18:38 UTC).
+  const used = Number((await engine.store.db.all<{ n: number }>(`SELECT COUNT(*) n FROM costs WHERE role IN ('kernel:engineer', 'kernel:chief_scientist') AND created_at >= ?`, [day.toISOString()]))[0]?.n ?? 0);
   if (used >= LIMITS.kernelCallsPerDay) throw new Error(`kernel daily model-call limit reached (${LIMITS.kernelCallsPerDay})`);
   const m = (await engine.store.missions()).find((x: Mission) => x.status === 'active') ?? (await engine.store.missions())[0];
   // Kernel work is critical (it may use the reserved part of each free allowance); the Engineer sees source code.
