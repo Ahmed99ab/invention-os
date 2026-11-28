@@ -16,6 +16,7 @@ const JSON_COLS: Record<string, string[]> = {
   audit: ['detail'],
   passkeys: ['transports'],
   lab_runs: ['spec', 'report'],
+  compute_runs: ['metrics', 'baselines', 'env'],
   projects: ['objectives', 'budget', 'repos'],
   claims: ['source_ids'],
   hypotheses: ['parent_ids', 'required_capabilities', 'implementation', 'validation', 'proof', 'scores'],
@@ -253,7 +254,7 @@ export class Store {
   }
   /** Full, provider-neutral export of every table as plain JSON. */
   async exportAll() {
-    const tables = ['projects', 'documents', 'connections', 'missions', 'strategies', 'evolution_items', 'releases', 'audit', 'sources', 'claims', 'gaps', 'hypotheses', 'critiques', 'experiments', 'approvals', 'decisions', 'costs', 'artifacts', 'history', 'method_changes', 'events', 'lab_runs', 'lab_observations'];
+    const tables = ['projects', 'documents', 'connections', 'missions', 'strategies', 'evolution_items', 'releases', 'audit', 'sources', 'claims', 'gaps', 'hypotheses', 'critiques', 'experiments', 'approvals', 'decisions', 'costs', 'artifacts', 'history', 'method_changes', 'events', 'lab_runs', 'lab_observations', 'compute_runs'];
     const out: Record<string, unknown[]> = {};
     for (const t of tables) out[t] = await this.list(t);
     return { format: 'invention-engine-export', version: 1, exported_at: now(), tables: out };

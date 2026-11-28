@@ -17,6 +17,9 @@ import { LOGIN_PAGE } from '../security/login-page.js';
 import { claimLab, enqueueLab, finishLab, labCatalogue, type LabRun } from '../lab/queue.js';
 import { comparePredictions, type Observation } from '../lab/experiment.js';
 import { PLATFORMS } from '../lab/platforms.js';
+import { computeFinal, computeIteration, computeQueue, planCompute } from '../compute/compute.js';
+import { outputs } from '../compute/outputs.js';
+import { BENCHMARKS } from '../compute/benchmarks.js';
 
 const notifierFor = (env: Env) => env.OWNER_TELEGRAM_BOT_TOKEN && env.OWNER_CHAT_ID ? telegramOwner(env.OWNER_TELEGRAM_BOT_TOKEN, env.OWNER_CHAT_ID) : silent;
 
@@ -179,6 +182,8 @@ export default {
         method_changes: await store.methodChanges(id),
         costs: { today: await store.spent(day.toISOString(), id), total: await store.spent('1970-01-01', id) },
         events: await store.list('events', "mission_id=? AND status IN ('pending','deferred','failed')", [id], 'run_after LIMIT 20'),
+        outputs: await outputs(store, id),
+        compute_runs: await store.list('compute_runs', 'mission_id=?', [id], 'created_at DESC LIMIT 60'),
       });
     }
     if (url.pathname === '/api/export') return new Response(JSON.stringify(await store.exportAll()), { headers: { 'content-type': 'application/json', 'content-disposition': 'attachment; filename="invention-engine-export.json"' } });
@@ -232,6 +237,12 @@ export default {
       const comparisons = r.report ? [...new Set(obs.map(o => o.arm))].flatMap(arm => comparePredictions(r.report!, obs.filter(o => o.arm === arm).map(o => ({ ...o, consented: !!o.consented })) as Observation[], arm).map(c => ({ arm, ...c }))) : [];
       return json({ ...r, observations: obs, comparisons });
     }
+    if (url.pathname === '/api/outputs') {
+      const id = url.searchParams.get('mission') ?? (await store.missions())[0]?.id;
+      return id ? json(await outputs(store, id)) : json({ error: 'no mission' }, 404);
+    }
+    if (url.pathname === '/api/compute/benchmarks') return json(Object.values(BENCHMARKS).map(b => ({ ...b, match: String(b.match) })));
+    if (url.pathname === '/api/compute/queue') return json(await computeQueue(engine));
     if (url.pathname === '/api/experiments/ready') {
       // Approved prototype experiments with their code, for the sandbox runner.
       const ready = await store.list<any>('experiments', "status='ready' AND kind='prototype'");
@@ -447,6 +458,16 @@ export default {
       const ex = await store.get<any>('experiments', m[1]); if (!ex) return json({ error: 'no such experiment' }, 404);
       await store.emit(ex.mission_id, 'experiment.result', { experiment_id: ex.id, passed: !!body.passed, metric_value: body.metric_value, result: String(body.result ?? ''), source_url: body.source_url });
       return json({ ok: true, processed: await engine.tick(1) });
+    }
+    if (url.pathname === '/api/compute/plan') {
+      const ms = body.mission ? [await store.mission(String(body.mission))].filter(Boolean) : (await store.missions()).filter((x: any) => x.status === 'active');
+      const out = [];
+      for (const mi of ms as any[]) out.push({ mission: mi.id, ...(await planCompute(engine, mi, Math.min(3, Number(body.limit) || 2))) });
+      return json(out);
+    }
+    if ((m = url.pathname.match(/^\/api\/compute\/([\w-]+)\/(iteration|final)$/))) {
+      const r: any = m[2] === 'iteration' ? await computeIteration(engine, m[1], body) : await computeFinal(engine, m[1], body);
+      return json(r, r.status && r.error ? r.status : 200);
     }
     if (url.pathname === '/api/tick') return json({ processed: await engine.tick(Number(body.limit) || 5) });
     return json({ error: 'not found' }, 404);

@@ -154,3 +154,12 @@ CREATE TABLE IF NOT EXISTS lab_observations (
   id TEXT PRIMARY KEY, project_id TEXT, run_id TEXT, arm TEXT, metric TEXT NOT NULL, value REAL NOT NULL, n INTEGER,
   source TEXT NOT NULL, consented INTEGER NOT NULL, note TEXT, observed_at TEXT, created_at TEXT NOT NULL
 );
+
+-- Compute lab: every real execution of experiment code (one row per run), with its evidence.
+CREATE TABLE IF NOT EXISTS compute_runs (
+  id TEXT PRIMARY KEY, experiment_id TEXT NOT NULL, mission_id TEXT NOT NULL, iteration INTEGER NOT NULL,
+  split TEXT NOT NULL, status TEXT NOT NULL,              -- ok | error | timeout
+  code_sha256 TEXT NOT NULL, metrics TEXT, baselines TEXT, error_tail TEXT, log_tail TEXT, seconds REAL,
+  env TEXT, data_sha256 TEXT, run_url TEXT, created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS compute_runs_exp ON compute_runs(experiment_id, iteration);

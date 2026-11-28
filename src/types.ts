@@ -1,7 +1,8 @@
 // Core domain types. Every statement carries an epistemic status so the engine
 // can never silently promote a guess into a fact.
 
-export type EpistemicStatus = 'verified' | 'assumption' | 'hypothesis' | 'speculation' | 'refuted';
+/** measured: a number produced by running code on real data in the compute lab (with evidence), not a fetched fact. */
+export type EpistemicStatus = 'verified' | 'measured' | 'assumption' | 'hypothesis' | 'speculation' | 'refuted';
 export type Language = 'ar' | 'en';
 export type Effect = 'enables' | 'forbids' | 'limits';
 
@@ -174,7 +175,7 @@ export interface Critique {
   created_at: string;
 }
 
-export type ExperimentKind = 'desk' | 'simulation' | 'prototype' | 'live';
+export type ExperimentKind = 'desk' | 'simulation' | 'prototype' | 'live' | 'compute';
 
 export interface Experiment {
   id: string;

@@ -79,9 +79,11 @@ export const MACHINE_ROUTES: Record<MachineScope, { get: RegExp[]; post: RegExp[
     post: [/^\/api\/evolution\/(radar|proposals|evals|run|rollback)$/, /^\/api\/evolution\/proposals\/[\w-]+\/adopt$/, /^\/api\/strategies(\/[\w-]+\/benchmark)?$/],
   },
   ci: {
-    get: [/^\/api\/(state|evolution|experiments\/ready|projects|lab\/queue|ticker)$/],
+    get: [/^\/api\/(state|evolution|experiments\/ready|projects|lab\/queue|ticker|outputs|compute\/queue|compute\/benchmarks)$/],
     // Can create projects and missions and import material (used to seed real work), never archive, delete or change limits.
-    post: [/^\/api\/missions$/, /^\/api\/tick$/, /^\/api\/experiments\/[\w-]+\/result$/, /^\/api\/lab\/runs\/[\w-]+\/report$/, /^\/api\/projects$/, /^\/api\/projects\/[\w-]+\/documents$/],
+    post: [/^\/api\/missions$/, /^\/api\/tick$/, /^\/api\/experiments\/[\w-]+\/result$/, /^\/api\/lab\/runs\/[\w-]+\/report$/, /^\/api\/projects$/, /^\/api\/projects\/[\w-]+\/documents$/,
+      // Compute lab: pre-register and write code (model calls inside the engine's budget), report measured runs.
+      /^\/api\/compute\/plan$/, /^\/api\/compute\/[\w-]+\/(iteration|final)$/],
   },
 };
 export function machineAllowed(scope: MachineScope, method: string, path: string) {

@@ -24,6 +24,8 @@ import { silent, type Notifier } from '../tools/notify.js';
 import { classify } from '../evolution/policy.js';
 import { Evolution } from '../evolution/evolution.js';
 import type { MethodChange } from '../types.js';
+import { planCompute } from '../compute/compute.js';
+import { benchmarkFor } from '../compute/benchmarks.js';
 
 const NEXT: Partial<Record<EventType, EventType>> = {
   'cycle.start': 'analyze', analyze: 'research', research: 'ideate', ideate: 'feasibility',
@@ -618,6 +620,10 @@ Return {"ratings":[{"id","feasibility","impact","cost","rationale"}]}.`,
   }
 
   private async planExperiments(m: Mission) {
+    // A registered real-data benchmark beats any desk study or simulation: measure first.
+    if (benchmarkFor(m)) {
+      try { await planCompute(this, m, 1); } catch (e) { if (e instanceof BudgetExceeded || e instanceof ResourcesExhausted) throw e; await this.store.decide(m.id, m.cycle, 'experimenter', 'compute planning failed', (e as Error).message); }
+    }
     const existing = new Set((await this.store.experiments(m.id)).map(e => e.hypothesis_id));
     const candidates = (await this.store.hypotheses(m.id, "status IN ('feasible','unverified')"))
       .filter(h => !existing.has(h.id))
@@ -632,7 +638,7 @@ For a simulation, use the virtual lab if one of its models fits: return lab_spec
 If no lab model fits and kind is prototype or simulation, include prototype_code instead: a self-contained Node.js (ES module) script with no secrets and no network access to third-party platforms, which runs in under 60 seconds and prints, as its LAST stdout line, JSON {"passed": boolean, "metric_value": number, "result": string}.
 Return {"kind","plan","metric","success_threshold","environment","control","lab_spec"?,"prototype_code"?}.`,
         { hypothesis: h, lab: labCatalogue() }, 3000);
-      let kind: ExperimentKind = (['desk', 'simulation', 'prototype', 'live'] as const).includes(plan.kind) ? plan.kind : 'live';
+      let kind: ExperimentKind = (['desk', 'simulation', 'prototype', 'live'] as ExperimentKind[]).includes(plan.kind) ? plan.kind : 'live';
       const labSpec = plan.lab_spec && typeof plan.lab_spec === 'object' ? { ...plan.lab_spec, seed: plan.lab_spec.seed ?? hashSeed(h.id), mission_id: m.id, project_id: m.project_id ?? undefined } : null;
       const labErr = labSpec ? validateSpec(labSpec) : 'none';
       if (labSpec && !labErr) {
@@ -818,7 +824,7 @@ Return {"role": <agent role>, "content": <one instruction sentence to add>, "rat
     const h = await this.store.get<Hypothesis>('hypotheses', ex.hypothesis_id); if (!h) return;
     await this.store.patchHypothesis(h.id, { status: p.passed ? 'validated' : 'failed', status_reason: `${ex.metric}: ${p.metric_value ?? 'n/a'} vs ${ex.success_threshold} — ${p.result}` });
     const src = await this.store.addSource({ mission_id: m.id, url: p.source_url ?? `experiment:${ex.id}`, title: `Experiment ${ex.id}`, kind: 'experiment', content_hash: null, excerpt: p.result.slice(0, 300) });
-    await this.store.addClaim({ mission_id: m.id, text: `Experiment on "${h.title}" ${p.passed ? 'passed' : 'failed'}: ${p.result}`, status: 'verified', capability: null, effect: null, quote: null, source_ids: [src.id], verify_url: null });
+    await this.store.addClaim({ mission_id: m.id, text: `Experiment on "${h.title}" ${p.passed ? 'passed' : 'failed'}: ${p.result}`, status: 'measured', capability: null, effect: null, quote: null, source_ids: [src.id], verify_url: null });
     for (const [id, patch] of backprop(h.id, p.passed ? 1 : 0, await this.store.hypotheses(m.id))) await this.store.patchHypothesis(id, patch);
     // New evidence is a reason to think again.
     await this.store.emit(m.id, 'cycle.start');
