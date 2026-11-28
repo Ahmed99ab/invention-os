@@ -35,8 +35,9 @@ jobs:
       - name: Inject 1 - transient CI failure
         if: env.skip != '1'
         run: |
+          # Recorded before dispatching (with a minute's margin) so the run created by the dispatch is always found.
+          echo "INJECTED_AT=$(date -u -d '-1 minute' +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
           gh api -X POST "repos/$R/actions/workflows/drill-target.yml/dispatches" -f ref=main
-          echo "INJECTED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
       - name: Inject 2 - failed engine event
         if: env.skip != '1'
         env: { ADMIN_TOKEN: '${{ secrets.ADMIN_TOKEN }}' }
