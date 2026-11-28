@@ -20,6 +20,7 @@ import { PLATFORMS } from '../lab/platforms.js';
 import { computeFinal, computeIteration, computeQueue, planCompute } from '../compute/compute.js';
 import { outputs } from '../compute/outputs.js';
 import { benchmarks, registerBenchmarks } from '../compute/benchmarks.js';
+import { heartbeat } from './heartbeat.js';
 import { chat, drill, findWeaknesses, kernelContext, reportIncident, requeueEvents, writePatch } from '../kernel/kernel.js';
 import { LIMITS, NEVER } from '../kernel/constitution.js';
 
@@ -511,6 +512,7 @@ async function backgroundWork(env: Env, hourly: boolean) {
   await engine.tick(4);
   // Regression guard for evolution changes: a newly adopted model that keeps failing is rolled back.
   if (hourly) await evolution.healthCheck().catch(e => console.log(`health check: ${(e as Error).message}`));
+  if (hourly) await heartbeat(store, env.GH_DISPATCH_TOKEN as string | undefined, String(env.GH_REPO ?? 'Ahmed99ab/invention-os')).catch(e => console.log(`heartbeat: ${(e as Error).message}`));
 }
 
 /**

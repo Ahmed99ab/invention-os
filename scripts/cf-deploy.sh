@@ -42,6 +42,7 @@ fi
 echo "== Worker (engine + API + dashboard + 15-minute schedule)"
 $W deploy
 printf '%s' "$ADMIN_TOKEN" | $W secret put ADMIN_TOKEN >/dev/null
+if [ -n "${GH_DISPATCH_TOKEN:-}" ]; then printf '%s' "$GH_DISPATCH_TOKEN" | $W secret put GH_DISPATCH_TOKEN >/dev/null; echo "schedule heartbeat: enabled"; else echo "schedule heartbeat: off (no GH_DISPATCH_TOKEN secret)"; fi
 if [ -n "${PATENTSVIEW_API_KEY:-}" ]; then printf '%s' "$PATENTSVIEW_API_KEY" | $W secret put PATENTSVIEW_API_KEY >/dev/null; echo "patent search: enabled"; else echo "patent search: off (no PATENTSVIEW_API_KEY secret)"; fi
 
 echo "== Smoke test against $ENGINE_URL"

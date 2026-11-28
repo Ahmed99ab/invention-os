@@ -172,3 +172,26 @@ test('repository automation: only three jobs can write code, and nothing merges 
     assert.doesNotMatch(code, /\/merge|\/reviews|APPROVE|refs\/heads\/main/, `${f} must not merge, approve or push to main`);
   }
 });
+
+test('schedule heartbeat: dispatches only overdue workflows, once per period, and does nothing without its token', async () => {
+  const { heartbeat, WATCHED } = await import('../src/worker/heartbeat.js');
+  const { store } = await setup();
+  assert.deepEqual(await heartbeat(store, undefined, 'o/r'), { enabled: false });
+  const dispatched: string[] = [];
+  const ago = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
+  const fake = (async (url: string, init?: any) => {
+    const file = /workflows\/([\w.-]+)\//.exec(url)![1];
+    if (init?.method === 'POST') { dispatched.push(file); return new Response(null, { status: 204 }); }
+    const last = file === 'backup.yml' ? ago(40) : file === 'kernel.yml' ? ago(1) : null;
+    return new Response(JSON.stringify({ workflow_runs: last ? [{ created_at: last }] : [] }), { status: 200 });
+  }) as any;
+  const r: any = await heartbeat(store, 'token', 'o/r', fake);
+  assert.ok(dispatched.includes('backup.yml'), 'overdue backup dispatched');
+  assert.ok(!dispatched.includes('kernel.yml'), 'kernel ran an hour ago: left alone');
+  assert.equal(dispatched.length, Object.keys(WATCHED).length - 1);
+  dispatched.length = 0;
+  await heartbeat(store, 'token', 'o/r', fake);
+  assert.equal(dispatched.length, 0, 'no second dispatch within the same period');
+  assert.ok((await store.list<any>('audit', "actor='heartbeat'")).length >= 1);
+  assert.equal(r.enabled, true);
+});
