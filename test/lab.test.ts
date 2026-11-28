@@ -140,8 +140,8 @@ test('lab: API routes are owner-only, the ci runner can only pull and report, an
   const { DatabaseSync } = await import('node:sqlite');
   const { scopedToken } = await import('../src/security/auth.js');
   const raw = new DatabaseSync(':memory:'); raw.exec(schema);
-  const norm = (p: unknown[]) => p.map(v => (v === undefined ? null : v)) as any[];
-  const DB = { prepare: (sql: string) => { let params: unknown[] = []; const st = { bind: (...p: unknown[]) => { params = p; return st; }, all: async () => ({ results: raw.prepare(sql).all(...norm(params)) }), run: async () => { raw.prepare(sql).run(...norm(params)); return {}; } }; return st; } };
+  const { strictD1 } = await import('./fixtures.js');
+  const DB = strictD1(raw as any);
   const env: any = { DB, ADMIN_TOKEN: 'secret-token-123' };
   const ci = await scopedToken('secret-token-123', 'ci'), runner = await scopedToken('secret-token-123', 'runner');
   const call = (path: string, init: any = {}) => worker.fetch(new Request(`https://x.test${path}`, { ...init, headers: { 'content-type': 'application/json', 'cf-connecting-ip': '198.51.100.9', ...(init.bearer ? { authorization: `Bearer ${init.bearer}` } : {}) } }), env);

@@ -45,8 +45,8 @@ async function workerHarness(extraEnv: Record<string, unknown> = {}) {
   const { default: worker } = await import('../src/worker/index.js');
   const { DatabaseSync } = await import('node:sqlite');
   const raw = new DatabaseSync(':memory:'); raw.exec(schema);
-  const norm = (p: unknown[]) => p.map(v => (v === undefined ? null : v)) as any[];
-  const DB = { prepare: (sql: string) => { let params: unknown[] = []; const st = { bind: (...p: unknown[]) => { params = p; return st; }, all: async () => ({ results: raw.prepare(sql).all(...norm(params)) }), run: async () => { raw.prepare(sql).run(...norm(params)); return {}; } }; return st; } };
+  const { strictD1 } = await import('./fixtures.js');
+  const DB = strictD1(raw as any);
   const env: any = { DB, ADMIN_TOKEN: 'secret-token-123', ...extraEnv };
   const jar = new Map<string, string>();
   const call = async (path: string, init: RequestInit & { bearer?: string; jar?: boolean; ip?: string; ua?: string } = {}) => {
@@ -797,4 +797,17 @@ test('security: password sign-in (passkeys optional): setup, weak passwords, loc
   jar.clear();
   assert.equal((await post('/auth/password/set', { recovery_code: codes[0], new_password: 'second try long passphrase' }, { ip: '198.51.100.43' })).status, 403, 'a recovery code works once');
   assert.equal((await post('/auth/password/login', { password: 'recovered long passphrase 1' }, { ip: '198.51.100.44' })).status, 200);
+});
+
+test('D1 binding: undefined, objects, arrays, booleans and dates never raise D1_TYPE_ERROR', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { strictD1 } = await import('./fixtures.js');
+  const { d1Adapter } = await import('../src/store/sql.js');
+  const raw = new DatabaseSync(':memory:'); raw.exec('CREATE TABLE t (a, b, c, d, e)');
+  const strict = strictD1(raw as any);
+  await assert.rejects(async () => strict.prepare('INSERT INTO t VALUES (?,?,?,?,?)').bind(undefined, 1, 2, 3, 4).run(), /D1_TYPE_ERROR/);
+  const db = d1Adapter(strict as any);
+  await db.run('INSERT INTO t VALUES (?,?,?,?,?)', [undefined, { x: 1 }, [1, 2], true, new Date('2026-11-28T00:00:00Z')]);
+  const [row] = await db.all<any>('SELECT * FROM t');
+  assert.deepEqual({ ...row }, { a: null, b: '{"x":1}', c: '[1,2]', d: 1, e: '2026-11-28T00:00:00.000Z' });
 });

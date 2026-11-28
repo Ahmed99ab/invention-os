@@ -148,3 +148,14 @@ console.log(JSON.stringify({ passed: perMember >= 0.2, metric_value: +perMember.
     throw new Error(`unscripted call for role ${role}: ${user.slice(0, 120)}`);
   });
 }
+
+/** An in-memory stand-in for Cloudflare D1 that is as strict as the real one: binding undefined, an object or an
+ *  array throws D1_TYPE_ERROR, so type errors are caught by tests instead of in production. */
+export function strictD1(raw: { prepare(sql: string): { all(...p: any[]): unknown[]; run(...p: any[]): unknown } }) {
+  const check = (p: unknown[]) => p.map((v, i) => {
+    if (v === undefined || (typeof v === 'object' && v !== null && !(v instanceof ArrayBuffer) && !ArrayBuffer.isView(v)))
+      throw new Error(`D1_TYPE_ERROR: Type '${v === undefined ? 'undefined' : typeof v}' not supported for value '${String(v)}' (parameter ${i + 1})`);
+    return typeof v === 'boolean' ? Number(v) : v;
+  }) as any[];
+  return { prepare: (sql: string) => { let params: unknown[] = []; const st = { bind: (...p: unknown[]) => { params = check(p); return st; }, all: async () => ({ results: raw.prepare(sql).all(...params) }), run: async () => { raw.prepare(sql).run(...params); return {}; } }; return st; } };
+}
