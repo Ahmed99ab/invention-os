@@ -5,3 +5,4 @@ demo-state.json
 .wrangler/
 .dev.vars
 runs/
+__pycache__/

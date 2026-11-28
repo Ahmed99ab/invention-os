@@ -83,7 +83,7 @@ export const MACHINE_ROUTES: Record<MachineScope, { get: RegExp[]; post: RegExp[
     // Can create projects and missions and import material (used to seed real work), never archive, delete or change limits.
     post: [/^\/api\/missions$/, /^\/api\/tick$/, /^\/api\/experiments\/[\w-]+\/result$/, /^\/api\/lab\/runs\/[\w-]+\/report$/, /^\/api\/projects$/, /^\/api\/projects\/[\w-]+\/documents$/,
       // Compute lab: pre-register and write code (model calls inside the engine's budget), report measured runs.
-      /^\/api\/compute\/plan$/, /^\/api\/compute\/[\w-]+\/(iteration|final)$/],
+      /^\/api\/compute\/(plan|benchmarks)$/, /^\/api\/compute\/[\w-]+\/(iteration|final)$/],
   },
   // Evolution Kernel watchdog: read health, record incidents, apply the fixed repair playbook, ask for patches.
   // It cannot touch security, settings, autonomy, budgets or approvals, and cannot change missions.

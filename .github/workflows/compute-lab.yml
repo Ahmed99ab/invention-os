@@ -1,12 +1,13 @@
 name: Compute lab (real experiments on real data)
 # Runs the engine's compute experiments: engine-written code, executed in a sandbox with no network, no secrets and
-# no labels, scored by the trusted evaluator on the cat-reid-v1 benchmark. Evidence (every code version, log and
+# no labels, scored by each benchmark plug-in's trusted evaluator (lab/benchmarks/<id>/). Evidence (every code version, log and
 # result) is kept as the "compute-evidence" artifact for 90 days. Cost: $0 (free runner, free Workers AI).
 on:
   schedule: [{ cron: '41 3 * * *' }]
   workflow_dispatch:
     inputs:
       plan: { description: 'Let the engine plan new compute experiments first (1/0)', default: '1' }
+      benchmark: { description: 'Run only experiments on this benchmark plug-in (empty: all)', default: '' }
 permissions: { contents: read }
 concurrency: { group: compute-lab, cancel-in-progress: false }
 jobs:
@@ -42,50 +43,43 @@ jobs:
           /opt/venv/bin/pip freeze > /tmp/pip-freeze.txt
       - uses: actions/cache/restore@v4
         id: data
-        with: { path: bench/cat-reid-v1, key: "cat-reid-v1-${{ hashFiles('lab/compute/prepare_cat_reid.py') }}" }
-      - name: Build the benchmark from the public dataset (only when not cached)
-        if: steps.data.outputs.cache-hit != 'true'
+        with:
+          path: |
+            bench
+            /home/runner/models
+          key: "lab-${{ hashFiles('lab/benchmarks/*/setup.sh', 'lab/benchmarks/*/prepare.py') }}"
+          restore-keys: lab-
+      - name: Prepare every benchmark plug-in (data and weights; skips what the cache restored)
         run: |
-          sudo mkdir -p /mnt/kh && sudo chown runner /mnt/kh
-          /opt/venv/bin/pip install -q kagglehub==0.3.4
-          src=$(KAGGLEHUB_CACHE=/mnt/kh /opt/venv/bin/python -c "import kagglehub;print(kagglehub.dataset_download('timost1234/cat-individuals'))" | tail -1)
-          /opt/venv/bin/python lab/compute/prepare_cat_reid.py "$src" bench/cat-reid-v1
-          sudo rm -rf /mnt/kh
+          for d in lab/benchmarks/*/; do id=$(basename "$d"); echo "::group::$id"
+            bash "$d/setup.sh" "$PWD/bench/$id" /home/runner/models /opt/venv/bin/python; echo "::endgroup::"; done
       - uses: actions/cache/save@v4
         if: steps.data.outputs.cache-hit != 'true'
-        with: { path: bench/cat-reid-v1, key: "cat-reid-v1-${{ hashFiles('lab/compute/prepare_cat_reid.py') }}" }
-      - uses: actions/cache/restore@v4
-        id: models
-        with: { path: /home/runner/models, key: models-v1-dinov2-small-base-clip-b32 }
-      - name: Download pretrained weights (only when not cached)
-        if: steps.models.outputs.cache-hit != 'true'
-        run: |
-          /opt/venv/bin/python - <<'PY'
-          from huggingface_hub import snapshot_download
-          for repo, name in [("facebook/dinov2-small","dinov2-small"),("facebook/dinov2-base","dinov2-base"),("openai/clip-vit-base-patch32","clip-vit-base-patch32")]:
-              snapshot_download(repo, local_dir=f"/home/runner/models/{name}", allow_patterns=["*.json","*.safetensors","*.txt","merges.txt","vocab.json"])
-          PY
-      - uses: actions/cache/save@v4
-        if: steps.models.outputs.cache-hit != 'true'
-        with: { path: /home/runner/models, key: models-v1-dinov2-small-base-clip-b32 }
+        with:
+          path: |
+            bench
+            /home/runner/models
+          key: "lab-${{ hashFiles('lab/benchmarks/*/setup.sh', 'lab/benchmarks/*/prepare.py') }}"
       - name: Set up the sandbox and prove its isolation
         run: |
           sudo useradd --system --no-create-home --shell /usr/sbin/nologin sbx
           sudo mkdir -p /models /srv/sbx/in /srv/sbx/work && sudo chown -R runner /srv/sbx && chmod 755 /srv/sbx /srv/sbx/in /srv/sbx/work
           sudo cp -r /home/runner/models/. /models/ && sudo chmod -R a+rX /models /opt/venv
           mkdir -p evidence && chmod 700 evidence bench && cp /tmp/pip-freeze.txt evidence/
-          sb() { sudo unshare --net -- sudo -u sbx env -i PATH=/opt/venv/bin:/usr/bin:/bin "$@"; }
+          sb() { sudo unshare --net -- sudo -u sbx env -i PATH=/opt/venv/bin:/usr/bin:/bin HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 "$@"; }
           { echo "Sandbox self-test $(date -u +%FT%TZ)"
             sb python -c "import urllib.request;urllib.request.urlopen('https://example.com',timeout=5)" >/dev/null 2>&1 && echo "FAIL: network reachable" || echo "ok: no network"
-            sb cat "$PWD/bench/cat-reid-v1/manifest.json" >/dev/null 2>&1 && echo "FAIL: labels readable" || echo "ok: labels not readable"
+            for m in bench/*/manifest.json; do sb cat "$PWD/$m" >/dev/null 2>&1 && echo "FAIL: $m readable" || echo "ok: $m (labels, optima) not readable"; done
             sb sh -c 'env | grep -ci token' | grep -q '^0$' && echo "ok: no tokens in environment" || echo "FAIL: token in environment"
-            sb python -c "import torch,transformers;from transformers import AutoModel;AutoModel.from_pretrained('/models/dinov2-small');print('ok: offline model load')"
+            for j in lab/benchmarks/*/benchmark.json; do c=$(jq -r '.sandbox_check // empty' "$j"); [ -n "$c" ] || continue
+              echo "$(jq -r .id "$j"):"; sb sh -c "$c" 2>&1 | tail -1 | sed 's/^/  /'; done
           } | tee evidence/sandbox-selftest.txt
           ! grep -q FAIL evidence/sandbox-selftest.txt
+          ! grep -qE "Error|Traceback" evidence/sandbox-selftest.txt
       - name: Run the experiments
         run: |
           . scripts/machine-auth.sh ci
-          set +e; cd lab/compute && DATA_DIR=$GITHUB_WORKSPACE/bench/cat-reid-v1 EVIDENCE_DIR=$GITHUB_WORKSPACE/evidence SANDBOX_PY=/opt/venv/bin/python PLAN="${{ inputs.plan || '1' }}" \
+          set +e; cd lab/compute && DATA_ROOT=$GITHUB_WORKSPACE/bench EVIDENCE_DIR=$GITHUB_WORKSPACE/evidence SANDBOX_PY=/opt/venv/bin/python PLAN="${{ inputs.plan || '1' }}" ONLY_BENCHMARK="${{ inputs.benchmark }}" \
             /opt/venv/bin/python orchestrate.py 2>&1 | tee $GITHUB_WORKSPACE/evidence/orchestrator.log; s=${PIPESTATUS[0]}; cd -
           bash scripts/machine-auth.sh cleanup; exit $s
         env:

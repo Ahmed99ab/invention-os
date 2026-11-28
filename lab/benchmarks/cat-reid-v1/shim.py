@@ -1,6 +1,6 @@
 """Runs INSIDE the sandbox (no network, empty environment, no secrets, no labels). Imports the candidate method,
 calls embed() on the listed images in a fixed order, and writes the embeddings. It never sees identities.
-Usage: python sandbox_shim.py METHOD.py IMAGE_LIST.txt OUT.npy"""
+Usage: python shim.py METHOD.py IMAGE_LIST.txt OUT.npy"""
 import importlib.util, json, sys, time, traceback
 import numpy as np
 from PIL import Image

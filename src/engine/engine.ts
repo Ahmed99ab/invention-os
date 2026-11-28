@@ -622,7 +622,7 @@ Return {"ratings":[{"id","feasibility","impact","cost","rationale"}]}.`,
 
   private async planExperiments(m: Mission) {
     // A registered real-data benchmark beats any desk study or simulation: measure first.
-    if (benchmarkFor(m)) {
+    if (await benchmarkFor(this.store, m)) {
       try { await planCompute(this, m, 1); } catch (e) { if (e instanceof BudgetExceeded || e instanceof ResourcesExhausted) throw e; await this.store.decide(m.id, m.cycle, 'experimenter', 'compute planning failed', (e as Error).message); }
     }
     const existing = new Set((await this.store.experiments(m.id)).map(e => e.hypothesis_id));

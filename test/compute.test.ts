@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { Engine } from '../src/engine/engine.js';
 import { loadSeed } from '../src/engine/seed.js';
 import { Supervisor } from '../src/engine/supervisor.js';
@@ -9,16 +9,20 @@ import { Store } from '../src/store/store.js';
 import { scripted } from '../src/models/provider.js';
 import { computeFinal, computeIteration, computeQueue, planCompute, MAX_ITERATIONS } from '../src/compute/compute.js';
 import { outputs } from '../src/compute/outputs.js';
+import { registerBenchmarks, benchmarkFor, validBenchmark } from '../src/compute/benchmarks.js';
 import { sha256 } from '../src/util.js';
 import { fakeTools } from './fixtures.js';
 
 const root = new URL('../../', import.meta.url);
 const schema = readFileSync(new URL('schema.sql', root), 'utf8');
 const seed = () => JSON.parse(readFileSync(new URL('missions/najda-lost-cat-matching.json', root), 'utf8'));
+/** Every plug-in manifest in lab/benchmarks/, as the compute runner registers them. */
+export const plugins = () => readdirSync(new URL('lab/benchmarks/', root)).map(d => new URL(`lab/benchmarks/${d}/benchmark.json`, root)).filter(u => existsSync(u)).map(u => JSON.parse(readFileSync(u, 'utf8')));
 const M = (top1: number) => ({ top1, top5: Math.min(1, top1 + 0.2), mrr: top1 + 0.05, queries: 900, gallery: 150, chance_top1: 1 / 150, ci95: { top1: [top1 - 0.03, top1 + 0.03] as [number, number] } });
 
 async function setup() {
   const store = new Store(nodeSqlite()); await store.migrate(schema);
+  await registerBenchmarks(store, plugins());
   let version = 0; const seen: string[] = [];
   const brain = scripted((_s, user) => {
     const role = /TASK \[(\w+)\]/.exec(user)?.[1];
@@ -41,7 +45,7 @@ test('compute lab: pre-register, run, learn from a crash, improve, measure on he
   assert.equal(plan.planned.length, 1);
   const ex = (await store.experiments(m.id)).find(e => e.kind === 'compute')!;
   assert.equal(ex.status, 'ready', 'sandboxed compute needs no approval');
-  assert.match(ex.success_threshold, /"min":0.5/);
+  assert.match(ex.success_threshold, /"threshold":0.5,"better":"higher"/);
 
   let [job] = await computeQueue(engine);
   assert.equal(job.iteration, 1); assert.equal(job.code_sha256, await sha256(job.code));
@@ -109,4 +113,16 @@ test('model replies with raw newlines inside JSON strings (code) still parse', a
   const r = parseJson<any>('{"notes": "v1",\n "code": "import numpy as np\ndef embed(images):\n\treturn np.zeros((len(images), 4))\n"}');
   assert.match(r.code, /def embed\(images\):\n\treturn/);
   assert.equal(parseJson<any>('{"a": "x\\ny"}').a, 'x\ny', 'already escaped text is unchanged');
+});
+
+test('benchmark plug-ins: registered from manifests, validated, matched to missions; none registered means no compute', async () => {
+  const store = new Store(nodeSqlite()); await store.migrate(schema);
+  const cat = { title: 'مطابقة صور القطط المفقودة', problem: 'match lost and found cat photos' };
+  assert.equal(await benchmarkFor(store, cat), null, 'nothing is hardcoded: without plug-ins no benchmark serves any mission');
+  const r = await registerBenchmarks(store, [...plugins(), { id: 'Bad Id' }, { id: 'no-metrics', match: 'x', entrypoint: 'f', metrics: [], primary: 'a' }]);
+  assert.ok(r.registered.includes('cat-reid-v1'));
+  assert.equal(r.refused.length, 2);
+  assert.equal((await benchmarkFor(store, cat))?.id, 'cat-reid-v1');
+  assert.equal(await benchmarkFor(store, { title: 'Grow a Telegram channel', problem: 'only organic growth, فقط' }), null, 'unrelated missions get no benchmark');
+  assert.equal(typeof validBenchmark({ id: 'x-1', match: '(', entrypoint: 'f', metrics: [{ id: 'a' }], primary: 'a' }), 'string', 'a broken pattern is refused');
 });

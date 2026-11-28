@@ -19,7 +19,7 @@ import { comparePredictions, type Observation } from '../lab/experiment.js';
 import { PLATFORMS } from '../lab/platforms.js';
 import { computeFinal, computeIteration, computeQueue, planCompute } from '../compute/compute.js';
 import { outputs } from '../compute/outputs.js';
-import { BENCHMARKS } from '../compute/benchmarks.js';
+import { benchmarks, registerBenchmarks } from '../compute/benchmarks.js';
 import { chat, drill, findWeaknesses, kernelContext, reportIncident, requeueEvents, writePatch } from '../kernel/kernel.js';
 import { LIMITS, NEVER } from '../kernel/constitution.js';
 
@@ -246,7 +246,7 @@ export default {
     if (req.method === 'GET' && url.pathname === '/api/kernel/incidents') return json(await store.list('kernel_incidents', '1=1', [], 'last_seen DESC LIMIT 100'));
     if (req.method === 'GET' && url.pathname === '/api/kernel/budget') return json({ limits: LIMITS, never: NEVER, measured: JSON.parse((await store.getSystem('kernel:budget')) ?? 'null') });
     if (req.method === 'GET' && url.pathname === '/api/kernel/context') return json(await kernelContext(engine));
-    if (req.method === 'GET' && url.pathname === '/api/compute/benchmarks') return json(Object.values(BENCHMARKS).map(b => ({ ...b, match: String(b.match) })));
+    if (req.method === 'GET' && url.pathname === '/api/compute/benchmarks') return json(Object.values(await benchmarks(store)));
     if (url.pathname === '/api/compute/queue') return json(await computeQueue(engine));
     if (url.pathname === '/api/experiments/ready') {
       // Approved prototype experiments with their code, for the sandbox runner.
@@ -475,6 +475,10 @@ export default {
         if (url.pathname === '/api/chat') return json(await chat(engine, evolution, body as any));
       } catch (e) { return json({ error: `${(e as Error).name}: ${(e as Error).message}`.slice(0, 500) }, 500); }
       return json({ error: 'not found' }, 404);
+    }
+    if (url.pathname === '/api/compute/benchmarks') {
+      try { return json(await registerBenchmarks(store, (body as any).benchmarks)); }
+      catch (e) { return json({ error: `${(e as Error).name}: ${(e as Error).message}`.slice(0, 500) }, 500); }
     }
     if (url.pathname === '/api/compute/plan') {
       const ms = body.mission ? [await store.mission(String(body.mission))].filter(Boolean) : (await store.missions()).filter((x: any) => x.status === 'active');

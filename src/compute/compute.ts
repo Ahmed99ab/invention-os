@@ -13,14 +13,19 @@ import type { Engine } from '../engine/engine.js';
 import { backprop } from '../engine/search.js';
 import type { Experiment, Hypothesis, Mission } from '../types.js';
 import { now, sha256, uid } from '../util.js';
-import { BENCHMARKS, benchmarkFor, type Benchmark } from './benchmarks.js';
+import { benchmarks, benchmarkFor, better, metricDef, type Benchmark } from './benchmarks.js';
 
 export const MAX_ITERATIONS = 6;
 export const PLATEAU = 3;            // stop after this many working versions without a gain of MIN_GAIN
 export const MIN_GAIN = 0.005;
 
-export interface Prereg { benchmark: string; metric: 'top1' | 'top5' | 'mrr'; min: number; split: 'test'; rule: string; registered_at: string }
-export interface Metrics { top1: number; top5: number; mrr: number; ci95?: Record<string, [number, number]>; queries?: number; gallery?: number; chance_top1?: number }
+/** Pre-registration. threshold with direction (at least, for higher-is-better metrics; at most, for lower). Older
+ *  records carry only min (higher is better). */
+export interface Prereg { benchmark: string; metric: string; threshold?: number; better?: 'higher' | 'lower'; min?: number; split: 'test'; rule: string; registered_at: string }
+/** Whatever the plug-in's evaluator measured: numeric metrics by id, optional ci95 per metric, a sample description. */
+export interface Metrics { [metric: string]: any; ci95?: Record<string, [number, number]>; sample?: string; chance?: number }
+const passMark = (pr: Prereg) => pr.threshold ?? pr.min ?? 0;
+const direction = (pr: Prereg) => pr.better ?? 'higher';
 export interface IterationReport {
   iteration: number; status: 'ok' | 'error' | 'timeout'; code_sha256: string; metrics?: Metrics | null;
   baselines?: Record<string, Metrics> | null; error_tail?: string; log_tail?: string; seconds?: number;
@@ -49,21 +54,25 @@ const extractCode = (r: any) => String(r?.code ?? r?.python ?? r?.method ?? '').
 /** The Experimenter pre-registers; the Engineer writes version 1. Hypotheses that a benchmark can test get a
  *  compute experiment even when an earlier desk study exists, because a measurement settles more than reading. */
 export async function planCompute(engine: Engine, m: Mission, limit = 2) {
-  const bench = benchmarkFor(m); if (!bench) return { benchmark: null, planned: [] as string[] };
+  const bench = await benchmarkFor(engine.store, m); if (!bench) return { benchmark: null, planned: [] as string[] };
   const exps = await engine.store.experiments(m.id);
   const tested = new Set(exps.filter(e => e.kind === 'compute').map(e => e.hypothesis_id));
   const hyps = (await engine.store.hypotheses(m.id, "status IN ('proposed','unverified','feasible','testing')"))
     .filter(h => !tested.has(h.id)).sort((a, b) => (b.scores.composite ?? 0) - (a.scores.composite ?? 0)).slice(0, limit);
   const planned: string[] = [];
   for (const h of hyps) {
-    const d = await ask<{ applicable: boolean; reason: string; plan: string; control: string; metric: Prereg['metric']; min: number; rationale: string }>(engine.sup, 'experimenter', m,
-      `Can this hypothesis be tested by running code on the benchmark below? If yes, pre-register the test NOW, before any result exists: the primary metric (one of ${bench.metrics.map(x => x.id).join(', ')}) and the minimum value on the held-out test split that would count as support (a number between 0 and 1). Base the pass mark on what would be useful for the mission, not on what you expect to get. The method must also beat every baseline (${bench.baselines.join(', ')}); that rule is fixed.
-Return {"applicable": boolean, "reason": string, "plan": string, "control": string, "metric": string, "min": number, "rationale": string}.`,
+    const d = await ask<{ applicable: boolean; reason: string; plan: string; control: string; metric: string; threshold?: number; min?: number; rationale: string }>(engine.sup, 'experimenter', m,
+      `Can this hypothesis be tested by running code on the benchmark below? If yes, pre-register the test NOW, before any result exists: the metric (one of ${bench.metrics.map(x => `${x.id} (${x.better} is better)`).join(', ')}; ${bench.primary} is the main one) and the pass mark on the held-out test split that would count as support: a value the metric must reach (at least, when higher is better; at most, when lower is better), on the metric's own scale (shares and gaps as fractions, e.g. 0.05 for 5%). Base the pass mark on what would be useful for the mission, not on what you expect to get. The method must also beat every baseline (${bench.baselines.join(', ')}); that rule is fixed.
+Return {"applicable": boolean, "reason": string, "plan": string, "control": string, "metric": string, "threshold": number, "rationale": string}.`,
       { hypothesis: { title: h.title, mechanism: h.mechanism, validation: h.validation }, benchmark: { id: bench.id, task: bench.task, data: bench.data, metrics: bench.metrics, baselines: bench.baselines } }, 1500);
     if (!d?.applicable) { await engine.store.decide(m.id, m.cycle, 'experimenter', 'not testable on benchmark', `"${h.title}": ${d?.reason ?? 'no reason given'}`); continue; }
     const metric = bench.metrics.some(x => x.id === d.metric) ? d.metric : bench.primary;
-    const min = Math.min(1, Math.max(0, Number(d.min) || 0));
-    const pr: Prereg = { benchmark: bench.id, metric, min, split: 'test', rule: `${metric} on the held-out test split >= ${min} and above every baseline`, registered_at: now() };
+    const def = metricDef(bench, metric);
+    const raw = Number(d.threshold ?? d.min);
+    if (!Number.isFinite(raw)) { await engine.store.decide(m.id, m.cycle, 'experimenter', 'no pass mark', `"${h.title}": the pre-registration had no numeric pass mark; not planned`); continue; }
+    const threshold = def.format === 'percent' ? Math.min(def.better === 'lower' ? 10 : 1, Math.max(0, raw)) : raw;
+    const op = def.better === 'lower' ? '<=' : '>=';
+    const pr: Prereg = { benchmark: bench.id, metric, threshold, better: def.better, split: 'test', rule: `${metric} on the held-out test split ${op} ${threshold} and ${def.better === 'lower' ? 'below' : 'above'} every baseline`, registered_at: now() };
     const ex = await engine.store.addExperiment({
       hypothesis_id: h.id, mission_id: m.id, kind: 'compute', plan: `${d.plan}\nControl: ${d.control}\nPass mark rationale: ${d.rationale}`,
       metric, success_threshold: JSON.stringify(pr), environment: `compute lab: ${bench.id} on a disposable GitHub Actions runner, sandboxed (no network, no secrets, no labels)`,
@@ -80,7 +89,7 @@ Return {"applicable": boolean, "reason": string, "plan": string, "control": stri
 
 async function writeMethod(engine: Engine, m: Mission, h: Hypothesis, bench: Benchmark, ex: Experiment, history: ComputeRun[]) {
   const attempts = history.filter(r => r.split === 'dev').map(r => ({
-    version: r.iteration, status: r.status, measured_on_dev: r.metrics ? { top1: r.metrics.top1, top5: r.metrics.top5, mrr: r.metrics.mrr } : null,
+    version: r.iteration, status: r.status, measured_on_dev: r.metrics ? Object.fromEntries(bench.metrics.map(d => [d.id, r.metrics![d.id]])) : null,
     seconds: r.seconds, error: r.status !== 'ok' ? clip(r.error_tail, 1500) : undefined,
   }));
   const last = history.filter(r => r.split === 'dev').at(-1);
@@ -88,11 +97,11 @@ async function writeMethod(engine: Engine, m: Mission, h: Hypothesis, bench: Ben
   const base = history.find(r => r.baselines)?.baselines ?? null;
   const r = await ask<any>(engine.sup, 'engineer', m,
     history.length
-      ? `Improve the method. Study every attempt below: its measured development results, or the exact error it raised. If the last version crashed, fix the cause. If it ran, change ONE idea that should raise ${prereg(ex)?.metric ?? bench.primary}, and say why. Never print or invent results: the evaluator measures them.
+      ? `Improve the method. Study every attempt below: its measured development results, or the exact error it raised. If the last version crashed, fix the cause. If it ran, change ONE idea that should ${direction(prereg(ex)!) === 'lower' ? 'lower' : 'raise'} ${prereg(ex)?.metric ?? bench.primary}, and say why. Never print or invent results: the evaluator measures them.
 Return {"analysis": string, "change": string, "code": string} where code is the complete new Python module.`
       : `Write the first version of a method that tests the hypothesis on this benchmark. Start with the simplest faithful implementation of the hypothesis.
 Return {"notes": string, "code": string} where code is the complete Python module.`,
-    { hypothesis: { title: h.title, mechanism: h.mechanism }, interface: bench.interface, task: bench.task, preregistered: prereg(ex), baselines_on_dev: base, attempts, last_version_code: prev }, 3500);
+    { hypothesis: { title: h.title, mechanism: h.mechanism }, interface: bench.interface, task: bench.task, metrics: bench.metrics, preregistered: prereg(ex), baselines_on_dev: base, attempts, last_version_code: prev }, 3500);
   return { code: extractCode(r), notes: String(r?.change ?? r?.notes ?? '').slice(0, 300), analysis: String(r?.analysis ?? '').slice(0, 600) };
 }
 
@@ -100,16 +109,17 @@ Return {"notes": string, "code": string} where code is the complete Python modul
  *  version has already run (the loop stopped), the runner goes straight to the held-out test with best_iteration. */
 export async function computeQueue(engine: Engine) {
   const list = await engine.store.list<Experiment>('experiments', "kind='compute' AND status IN ('ready','running')");
+  const reg = await benchmarks(engine.store);
   const out = [];
   for (const ex of list) {
-    const pr = prereg(ex); if (!pr || !BENCHMARKS[pr.benchmark]) continue;
+    const pr = prereg(ex); if (!pr || !reg[pr.benchmark]) continue;
     const versions = (await engine.store.list<any>('artifacts', "kind='method' AND name LIKE ?", [`${ex.id}-v%.py`]))
       .map(a => ({ v: Number(/-v(\d+)\.py$/.exec(a.name)?.[1] ?? 0), content: String(a.content) })).sort((x, y) => x.v - y.v);
     const latest = versions.at(-1); if (!latest) continue;
     const done = await runs(engine, ex.id);
     const h = await engine.store.get<Hypothesis>('hypotheses', ex.hypothesis_id);
     if (ex.status === 'ready') await engine.store.update('experiments', ex.id, { status: 'running', updated_at: now() });
-    const b = best(done, pr.metric);
+    const b = best(done, pr);
     out.push({
       id: ex.id, benchmark: pr.benchmark, preregistered: pr, hypothesis: h?.title ?? '', max_iterations: MAX_ITERATIONS,
       iteration: latest.v, code: latest.content, code_sha256: await sha256(latest.content),
@@ -120,8 +130,10 @@ export async function computeQueue(engine: Engine) {
   return out;
 }
 
-function best(rs: ComputeRun[], metric: Prereg['metric']) {
-  return rs.filter(r => r.split === 'dev' && r.status === 'ok' && r.metrics).sort((a, b) => (b.metrics![metric] - a.metrics![metric]) || (a.iteration - b.iteration))[0] ?? null;
+function best(rs: ComputeRun[], pr: Prereg) {
+  const sign = direction(pr) === 'lower' ? -1 : 1;
+  return rs.filter(r => r.split === 'dev' && r.status === 'ok' && r.metrics && Number.isFinite(r.metrics[pr.metric]))
+    .sort((a, b) => sign * (b.metrics![pr.metric] - a.metrics![pr.metric]) || (a.iteration - b.iteration))[0] ?? null;
 }
 
 async function record(engine: Engine, ex: Experiment, split: 'dev' | 'test', p: IterationReport) {
@@ -144,22 +156,26 @@ export async function computeIteration(engine: Engine, exId: string, p: Iteratio
   const m = (await engine.store.mission(ex.mission_id))!; const pr = prereg(ex)!;
   await record(engine, ex, 'dev', p);
   const all = await runs(engine, ex.id); const dev = all.filter(r => r.split === 'dev');
-  const okRuns = dev.filter(r => r.status === 'ok' && r.metrics);
-  const top = best(all, pr.metric);
+  const okRuns = dev.filter(r => r.status === 'ok' && r.metrics && Number.isFinite(r.metrics[pr.metric]));
+  const top = best(all, pr);
+  const bench = (await benchmarks(engine.store))[pr.benchmark];
+  if (!bench) return { error: `benchmark ${pr.benchmark} is not registered`, status: 409 };
   await engine.store.decide(m.id, m.cycle, 'compute_lab', `ran version ${p.iteration} (${p.status})`,
-    p.status === 'ok' && p.metrics ? `${pr.metric} on development split ${p.metrics[pr.metric].toFixed(3)} (measured, ${p.seconds ?? '?'} s)` : `failed: ${clip(p.error_tail, 300)}`);
+    p.status === 'ok' && p.metrics ? `${pr.metric} on development split ${Number(p.metrics[pr.metric]).toFixed(4)} (measured, ${p.seconds ?? '?'} s)` : `failed: ${clip(p.error_tail, 300)}`);
   // Stop rules (fixed in code): the iteration budget, or PLATEAU working versions in a row with no gain.
   let stop: string | null = null;
   if (p.iteration >= MAX_ITERATIONS) stop = `reached ${MAX_ITERATIONS} versions`;
   else if (okRuns.length > PLATEAU) {
     const recent = okRuns.slice(-PLATEAU), before = okRuns.slice(0, -PLATEAU);
-    const prior = Math.max(...before.map(r => r.metrics![pr.metric]));
-    if (Math.max(...recent.map(r => r.metrics![pr.metric])) < prior + MIN_GAIN) stop = `no gain of ${MIN_GAIN} in the last ${PLATEAU} working versions`;
+    // Gains are measured in the better direction: higher for accuracy-like metrics, lower for gaps and errors.
+    const sign = direction(pr) === 'lower' ? -1 : 1;
+    const prior = Math.max(...before.map(r => sign * r.metrics![pr.metric]));
+    if (Math.max(...recent.map(r => sign * r.metrics![pr.metric])) < prior + MIN_GAIN) stop = `no gain of ${MIN_GAIN} in the last ${PLATEAU} working versions`;
   }
   if (stop) return { done: true, reason: stop, best_iteration: top?.iteration ?? null };
   const h = (await engine.store.get<Hypothesis>('hypotheses', ex.hypothesis_id))!;
-  const next = await writeMethod(engine, m, h, BENCHMARKS[pr.benchmark], ex, all);
-  if (!next.code.includes('def embed')) return { done: true, reason: 'the engineer did not return a module with embed()', best_iteration: top?.iteration ?? null };
+  const next = await writeMethod(engine, m, h, bench, ex, all);
+  if (!next.code.includes(`def ${bench.entrypoint}`)) return { done: true, reason: `the engineer did not return a module with ${bench.entrypoint}()`, best_iteration: top?.iteration ?? null };
   await saveCode(engine, ex, p.iteration + 1, next.code);
   await engine.store.decide(m.id, m.cycle, 'engineer', `wrote version ${p.iteration + 1}`, `${next.analysis ? next.analysis + ' ' : ''}Change: ${next.notes}`.slice(0, 900));
   const c = (await code(engine, ex.id, p.iteration + 1))!;
@@ -186,14 +202,20 @@ export async function computeFinal(engine: Engine, exId: string, p: IterationRep
   const stored = await code(engine, ex.id, p.iteration);
   if (!stored || (await sha256(stored)) !== p.code_sha256) return { error: 'code hash does not match the stored version', status: 409 };
   await record(engine, ex, 'test', p);
-  const value = p.metrics[pr.metric];
-  const baseVals = Object.entries(p.baselines ?? {}).map(([k, v]) => [k, v[pr.metric]] as const);
-  const beats = baseVals.every(([, v]) => value > v);
-  const passed = value >= pr.min && beats;
+  const bench = (await benchmarks(engine.store))[pr.benchmark];
+  const def = bench ? metricDef(bench, pr.metric) : { id: pr.metric, meaning: pr.metric, better: direction(pr), format: 'percent' as const };
+  const value = Number(p.metrics[pr.metric]);
+  if (!Number.isFinite(value)) return { error: `the measurement has no ${pr.metric}`, status: 422 };
+  const baseVals = Object.entries(p.baselines ?? {}).map(([k, v]) => [k, Number(v[pr.metric])] as const);
+  const beats = baseVals.every(([, v]) => better(def, value, v));
+  const meets = direction(pr) === 'lower' ? value <= passMark(pr) : value >= passMark(pr);
+  const passed = meets && beats;
   const ci = p.metrics.ci95?.[pr.metric];
-  const fmt = (x: number) => (x * 100).toFixed(1) + '%';
-  const result = `MEASURED on ${p.metrics.queries ?? '?'} held-out photos of ${p.metrics.gallery ?? '?'} cats (${pr.benchmark}, version ${p.iteration}): ${pr.metric} ${fmt(value)}${ci ? ` (95% CI ${fmt(ci[0])} to ${fmt(ci[1])})` : ''}; top-5 ${fmt(p.metrics.top5)}; chance ${fmt(p.metrics.chance_top1 ?? 0)}. `
-    + `Baselines: ${baseVals.map(([k, v]) => `${k} ${fmt(v)}`).join(', ') || 'none'}. Pre-registered: ${pr.rule}. ${passed ? 'Passed.' : value < pr.min ? 'Failed: below the pass mark.' : 'Failed: did not beat every baseline.'}`;
+  const fmtOf = (d: { format?: string }) => (x: number) => d.format === 'number' ? (Math.abs(x) >= 100 ? x.toFixed(0) : x.toFixed(3)) : (x * 100).toFixed(1) + '%';
+  const fmt = fmtOf(def);
+  const others = (bench?.metrics ?? []).filter(d => d.id !== pr.metric && Number.isFinite(Number(p.metrics![d.id]))).map(d => `${d.id} ${fmtOf(d)(Number(p.metrics![d.id]))}`);
+  const result = `MEASURED on the held-out test split: ${p.metrics.sample ?? 'see evidence'} (${pr.benchmark}, version ${p.iteration}): ${pr.metric} ${fmt(value)}${ci ? ` (95% CI ${fmt(ci[0])} to ${fmt(ci[1])})` : ''}${others.length ? `; ${others.join('; ')}` : ''}${Number.isFinite(p.metrics.chance) ? `; chance ${fmt(Number(p.metrics.chance))}` : ''}. `
+    + `Baselines: ${baseVals.map(([k, v]) => `${k} ${fmt(v)}`).join(', ') || 'none'}. Pre-registered: ${pr.rule}. ${passed ? 'Passed.' : !meets ? 'Failed: did not reach the pass mark.' : 'Failed: did not beat every baseline.'}`;
   await engine.store.update('experiments', ex.id, { status: passed ? 'passed' : 'failed', result, metric_value: value, updated_at: now() });
   if (h) {
     await engine.store.patchHypothesis(h.id, { status: passed ? 'validated' : 'failed', status_reason: result });
