@@ -1,211 +1,275 @@
 <title>Invention OS</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">
-<meta name="theme-color" content="#0a0c10">
+<meta name="theme-color" content="#0b0d10" media="(prefers-color-scheme: dark)"><meta name="theme-color" content="#f5f5f2" media="(prefers-color-scheme: light)">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
-/* VOICE work: a private research lab you open every day for years; Linear precision, terminal density
-   IDEA mission control for evidence: every mark on screen is a row in the engine's database
-   PICTURE the invention tree (problem → hypotheses → generations → experiments, wired to evidence)
-   COLOUR midnight charcoal / paper white; violet ideas, electric blue in-progress, emerald verified, coral blocked or needs you
-   TYPE Inter + JetBrains Mono for ids, capabilities, code
-   LAYOUT laptop: grouped rail + 12-col grid; tablet: icon rail; phone: one column + bottom tabs */
-:root{color-scheme:light dark;--bg:light-dark(#f4f5f8,#0a0c10);--panel:light-dark(#ffffff,#10131a);--raise:light-dark(#eef0f4,#171b24);--line:light-dark(#e1e4ea,#222835);--ink:light-dark(#0e1117,#e8eaf0);--mut:light-dark(#596173,#8b92a5);--dim:light-dark(#8b91a1,#596075);--vio:light-dark(#6a4fe6,#a594ff);--blue:light-dark(#1769d8,#4ea6ff);--emer:light-dark(#05875f,#38d39f);--coral:light-dark(#cf3a2b,#ff6c5c);--amber:light-dark(#a96c00,#f3b64a);--on:light-dark(#ffffff,#07110d)}
+/* INVENTION OS DESIGN SYSTEM, v2 (2026-11-28)
+   VOICE   a scientific instrument you will use for ten years: quiet, exact, dense, legible
+   IDEA    every mark on screen is a row in the engine's database; status is colour, never decoration
+   TYPE    IBM Plex Sans + Plex Sans Arabic + Plex Mono: one family across both scripts; tabular numerals
+   COLOUR  graphite / paper neutrals; one signal accent for interaction; five semantic states:
+           violet idea or hypothesis, blue in progress, emerald verified, amber needs you or estimated, coral blocked or refuted
+   SHAPE   hairline rules, 6px radii, panel header strips, no shadows except overlays, no motion except state change
+   LAYOUT  desktop: grouped rail + context bar + telemetry strip + 12-col grid; tablet: icon rail; phone: one column + bottom tabs */
+:root{color-scheme:light dark;
+--bg:light-dark(#f5f5f2,#0b0d10);--sunk:light-dark(#efefeb,#090b0d);--panel:light-dark(#ffffff,#111418);--raise:light-dark(#f0f0ec,#171b21);--hover:light-dark(#e9e9e4,#1c2128);
+--line:light-dark(#e3e3dd,#21262e);--line2:light-dark(#d2d2cb,#2d333d);--ink:light-dark(#141619,#e7e9ec);--mut:light-dark(#5a616b,#959ca8);--dim:light-dark(#878d96,#646b77);
+--acc:light-dark(#1d5fd1,#6aa8ff);--accbg:light-dark(#e7effc,#152238);
+--vio:light-dark(#5a46d4,#ab9dff);--blue:light-dark(#1d64cc,#5ea6ff);--emer:light-dark(#0a7a54,#43cf98);--coral:light-dark(#c23a2c,#ff7b6c);--amber:light-dark(#975f00,#ebb24f);--on:light-dark(#ffffff,#07110d);
+--r:6px;--fs:14px}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;background:var(--bg);color:var(--ink)}
-body{font:14.5px/1.5 Inter,system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
-.mono{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:.92em}
+body{font:var(--fs)/1.5 "IBM Plex Sans","IBM Plex Sans Arabic",system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased;font-feature-settings:"tnum" 1}
+.mono{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.92em}
 button,select,input,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
-a{color:var(--blue);overflow-wrap:anywhere}
-.app{display:grid;grid-template-columns:236px minmax(0,1fr);min-height:100vh}
-.rail{position:sticky;top:0;height:100vh;overflow-y:auto;border-inline-end:1px solid var(--line);background:var(--panel);padding:16px 10px;display:flex;flex-direction:column;gap:2px}
-.brand{display:flex;gap:10px;align-items:center;padding:4px 8px 14px;font-weight:700;font-size:16px;letter-spacing:-.01em}
-.grp{font-size:12px;color:var(--dim);padding:12px 10px 4px}
-.nav{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;color:var(--mut);padding:8px 10px;border-radius:7px;text-align:start;font-size:14px}
-.nav:hover{background:var(--raise);color:var(--ink)}
-.nav[aria-current=true]{background:var(--raise);color:var(--ink);font-weight:500}
-.nav svg{width:18px;height:18px;flex:none}
-.cnt{margin-inline-start:auto;background:var(--coral);color:var(--on);border-radius:9px;font-size:11.5px;font-weight:600;padding:0 6px;line-height:18px}
-.railfoot{margin-top:auto;padding:10px;font-size:12.5px;color:var(--dim)}
-main{padding:14px max(2.5vw,16px,env(safe-area-inset-right,0px)) 48px max(2.5vw,16px,env(safe-area-inset-left,0px))}
-.top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding-bottom:14px;border-bottom:1px solid var(--line);margin-bottom:16px}
-.top h1{font-size:clamp(22px,2.4vw,30px);letter-spacing:-.02em;line-height:1.1;margin:0;flex:1 1 260px}
-.top h1 small{display:block;font-size:13.5px;letter-spacing:0;font-weight:400;color:var(--mut);margin-top:5px}
-.ctl{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--panel);border-radius:7px;padding:6px 10px;font-size:13px;min-height:34px;color:var(--ink);white-space:nowrap}
-.ctl:hover{border-color:var(--mut)}
-select.ctl{max-width:230px}
-.stop{border-color:color-mix(in srgb,var(--coral) 50%,var(--line));color:var(--coral);font-weight:600}
+a{color:var(--acc);overflow-wrap:anywhere;text-decoration-thickness:1px;text-underline-offset:2px}
+:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+::selection{background:color-mix(in srgb,var(--acc) 30%,transparent)}
+
+/* shell */
+.app{display:grid;grid-template-columns:228px minmax(0,1fr);min-height:100vh}
+.rail{position:sticky;top:0;height:100vh;overflow-y:auto;border-inline-end:1px solid var(--line);background:var(--sunk);padding:12px 8px;display:flex;flex-direction:column;gap:1px}
+.brand{display:flex;gap:10px;align-items:center;padding:4px 8px 12px;margin-bottom:4px;border-bottom:1px solid var(--line);font-weight:600;font-size:14.5px}
+.brand small{display:block;font-weight:400;font-size:11.5px;color:var(--dim)}
+.grp{font-size:11px;font-weight:600;color:var(--dim);padding:14px 10px 4px;letter-spacing:.06em;text-transform:uppercase}
+.nav{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;color:var(--mut);padding:0 10px;min-height:32px;border-radius:5px;text-align:start;font-size:13.5px;position:relative}
+.nav:hover{background:var(--hover);color:var(--ink)}
+.nav[aria-current=true]{background:var(--panel);color:var(--ink);font-weight:500;box-shadow:inset 0 0 0 1px var(--line)}
+.nav[aria-current=true]::before{content:"";position:absolute;inset-inline-start:0;top:7px;bottom:7px;width:2px;border-radius:2px;background:var(--acc)}
+.nav svg{width:17px;height:17px;flex:none}
+.cnt{margin-inline-start:auto;background:var(--amber);color:var(--on);border-radius:4px;font-size:11px;font-weight:600;padding:0 5px;line-height:17px;font-variant-numeric:tabular-nums}
+.railfoot{margin-top:auto;padding:10px;font-size:12px;color:var(--dim);border-top:1px solid var(--line)}
+main{padding:0 max(2vw,16px,env(safe-area-inset-right,0px)) 48px max(2vw,16px,env(safe-area-inset-left,0px))}
+.top{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 0;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.top h1{font-size:18px;font-weight:600;letter-spacing:-.01em;line-height:1.25;margin:0;flex:1 1 280px}
+.top h1 small{display:block;font-size:12.5px;letter-spacing:0;font-weight:400;color:var(--mut);margin-top:2px}
+.ctl{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--panel);border-radius:5px;padding:0 10px;font-size:13px;min-height:32px;color:var(--ink);white-space:nowrap}
+.ctl:hover{border-color:var(--line2);background:var(--raise)}
+select.ctl{max-width:230px;padding-inline-end:6px}
+.stop{border-color:color-mix(in srgb,var(--coral) 45%,var(--line));color:var(--coral);font-weight:600}
+.stop:hover{background:color-mix(in srgb,var(--coral) 8%,var(--panel))}
 .stop[aria-pressed=true]{background:var(--coral);color:var(--on)}
 .mode{font-size:12.5px;color:var(--mut);display:inline-flex;align-items:center;gap:6px}
-.pulse{width:7px;height:7px;border-radius:50%;background:var(--amber)}
-.mode.live .pulse{background:var(--emer)}
-.banner{border:1px solid color-mix(in srgb,var(--coral) 45%,var(--line));background:color-mix(in srgb,var(--coral) 9%,var(--panel));color:var(--ink);border-radius:8px;padding:10px 12px;margin-bottom:14px;font-size:13.5px}
-.grid{display:grid;gap:12px;grid-template-columns:repeat(12,minmax(0,1fr))}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow-wrap:anywhere}
-.disc{overflow-wrap:anywhere}
-.card>h2{font-size:14.5px;font-weight:600;margin:0 0 10px;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
-.card>h2 .s{font-weight:400;font-size:13px;color:var(--mut)}
-.card>h2 .r{margin-inline-start:auto;font-weight:400;font-size:13px}
+.pulse{width:7px;height:7px;border-radius:50%;background:var(--amber);box-shadow:0 0 0 3px color-mix(in srgb,var(--amber) 20%,transparent)}
+.mode.live .pulse{background:var(--emer);box-shadow:0 0 0 3px color-mix(in srgb,var(--emer) 20%,transparent)}
+.strip{display:flex;gap:0;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--line);margin-bottom:14px;font-size:12.5px}
+.strip::-webkit-scrollbar{display:none}
+.strip>div{flex:none;padding:8px 14px;border-inline-start:1px solid var(--line);display:flex;flex-direction:column;gap:1px;white-space:nowrap}
+.strip>div:first-child{border-inline-start:0;padding-inline-start:0}
+.strip span{color:var(--dim);font-size:11px;font-weight:500;letter-spacing:.04em;text-transform:uppercase}
+.strip b{font-weight:500;color:var(--ink);font-variant-numeric:tabular-nums}
+.strip b.w{color:var(--amber)}.strip b.x{color:var(--coral)}.strip b.g{color:var(--emer)}
+.banner{border:1px solid color-mix(in srgb,var(--coral) 40%,var(--line));border-inline-start:3px solid var(--coral);background:color-mix(in srgb,var(--coral) 6%,var(--panel));color:var(--ink);border-radius:var(--r);padding:9px 12px;margin-bottom:12px;font-size:13.5px}
+
+/* panels and grid */
+.grid{display:grid;gap:10px;grid-template-columns:repeat(12,minmax(0,1fr));align-items:start}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;overflow-wrap:anywhere}
+.card>h2{font-size:13px;font-weight:600;margin:0 0 10px;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;line-height:1.4}
+.card>h2:first-child{margin:-12px -14px 12px;padding:9px 14px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--raise) 45%,var(--panel));border-radius:var(--r) var(--r) 0 0;min-height:40px}
+.card>h2:not(:first-child){font-size:12px!important;color:var(--mut);margin:16px 0 8px!important;padding-top:12px;border-top:1px solid var(--line);font-weight:600}
+.card>h2 .s{font-weight:400;font-size:12.5px;color:var(--mut)}
+.card>h2 .r{margin-inline-start:auto;font-weight:400;font-size:12.5px}
 .c12{grid-column:span 12}.c8{grid-column:span 8}.c7{grid-column:span 7}.c6{grid-column:span 6}.c5{grid-column:span 5}.c4{grid-column:span 4}.c3{grid-column:span 3}
-.bd{display:inline-block;font-size:12px;font-weight:500;border-radius:5px;padding:1px 7px;white-space:nowrap;line-height:18px}
-.c-emer{color:var(--emer);background:color-mix(in srgb,var(--emer) 13%,transparent)}
-.c-blue{color:var(--blue);background:color-mix(in srgb,var(--blue) 13%,transparent)}
-.c-vio{color:var(--vio);background:color-mix(in srgb,var(--vio) 14%,transparent)}
-.c-coral{color:var(--coral);background:color-mix(in srgb,var(--coral) 13%,transparent)}
-.c-amber{color:var(--amber);background:color-mix(in srgb,var(--amber) 15%,transparent)}
-.c-dim{color:var(--mut);background:var(--raise)}
-.mut{color:var(--mut)}.small{font-size:13px}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(10em,1fr));gap:0}
-.kpi{padding:4px 14px 6px;border-inline-start:1px solid var(--line)}
+
+/* status */
+.bd{display:inline-block;font-size:11.5px;font-weight:500;border-radius:4px;padding:0 6px;white-space:nowrap;line-height:19px;border:1px solid transparent}
+.c-emer{color:var(--emer);background:color-mix(in srgb,var(--emer) 11%,transparent);border-color:color-mix(in srgb,var(--emer) 22%,transparent)}
+.c-blue{color:var(--blue);background:color-mix(in srgb,var(--blue) 11%,transparent);border-color:color-mix(in srgb,var(--blue) 22%,transparent)}
+.c-vio{color:var(--vio);background:color-mix(in srgb,var(--vio) 11%,transparent);border-color:color-mix(in srgb,var(--vio) 24%,transparent)}
+.c-coral{color:var(--coral);background:color-mix(in srgb,var(--coral) 10%,transparent);border-color:color-mix(in srgb,var(--coral) 24%,transparent)}
+.c-amber{color:var(--amber);background:color-mix(in srgb,var(--amber) 12%,transparent);border-color:color-mix(in srgb,var(--amber) 26%,transparent)}
+.c-dim{color:var(--mut);background:var(--raise);border-color:var(--line)}
+.bd.unk{border:1px dashed var(--coral);background:none}
+.sim{display:inline-block;font-size:11.5px;font-weight:600;border-radius:4px;padding:0 6px;line-height:19px;white-space:nowrap;color:var(--vio);border:1px dashed color-mix(in srgb,var(--vio) 70%,transparent);background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--vio) 11%,transparent) 0 5px,transparent 5px 10px)}
+.mut{color:var(--mut)}.small{font-size:12.5px}
+
+/* figures: numbers */
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));gap:0}
+.kpi{padding:2px 14px 4px;border-inline-start:1px solid var(--line)}
 .kpi:first-child{border-inline-start:0;padding-inline-start:0}
-.kpi b{display:block;font-size:28px;font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1.2}
-.kpi span{font-size:13px;color:var(--mut)}
-.pipe{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:4px}
-.stg{border:1px solid var(--line);border-radius:7px;padding:8px 8px 7px;background:var(--bg);font-size:12.5px;color:var(--mut);position:relative}
-.stg b{display:block;color:var(--ink);font-size:17px;font-weight:600;font-variant-numeric:tabular-nums}
-.stg.done{border-color:color-mix(in srgb,var(--emer) 45%,var(--line))}
-.stg.wait{border-color:var(--coral);color:var(--ink)}
-.stg.wait::after{content:"";position:absolute;top:7px;inset-inline-end:7px;width:7px;height:7px;border-radius:50%;background:var(--coral)}
-@media(prefers-reduced-motion:no-preference){.stg.wait::after{animation:bl 1.6s ease-in-out infinite}}
-@keyframes bl{50%{opacity:.25}}
-.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:start;padding:10px 0;border-top:1px solid var(--line)}
+.kpi b{display:block;font-size:24px;font-weight:500;letter-spacing:-.01em;font-variant-numeric:tabular-nums;line-height:1.25}
+.kpi span{font-size:12.5px;color:var(--mut)}
+
+/* research pipeline */
+.pipe{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:0;position:relative}
+.stg{position:relative;padding:22px 6px 4px;font-size:12px;color:var(--mut);text-align:center}
+.stg::before{content:"";position:absolute;top:8px;inset-inline:0;height:2px;background:var(--line2)}
+.stg:first-child::before{inset-inline-start:50%}.stg:last-child::before{inset-inline-end:50%}
+.stg::after{content:"";position:absolute;top:3px;left:calc(50% - 6px);width:12px;height:12px;border-radius:50%;background:var(--panel);border:2px solid var(--line2)}
+.stg b{display:block;color:var(--ink);font-size:18px;font-weight:500;font-variant-numeric:tabular-nums;line-height:1.3}
+.stg.done::before{background:color-mix(in srgb,var(--emer) 55%,var(--line2))}
+.stg.done::after{border-color:var(--emer);background:var(--emer)}
+.stg.wait{color:var(--ink)}
+.stg.wait::after{border-color:var(--amber);background:var(--panel);box-shadow:0 0 0 3px color-mix(in srgb,var(--amber) 25%,transparent)}
+.stg.wait b{color:var(--amber)}
+.stg.idle::after{border-style:dashed}
+
+/* rows, lists, feeds */
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:start;padding:9px 0;border-top:1px solid var(--line)}
 .row:first-child{border-top:0;padding-top:2px}
 .row>.bd{justify-self:start}
+.row p{margin:3px 0 0;font-size:12.5px;color:var(--mut)}
 #tdetail .dl{grid-template-columns:minmax(0,1fr)}
-#tdetail .dl dt{margin-top:6px;font-size:12.5px}
-.row p{margin:3px 0 0;font-size:13px;color:var(--mut)}
-.btns{display:flex;gap:6px;flex-wrap:wrap}
-.b{border:1px solid var(--line);background:var(--raise);border-radius:7px;padding:7px 12px;min-height:36px;font-size:13.5px}
-.b:hover{border-color:var(--mut)}
-.b.p{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:500}
-.b.ok{background:var(--emer);color:var(--on);border-color:var(--emer);font-weight:600}
-.b.no{color:var(--coral)}
-.b:disabled{opacity:.45;cursor:not-allowed}
-.feed{list-style:none;margin:0;padding:0}
-.feed li{display:grid;grid-template-columns:118px minmax(0,1fr);gap:4px 10px;padding:8px 0;border-top:1px solid var(--line);font-size:13.5px}
-.feed li:first-child{border-top:0}
-.ag{font-weight:600;font-size:13px}
-.feed .when{font-size:12px;color:var(--dim)}
+#tdetail .dl dt{margin-top:6px;font-size:12px}
+.feed{list-style:none;margin:0;padding:0;position:relative}
+.feed li{display:grid;grid-template-columns:120px minmax(0,1fr);gap:3px 12px;padding:8px 0;border-top:1px solid var(--line);font-size:13px}
+.feed li:first-child{border-top:0;padding-top:0}
+.ag{font-weight:600;font-size:12.5px}
+.feed .when{font-size:11.5px;color:var(--dim);font-variant-numeric:tabular-nums}
 .list{list-style:none;margin:0;padding:0}
 .list li{border-top:1px solid var(--line)}
 .list li:first-child{border-top:0}
-.it{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;width:100%;text-align:start;background:none;border:0;padding:9px 6px;align-items:center;border-radius:6px}
-.it:hover{background:var(--raise)}
-.it[aria-current=true]{background:var(--raise);box-shadow:inset 2px 0 0 var(--vio)}
-[dir=rtl] .it[aria-current=true]{box-shadow:inset -2px 0 0 var(--vio)}
+.it{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;width:100%;text-align:start;background:none;border:0;padding:8px 8px;align-items:center;border-radius:5px;position:relative}
+.it:hover{background:var(--hover)}
+.it[aria-current=true]{background:var(--accbg)}
+.it[aria-current=true]::before{content:"";position:absolute;inset-inline-start:0;top:6px;bottom:6px;width:2px;border-radius:2px;background:var(--acc)}
 .it.role{grid-template-columns:150px minmax(0,1fr) auto}
-td.mono{white-space:nowrap}
-.code{font-family:"JetBrains Mono",monospace;font-size:12px;color:var(--mut)}
-.fig{position:relative;min-height:380px}
+.code{font-family:"IBM Plex Mono",monospace;font-size:11.5px;color:var(--mut)}
+
+/* controls */
+.btns{display:flex;gap:6px;flex-wrap:wrap}
+.b{border:1px solid var(--line2);background:var(--panel);border-radius:5px;padding:0 12px;min-height:32px;font-size:13px;font-weight:500;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.b:hover{background:var(--raise)}
+.b.p{background:var(--acc);color:light-dark(#fff,#06101f);border-color:var(--acc)}
+.b.p:hover{background:color-mix(in srgb,var(--acc) 88%,var(--ink))}
+.b.ok{background:var(--emer);color:var(--on);border-color:var(--emer);font-weight:600}
+.b.no{color:var(--coral)}
+.b:disabled{opacity:.45;cursor:not-allowed}
+.chips{display:flex;flex-wrap:wrap;gap:0;margin-bottom:10px;border:1px solid var(--line2);border-radius:5px;width:max-content;max-width:100%;overflow:hidden}
+.chip{border:0;border-inline-start:1px solid var(--line2);background:var(--panel);padding:0 12px;font-size:12.5px;color:var(--mut);min-height:30px}
+.chip:first-child{border-inline-start:0}
+.chip:hover{background:var(--raise);color:var(--ink)}
+.chip[aria-pressed=true]{background:var(--accbg);color:var(--acc);font-weight:600}
+.seg{display:flex;border:1px solid var(--line2);border-radius:5px;overflow:hidden;flex-shrink:0}
+.seg button{flex:1;background:var(--panel);border:0;padding:0 10px;color:var(--mut);font:inherit;font-size:12.5px;min-height:32px;cursor:pointer;white-space:nowrap}
+.seg button+button{border-inline-start:1px solid var(--line2)}
+.seg button[aria-pressed=true]{background:var(--accbg);color:var(--acc);font-weight:600}
+.seg button:disabled{opacity:.35;cursor:not-allowed;text-decoration:line-through}
+.inp{width:100%;background:var(--sunk);border:1px solid var(--line2);border-radius:5px;padding:8px 10px;font-size:16px;line-height:1.4}
+.inp:focus{border-color:var(--acc);outline:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 18%,transparent)}
+@media(min-width:761px){.inp{font-size:14px}}
+textarea.inp{min-height:96px;resize:vertical}
+label.f{display:block;font-size:12px;font-weight:500;color:var(--mut);margin:10px 0 4px}
+.tog{width:38px;height:22px;border-radius:11px;border:1px solid var(--line2);background:var(--raise);position:relative;flex:none}
+.tog::after{content:"";position:absolute;top:2px;inset-inline-start:2px;width:16px;height:16px;border-radius:50%;background:var(--mut);transition:inset-inline-start .12s}
+.tog[aria-pressed=true]{background:var(--emer);border-color:var(--emer)}
+.tog[aria-pressed=true]::after{inset-inline-start:18px;background:var(--on)}
+.tog:disabled{opacity:.6;cursor:not-allowed}
+.setting{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 0;border-top:1px solid var(--line);font-size:13px}
+.setting:first-of-type{border-top:0}
+.setting small{display:block;color:var(--mut);font-size:12px}
+.star{border:0;background:none;font-size:17px;line-height:1;color:var(--dim);padding:4px;min-width:32px;min-height:32px;border-radius:5px}
+.star:hover{background:var(--raise)}
+.star[aria-pressed=true]{color:var(--amber)}
+
+/* data display */
+.fig{position:relative;min-height:380px;background:var(--sunk);border:1px solid var(--line);border-radius:5px;background-image:radial-gradient(color-mix(in srgb,var(--line2) 70%,transparent) 1px,transparent 1px);background-size:16px 16px}
 .fig>svg{position:absolute;inset:0;width:100%;height:100%;direction:ltr}
-svg text{paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linejoin:round;font-family:Inter,sans-serif}
+svg text{paint-order:stroke;stroke:var(--sunk);stroke-width:4px;stroke-linejoin:round;font-family:"IBM Plex Sans","IBM Plex Sans Arabic",sans-serif}
 .nd{cursor:pointer;outline:none}
-.nd:focus-visible .hit,.nd.sel .hit{stroke:var(--ink);stroke-width:1.6}
-.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;color:var(--mut);margin-top:8px}
+.nd:focus-visible .hit,.nd.sel .hit{stroke:var(--acc);stroke-width:2}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--mut);margin-top:8px}
 .sw{display:inline-block;width:14px;height:0;border-top:2px solid;vertical-align:middle;margin-inline-end:5px}
-.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
-.chip{border:1px solid var(--line);background:none;border-radius:99px;padding:4px 11px;font-size:13px;color:var(--mut);min-height:32px}
-.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-.dl{display:grid;grid-template-columns:130px minmax(0,1fr);gap:6px 12px;margin:10px 0;font-size:13.5px}
-.dl dt{color:var(--mut)}.dl dd{margin:0}
-.quote{border-inline-start:2px solid var(--emer);padding-block:2px;padding-inline:10px 0;margin:6px 0;font-size:13.5px}
+.dl{display:grid;grid-template-columns:136px minmax(0,1fr);gap:7px 14px;margin:8px 0;font-size:13px}
+.dl dt{color:var(--mut);font-size:12.5px}.dl dd{margin:0}
+.quote{border-inline-start:2px solid var(--emer);padding-block:2px;padding-inline:10px 0;margin:6px 0;font-size:13px}
 .quote.no{border-color:var(--coral)}
-pre{margin:6px 0 0;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:10px;font:12px/1.5 "JetBrains Mono",monospace;overflow-x:auto;white-space:pre}
+pre{margin:6px 0 0;background:var(--sunk);border:1px solid var(--line);border-radius:5px;padding:10px;font:12px/1.55 "IBM Plex Mono",monospace;overflow-x:auto;white-space:pre}
 .scroll{overflow-x:auto}
-table{width:100%;border-collapse:collapse;font-size:13.5px}
-th{text-align:start;font-weight:500;color:var(--mut);font-size:12.5px;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
-td{padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
-.bar{height:6px;border-radius:3px;background:var(--raise);overflow:hidden}
+table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+th{text-align:start;font-weight:600;color:var(--dim);font-size:11px;letter-spacing:.04em;text-transform:uppercase;padding:6px 8px;border-bottom:1px solid var(--line2);white-space:nowrap}
+td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+tbody tr:hover td{background:color-mix(in srgb,var(--raise) 60%,transparent)}
+td.mono{white-space:nowrap}
+.bar{height:5px;border-radius:3px;background:var(--raise);overflow:hidden}
 .bar i{display:block;height:100%;background:var(--blue)}
-.stack{display:flex;height:12px;border-radius:3px;overflow:hidden;background:var(--raise)}
+.stack{display:flex;height:10px;border-radius:2px;overflow:hidden;background:var(--raise);gap:1px}
 .stack i{display:block;height:100%}
-.empty{border:1px dashed var(--line);border-radius:8px;padding:14px;color:var(--mut);font-size:13.5px}
-.empty b{color:var(--ink);font-weight:600;display:block;margin-bottom:2px}
-.ladder{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:8px 0 4px}
-.ladder div{font-size:12px;color:var(--mut);border-top:3px solid var(--line);padding-top:5px}
+.empty{border:1px dashed var(--line2);border-radius:5px;padding:12px 14px;color:var(--mut);font-size:13px;background:var(--sunk)}
+.empty b{color:var(--ink);font-weight:600;display:block;margin-bottom:2px;font-size:13px}
+.ladder{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;margin:8px 0 4px}
+.ladder div{font-size:11.5px;color:var(--mut);border-top:3px solid var(--line2);padding-top:5px}
 .ladder div.on{border-color:var(--blue);color:var(--ink)}
 .ladder div.ok{border-color:var(--emer);color:var(--ink)}
-.disc{border:1px solid var(--line);border-radius:10px;padding:14px;background:var(--panel);margin-bottom:10px}
-.disc h3{margin:0;font-size:15.5px;line-height:1.35;font-weight:600}
+.disc{border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;background:var(--panel);margin-bottom:8px;overflow-wrap:anywhere}
+.disc:hover{border-color:var(--line2)}
+.disc h3{margin:0;font-size:14.5px;line-height:1.4;font-weight:600}
 .dh{display:flex;gap:8px;align-items:flex-start}
 .dh h3{flex:1}
-.star{border:0;background:none;font-size:18px;line-height:1;color:var(--dim);padding:4px;min-width:32px;min-height:32px}
-.star[aria-pressed=true]{color:var(--amber)}
-.inp{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:9px 11px;font-size:16px}
-textarea.inp{min-height:96px;resize:vertical}
-label.f{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
-.tog{width:44px;height:26px;border-radius:13px;border:1px solid var(--line);background:var(--raise);position:relative;flex:none}
-.tog::after{content:"";position:absolute;top:3px;inset-inline-start:3px;width:18px;height:18px;border-radius:50%;background:var(--mut);transition:left .15s}
-.tog[aria-pressed=true]{background:var(--emer);border-color:var(--emer)}
-.tog[aria-pressed=true]::after{inset-inline-start:21px;background:var(--on)}
-.tog:disabled{opacity:.5;cursor:not-allowed}
-.setting{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line);font-size:13.5px}
-.setting:first-of-type{border-top:0}
-.setting small{display:block;color:var(--mut);font-size:12.5px}
-.capl{display:flex;flex-wrap:wrap;gap:5px}
-.sim{display:inline-block;font-size:11.5px;font-weight:600;border-radius:5px;padding:1px 7px;line-height:18px;white-space:nowrap;color:var(--vio);border:1px dashed color-mix(in srgb,var(--vio) 70%,transparent);background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--vio) 12%,transparent) 0 6px,transparent 6px 12px)}
-.bd.unk{border:1px dashed var(--coral);background:none}
-.tor{display:grid;grid-template-columns:minmax(110px,190px) minmax(60px,1fr);gap:4px 10px;align-items:center;font-size:13px;padding:5px 0;border-top:1px solid var(--line)}
+.capl{display:flex;flex-wrap:wrap;gap:4px}
+.cap{font:11.5px "IBM Plex Mono",monospace;border:1px solid var(--line2);border-radius:4px;padding:0 5px;line-height:19px;color:var(--mut);overflow-wrap:anywhere;background:var(--sunk)}
+.tagw{display:inline-block;font-size:11.5px;border:1px solid var(--line2);border-radius:4px;padding:0 6px;color:var(--mut);line-height:19px}
+.tor{display:grid;grid-template-columns:minmax(110px,190px) minmax(60px,1fr);gap:4px 10px;align-items:center;font-size:12.5px;padding:5px 0;border-top:1px solid var(--line)}
 .tor:first-child{border-top:0}
-.tor .tr{position:relative;height:14px;background:var(--raise);border-radius:3px}
-.tor .tr i{position:absolute;top:2px;bottom:2px;border-radius:2px}
-.tor .tr b{position:absolute;top:-2px;bottom:-2px;width:1px;background:var(--mut)}
-.ci{position:relative;height:16px;background:var(--raise);border-radius:3px;direction:ltr}
-.ci i{position:absolute;top:3px;bottom:3px;border-radius:2px;background:color-mix(in srgb,var(--vio) 55%,transparent)}
+.tor .tr{position:relative;height:12px;background:var(--raise);border-radius:2px}
+.tor .tr i{position:absolute;top:2px;bottom:2px;border-radius:1px}
+.tor .tr b{position:absolute;top:-3px;bottom:-3px;width:1px;background:var(--mut)}
+.ci{position:relative;height:14px;background:var(--raise);border-radius:2px;direction:ltr}
+.ci i{position:absolute;top:3px;bottom:3px;border-radius:1px;background:color-mix(in srgb,var(--vio) 55%,transparent)}
 .ci b{position:absolute;top:0;bottom:0;width:2px;background:var(--ink)}
-details.more>summary{cursor:pointer;color:var(--mut);font-size:13px;margin:8px 0}
-ol.lst,ul.lst{margin:4px 0 0;padding-inline-start:20px;font-size:13.5px}ol.lst li,ul.lst li{margin:3px 0}
-.tagw{display:inline-block;font-size:12px;border:1px solid var(--line);border-radius:5px;padding:1px 7px;color:var(--mut);line-height:18px}
-.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;flex-shrink:0}
-.seg button{flex:1;background:none;border:0;padding:6px 10px;color:var(--mut);font:inherit;font-size:13px;min-height:36px;cursor:pointer;white-space:nowrap}
-.seg button+button{border-inline-start:1px solid var(--line)}
-.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);font-weight:500}
-.seg button:disabled{opacity:.35;cursor:not-allowed;text-decoration:line-through}
-.cap{font:12px "JetBrains Mono",monospace;border:1px solid var(--line);border-radius:5px;padding:1px 6px;color:var(--mut);overflow-wrap:anywhere}
-.toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:9px 14px;border-radius:8px;font-size:13.5px;z-index:20;max-width:calc(100% - 32px)}
+details.more>summary{cursor:pointer;color:var(--mut);font-size:12.5px;margin:8px 0}
+ol.lst,ul.lst{margin:4px 0 0;padding-inline-start:20px;font-size:13px}ol.lst li,ul.lst li{margin:3px 0}
+.toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:5px;font-size:13px;z-index:20;max-width:calc(100% - 32px);box-shadow:0 6px 24px rgba(0,0,0,.25)}
 .tabbar,.sheet{display:none}
+
+/* bidi */
 .mono,.cap,pre,.code,input#pj-r{direction:ltr;unicode-bidi:isolate}
-[dir=rtl] body{font-family:"IBM Plex Sans Arabic",Inter,system-ui,sans-serif;line-height:1.65}
+[dir=rtl] body{line-height:1.65}
 [dir=rtl] *{letter-spacing:0!important}
-[dir=rtl] svg text{font-family:"IBM Plex Sans Arabic",Inter,sans-serif}
+[dir=rtl] .grp,[dir=rtl] th,[dir=rtl] .strip span{text-transform:none;font-size:11.5px}
+[dir=rtl] .card>h2:not(:first-child){font-size:12.5px!important}
+[dir=rtl] svg text{font-family:"IBM Plex Sans Arabic","IBM Plex Sans",sans-serif}
 .card p,.row>div,.feed li>div,dd,td,.disc h3,.quote,.it>span,.top h1 small{unicode-bidi:plaintext}
 [dir=rtl] .card p,[dir=rtl] .row>div,[dir=rtl] dd,[dir=rtl] td,[dir=rtl] .disc h3,[dir=rtl] .it>span{text-align:start}
 .lang{font-weight:600}
 td.mono{direction:inherit}
-table.st td::before{font-family:"IBM Plex Sans Arabic",Inter,sans-serif;font-size:12.5px}
-@media(max-width:1180px){.c8,.c7,.c6,.c5,.c4,.c3{grid-column:span 12}.pipe{grid-template-columns:repeat(5,minmax(0,1fr))}}
-@media(min-width:761px) and (max-width:1180px){.app{grid-template-columns:64px minmax(0,1fr)}.rail .lbl,.grp,.railfoot,.brand span{display:none}.nav{justify-content:center;position:relative}.nav .cnt{position:absolute;top:2px;inset-inline-end:4px}.c6.t6,.c4.t6{grid-column:span 6}}
+table.st td::before{font-family:"IBM Plex Sans","IBM Plex Sans Arabic",sans-serif;font-size:12px}
+
+/* responsive */
+@media(max-width:1180px){.c8,.c7,.c6,.c5,.c4,.c3{grid-column:span 12}.pipe{grid-template-columns:repeat(5,minmax(0,1fr));row-gap:6px}}
+@media(min-width:761px) and (max-width:1180px){.app{grid-template-columns:60px minmax(0,1fr)}.rail{padding:10px 6px}.rail .lbl,.grp,.railfoot,.brand span{display:none}.brand{justify-content:center;padding:4px 0 10px}.nav{justify-content:center;position:relative;min-height:38px;padding:0}.nav .cnt{position:absolute;top:2px;inset-inline-end:2px}.c6.t6,.c4.t6{grid-column:span 6}}
 @media(max-width:760px){
 .app{grid-template-columns:minmax(0,1fr)}
 .rail{display:none}
 main{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px))}
-.tabbar{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));position:fixed;left:0;right:0;bottom:0;z-index:10;background:var(--panel);border-top:1px solid var(--line);padding:4px max(4px,env(safe-area-inset-left,0px)) calc(4px + env(safe-area-inset-bottom,0px)) max(4px,env(safe-area-inset-right,0px))}
+.top{position:static;backdrop-filter:none;background:none}
+.toast{bottom:calc(76px + env(safe-area-inset-bottom,0px))}
+.tabbar{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));position:fixed;left:0;right:0;bottom:0;z-index:10;background:var(--panel);border-top:1px solid var(--line);padding:2px max(4px,env(safe-area-inset-left,0px)) calc(2px + env(safe-area-inset-bottom,0px)) max(4px,env(safe-area-inset-right,0px))}
 .tabbar button{background:none;border:0;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;color:var(--mut);min-height:52px;padding:6px 0;position:relative}
-.tabbar button[aria-current=true]{color:var(--ink)}
-.tabbar svg{width:21px;height:21px}
+.tabbar button[aria-current=true]{color:var(--acc);font-weight:600}
+.tabbar svg{width:20px;height:20px}
 .tabbar .cnt{position:absolute;top:3px;inset-inline-start:calc(50% + 5px);margin:0}
-.sheet.open{display:grid;position:fixed;left:8px;right:8px;bottom:calc(68px + env(safe-area-inset-bottom,0px));z-index:11;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
-.top h1{flex-basis:100%}
+.sheet.open{display:grid;position:fixed;left:8px;right:8px;bottom:calc(64px + env(safe-area-inset-bottom,0px));z-index:11;background:var(--panel);border:1px solid var(--line2);border-radius:8px;padding:6px;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px;box-shadow:0 10px 30px rgba(0,0,0,.3)}
+.sheet .nav{min-height:42px}
+.top h1{flex-basis:100%}.top .mode{display:none}.top select.ctl{flex:1 1 40%;max-width:none}.top .ctl{flex:1 1 auto;justify-content:center}
 .pipe{grid-template-columns:repeat(5,minmax(0,1fr))}
-.stg{padding:6px 5px;font-size:11.5px}
+.stg{padding:20px 2px 2px;font-size:11px}
+.stg b{font-size:15px}
 .kpi{padding-block:6px;padding-inline:0 10px;border-inline-start:0;border-top:1px solid var(--line)}
+.kpi:nth-child(-n+2){border-top:0}
 .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+.kpi b{font-size:21px}
 .feed li{grid-template-columns:minmax(0,1fr)}
 .dl{grid-template-columns:minmax(0,1fr)}.dl dt{margin-top:4px}
 .row{grid-template-columns:minmax(0,1fr)}
-table.st thead{display:none}.it.role{grid-template-columns:minmax(0,1fr) auto}.it.role>span:nth-child(2){grid-column:1/-1;grid-row:2}table.st tr{display:grid;padding:8px 0;border-bottom:1px solid var(--line)}table.st td{border:0;padding:3px 0;display:flex;gap:10px;justify-content:space-between}table.st td::before{content:attr(data-l);color:var(--mut);font-size:12.5px;flex:none}
+.chips{width:auto}
+table.st thead{display:none}.it.role{grid-template-columns:minmax(0,1fr) auto}.it.role>span:nth-child(2){grid-column:1/-1;grid-row:2}table.st tr{display:grid;padding:8px 0;border-bottom:1px solid var(--line)}table.st td{border:0;padding:3px 0;display:flex;gap:10px;justify-content:space-between}table.st td::before{content:attr(data-l);color:var(--mut);font-size:12px;flex:none}
+tbody tr:hover td{background:none}
 }
+@media print{.rail,.tabbar,.top .ctl,.strip{display:none}.app{display:block}.card{break-inside:avoid}}
+
 </style>
 
 <div class="app">
   <nav class="rail" aria-label="Modules">
-    <div class="brand"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M13 21V13M13 13 6.5 7M13 13l6.5-6" stroke="currentColor" stroke-width="1.7" fill="none"/><circle cx="13" cy="21" r="3" fill="var(--emer)"/><circle cx="6.5" cy="6.5" r="2.6" fill="var(--vio)"/><circle cx="19.5" cy="6.5" r="2.6" fill="none" stroke="var(--blue)" stroke-width="1.7"/></svg><span>Invention OS</span></div>
+    <div class="brand"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M13 21V13M13 13 6.5 7M13 13l6.5-6" stroke="currentColor" stroke-width="1.7" fill="none"/><circle cx="13" cy="21" r="3" fill="var(--emer)"/><circle cx="6.5" cy="6.5" r="2.6" fill="var(--vio)"/><circle cx="19.5" cy="6.5" r="2.6" fill="none" stroke="var(--blue)" stroke-width="1.7"/></svg><span>Invention OS<small>Research laboratory</small></span></div>
     <div id="railnav"></div>
     <div class="railfoot" id="railfoot"></div>
   </nav>
@@ -219,6 +283,7 @@ table.st thead{display:none}.it.role{grid-template-columns:minmax(0,1fr) auto}.i
       <button class="ctl" id="theme" aria-label="Colour theme"></button>
       <button class="ctl stop" id="stop" aria-pressed="false">Emergency stop</button>
     </div>
+    <div class="strip" id="strip" aria-label="System status"></div>
     <div id="banner"></div>
     <div id="view"></div>
   </main>
@@ -251,7 +316,7 @@ window.IOS_AR={
 "Emergency stop is on.":"الإيقاف الطارئ مفعّل.",
 "No events are processed and no model is called until you resume.":"لن تُعالَج أي أحداث ولن يُستدعى أي نموذج حتى تستأنف.",
 "+ New mission":"+ مهمة جديدة","Emergency stop":"إيقاف طارئ","Stopped. Resume":"متوقف. استئناف",
-"Outcomes":"النتائج","Verified discoveries":"اكتشافات موثّقة","Experiments passed":"تجارب ناجحة","Experiments failed":"تجارب فاشلة","Working prototypes":"نماذج أولية عاملة","Infeasibility proofs":"براهين استحالة","Spent":"المُنفَق",
+"Outcomes":"النتائج","collected facts are not counted as discoveries":"الحقائق المجمَّعة لا تُحسب اكتشافات","Verified existing knowledge":"معرفة قائمة موثّقة","Potentially novel hypotheses":"فرضيات قد تكون جديدة","Executed experiments":"تجارب نُفّذت فعلًا","Experimentally validated findings":"نتائج أثبتتها التجربة","Failed hypotheses":"فرضيات فشلت","Validated inventions":"اختراعات مُثبتة","Knowledge and results":"المعرفة والنتائج","Facts checked against sources, and results the engine measured itself, kept apart":"حقائق تحقّقنا منها في مصادرها، ونتائج قاسها المحرك بنفسه، كلٌّ على حدة","Verified facts per 10 model calls":"حقائق موثّقة لكل 10 استدعاءات للنماذج","Verified discoveries":"اكتشافات موثّقة","Experiments passed":"تجارب ناجحة","Experiments failed":"تجارب فاشلة","Working prototypes":"نماذج أولية عاملة","Infeasibility proofs":"براهين استحالة","Spent":"المُنفَق",
 "Waiting on you to approve experiments":"بانتظار موافقتك على التجارب","Running on schedule":"يعمل وفق الجدول","Nothing queued":"لا شيء في الانتظار",
 "Plan":"التخطيط","Verify":"التحقق","Ideate":"توليد الأفكار","Gate":"البوابة","Debate":"المناظرة","Evolve":"التطوير","Design":"التصميم","Approve":"موافقة","Test":"الاختبار","Record":"التسجيل",
 "Pending decisions":"قرارات معلّقة","Deny":"رفض","Nothing needs you":"لا شيء يحتاجك",
@@ -397,6 +462,7 @@ window.IOS_AR={
 "read document":"قرأ وثيقة","cross-project evidence":"دليل من مشروع آخر","cross-project connection":"رابط بين مشروعين","project archived":"أُرشف المشروع","project created":"أُنشئ المشروع","global budget changed":"تغيّرت الميزانية العامة","passkey added (bootstrap)":"أُضيف مفتاح مرور (الإعداد الأول)","passkey added (add)":"أُضيف مفتاح مرور (إضافة)","passkey added (recovery)":"أُضيف مفتاح مرور (استرداد)","recovery codes generated":"أُنشئت رموز استرداد","session revoked":"أُلغيت جلسة","all other sessions revoked":"أُلغيت كل الجلسات الأخرى","passkey revoked":"أُلغي مفتاح مرور",
 "Each code signs you in once on a new device.":"كل رمز يتيح لك الدخول مرة واحدة على جهاز جديد.","Hypothesis Lab":"مختبر الفرضيات والمحاكاة","Virtual experiments on documented platform rules and a synthetic audience. Every result here is simulated":"تجارب افتراضية على قواعد المنصات الموثّقة وجمهور اصطناعي. كل نتيجة هنا محاكاة","Hypothesis and simulation lab":"مختبر الفرضيات والمحاكاة","Virtual experiments built from the platforms' documented limits and rules and a synthetic audience. Results are hypotheses to test for real, never verified findings. Unknown platform behaviour, such as ranking, is swept across a wide range.":"تجارب افتراضية مبنية على حدود المنصات وقواعدها الموثّقة وعلى جمهور اصطناعي. النتائج فرضيات تُختبر في الواقع، وليست نتائج موثّقة أبدًا. سلوك المنصات غير المعروف، مثل خوارزميات الترتيب، يُختبر عبر نطاق واسع.","Experiments":"التجارب","New experiment":"تجربة جديدة","Platform rules":"قواعد المنصات","simulated events":"حدثًا محاكًى","Supported in simulation":"مدعومة في المحاكاة","Rejected in simulation":"مرفوضة في المحاكاة","Inconclusive":"غير حاسمة","Queued, runs within 6 hours":"في الانتظار، تُشغَّل خلال 6 ساعات","Running":"قيد التشغيل","Done":"اكتملت","Failed":"فشلت","Simulated":"محاكاة","Verified source":"مصدر موثّق ومتحقَّق منه","Documented":"موثّق","Calibrated":"معايَر","Estimated":"تقديري","Unknown":"غير معروف","Lab runs, reports and platform rules come from your engine.":"تجارب المختبر وتقاريرها وقواعد المنصات تأتي من محركك.","No lab experiments yet":"لا توجد تجارب في المختبر بعد","Queue one from New experiment, or let the Experimenter queue one for a hypothesis.":"أضف واحدة من «تجربة جديدة»، أو دع المُجرِّب يضيف واحدة لفرضية.","Runs on the scheduled runner, within 6 hours. The report appears here when it finishes.":"تُشغَّل على المشغّل المجدول خلال 6 ساعات، ويظهر التقرير هنا عند انتهائها.","Specification":"المواصفات","Treatment":"المعالجة","Control":"الضابطة","replications":"تكرارات","All metrics":"كل المقاييس","Metric":"المقياس","Reverses the verdict":"يعكس الحكم","Uncertain at a range edge":"غير مؤكد عند طرف النطاق","Show fewer":"عرض أقل","Each bar spans the difference between the arms when that parameter is set to each end of its range. The thin line is zero: a bar crossing it can reverse the verdict.":"يمتد كل شريط على الفرق بين الذراعين عند ضبط المعامل على طرفي نطاقه. الخط الرفيع هو الصفر: الشريط الذي يعبره قد يعكس الحكم.","No robustness checks":"لا توجد اختبارات متانة","None reported":"لم يُذكر شيء","Hypothesis":"الفرضية","Model":"النموذج","Measured":"المقياس","vs":"مقابل","lower is better":"الأقل أفضل","higher is better":"الأعلى أفضل","minimum effect":"أدنى أثر","relative":"نسبي","Verdict":"الحكم","At the default values":"عند القيم الافتراضية","but it depends on":"لكنه يعتمد على","Difference":"الفرق","95% interval":"فترة ثقة 95%","p-value":"قيمة p","Effect size (d)":"حجم الأثر (d)","Minimum effect":"أدنى أثر","Arms":"الأذرع","What it depends on":"ما يعتمد عليه الحكم","robustness":"المتانة","Assumptions":"الافتراضات","where each value comes from":"من أين تأتي كل قيمة","Parameter":"المعامل","Value":"القيمة","Range":"النطاق","Source":"المصدر","Unknown platform behaviour":"سلوك المنصة غير المعروف","Platform evidence":"أدلة المنصة","documented limits and rules used":"الحدود والقواعد الموثّقة المستخدمة","No platform in this model":"لا توجد منصة في هذا النموذج","It simulates an audience only.":"يحاكي جمهورًا فقط.","Compliance":"الامتثال","Uncertainty and limits":"عدم اليقين والحدود","Limitations":"القيود","Recommendations":"التوصيات","What real evidence would confirm this":"ما الدليل الواقعي الذي يؤكد هذا","Simulation versus real observations":"المحاكاة مقابل الملاحظات الواقعية","Arm":"الذراع","Predicted":"المتوقَّع","Observed":"المرصود","Error":"الخطأ","Within the interval":"ضمن الفترة","Outside the interval":"خارج الفترة","No real observations yet":"لا توجد ملاحظات واقعية بعد","Record what actually happened below to see how far the simulation was off.":"سجّل ما حدث فعلًا أدناه لترى مدى ابتعاد المحاكاة عن الواقع.","Record a real observation":"تسجيل ملاحظة واقعية","Sample size (optional)":"حجم العينة (اختياري)","Telegram channel statistics, 1–14 Dec":"إحصاءات قناة تيليجرام، 1–14 ديسمبر","Note (optional)":"ملاحظة (اختيارية)","This comes from my own accounts or from people who agreed to take part.":"هذه البيانات من حساباتي الخاصة أو من أشخاص وافقوا على المشاركة.","Record observation":"تسجيل الملاحظة","recorded for this experiment":"مسجّلة لهذه التجربة","Reproduce":"إعادة الإنتاج","Seed":"البذرة","Replications":"التكرارات","Cost":"التكلفة","ms of compute":"ملّي ثانية حوسبة","model calls":"استدعاء للنماذج","Stopped by the budget":"أوقفتها الميزانية","Method":"المنهجية","No models reported":"لم تُرسل نماذج","The engine did not send the lab catalogue.":"لم يرسل المحرك قائمة نماذج المختبر.","One post a day versus four":"منشور يوميًا مقابل أربعة","Platform":"المنصة","This model needs no platform.":"هذا النموذج لا يحتاج منصة.","Inputs this model accepts":"المدخلات التي يقبلها هذا النموذج","Shared inputs, one per line as name=value":"مدخلات مشتركة، واحد في كل سطر بصيغة name=value","Control arm":"الذراع الضابطة","Its inputs":"مدخلاتها","Treatment arm":"ذراع المعالجة","Better is":"الأفضل هو","Higher":"الأعلى","Lower":"الأقل","Minimum effect is relative to the control (0.1 means 10%)":"أدنى أثر نسبي إلى الضابطة (0.1 تعني 10%)","Seed (optional)":"البذرة (اختيارية)","None":"لا شيء","Queue experiment":"إضافة التجربة إلى الانتظار","Runs on the scheduled runner within 6 hours. An identical experiment that already ran opens at once.":"تُشغَّل على المشغّل المجدول خلال 6 ساعات. التجربة المطابقة لتجربة سابقة تُفتح فورًا.","How to read results":"كيف تقرأ النتائج","Every number here comes from a model of the platform and of people, not from the real world.":"كل رقم هنا يأتي من نموذج للمنصة وللناس، لا من الواقع.","Taken from the platform's official documentation":"مأخوذ من التوثيق الرسمي للمنصة","A reasoned guess with a range; the verdict is tested across it":"تقدير مدروس ضمن نطاق، ويُختبر الحكم عبره","Not public, like ranking algorithms; swept across a wide range":"غير معلن، مثل خوارزميات الترتيب، ويُختبر عبر نطاق واسع","Fitted to real observations you recorded":"مُعايَر على ملاحظات واقعية سجّلتها","Arms that break a platform rule are marked not for real use.":"الأذرع التي تخالف قاعدة منصة تُعلَّم بأنها لا تُستخدم في الواقع.","Rate limits":"حدود المعدّل","None modelled":"لا شيء ممثَّل","Rules":"القواعد","Rules out":"يستبعد","Cost per request":"تكلفة الطلب","Give the experiment a title and a hypothesis":"أعطِ التجربة عنوانًا وفرضية","The two arms need different names":"يجب أن يختلف اسما الذراعين","The minimum effect must be 0 or more":"يجب أن يكون أدنى أثر صفرًا أو أكثر","This exact experiment already ran; its report is open":"سبق تشغيل هذه التجربة نفسها، وتقريرها مفتوح الآن","Queued; runs within 6 hours":"أُضيفت إلى الانتظار، وتُشغَّل خلال 6 ساعات","Give a value and where it came from":"أدخل القيمة ومصدرها","Only observations from your own accounts or people who agreed can be recorded":"لا تُسجَّل إلا ملاحظات من حساباتك أو من أشخاص وافقوا","Observation recorded":"سُجّلت الملاحظة","queued virtual experiment":"أضاف تجربة افتراضية إلى الانتظار","lab spec refused":"رُفضت مواصفات تجربة المختبر","simulation":"محاكاة",
 "Password changed":"تغيّرت كلمة المرور","Set":"مُعيّنة","Not set":"غير مُعيّنة","Last changed":"آخر تغيير","No password yet. You sign in with a passkey or a recovery code.":"لا توجد كلمة مرور بعد. تدخل بمفتاح مرور أو رمز استرداد.","Current password":"كلمة المرور الحالية","New password":"كلمة المرور الجديدة","Repeat the new password":"أعد كتابة كلمة المرور الجديدة","Change password":"تغيير كلمة المرور","Set password":"تعيين كلمة المرور","At least":"على الأقل","characters.":"حرفًا.","Other devices signed in with the old password are signed out.":"يُسجَّل خروج الأجهزة الأخرى التي دخلت بكلمة المرور القديمة.","Set a password before revoking your last passkey":"عيّن كلمة مرور قبل إلغاء آخر مفتاح مرور","Each code works once and resets your password.":"كل رمز يعمل مرة واحدة، ويُستخدم لإعادة تعيين كلمة المرور.","Enter your current password":"أدخل كلمة المرور الحالية","The new password is too short":"كلمة المرور الجديدة قصيرة جدًا","The two new passwords do not match":"كلمتا المرور الجديدتان غير متطابقتين","Password changed. Other devices signed in with the old password were signed out.":"تغيّرت كلمة المرور، وسُجّل خروج الأجهزة الأخرى التي دخلت بكلمة المرور القديمة.","Sign in again":"سجّل الدخول مجددًا","password":"كلمة المرور","password set (bootstrap)":"عُيّنت كلمة المرور (الإعداد الأول)","password set (change)":"تغيّرت كلمة المرور","password set (recovery)":"أُعيد تعيين كلمة المرور (استرداد)","password_set":"تغيّرت كلمة المرور",
+"Research laboratory":"مختبر بحثي","System status":"حالة النظام","Engine":"المحرك","Live":"متصل","Offline":"غير متصل","Connection lost":"انقطع الاتصال","Cycle":"الدورة","Next event":"الحدث التالي","Nothing queued":"لا شيء في الانتظار","Waiting on you":"بانتظارك","Spent today":"المُنفَق اليوم","Emergency stop":"الإيقاف الطارئ","On":"مفعّل","Off":"معطّل","Last update":"آخر تحديث","Mission":"المهمة","Project":"المشروع",
 "Theme: auto":"السمة: تلقائية","Theme: dark":"السمة: داكنة","Theme: light":"السمة: فاتحة","Gen":"الجيل"
 };
 window.IOS_AR_PATTERNS=[
@@ -444,6 +510,7 @@ window.IOS_AR_PATTERNS=[
 [/^since (.+)$/,(m,a)=>`منذ ${a}`],
 [/^The engine refused it \((.+)\)$/,(m,a)=>`رفض المحرك الطلب (${a})`],
 [/^Build on: (.+)$/,(m,a)=>`البناء على: ${a}`],
+[/^\$([\d.]+) · (\d+) model calls$/,(m,a,b)=>`$${a} · ${b} استدعاء للنماذج`],
 [/^(\d+) queued or running · (\d+) real observations recorded$/,(m,a,b)=>`${a} في الانتظار أو قيد التشغيل · ${b} ملاحظة واقعية مسجّلة`],
 [/^Show all (\d+)$/,(m,a)=>`عرض الكل (${a})`],
 [/^(.+), mean and 95% interval$/,(m,a)=>`${a}، المتوسط وفترة ثقة 95%`],
@@ -492,7 +559,7 @@ more:'<circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12
 const MODS=[
 ['command','Command Center','Overview','Everything happening across the lab right now'],
 ['missions','Mission Control','Overview','Problems the lab is working on, their rules, budget and history'],
-['discoveries','Discoveries','Overview','Findings backed by evidence the engine fetched or measured itself'],
+['discoveries','Knowledge and results','Overview','Facts checked against sources, and results the engine measured itself, kept apart'],
 ['tree','Invention Tree','Research','How ideas were proposed, attacked, blocked, evolved and tested'],
 ['agents','Agent Laboratory','Research','The 12 roles, what each one actually did, and how they hand work to each other'],
 ['experiments','Experiment Lab','Research','Plans, code, thresholds fixed in advance, and results'],
@@ -576,7 +643,7 @@ async function load(mid){
   const ct=r.headers.get('content-type')||'';
   if(!r.ok||!ct.includes('json'))throw 0;
   const j=await r.json();if(!j||!Array.isArray(j.missions))throw 0;
-  S=j;LIVE=true;STALE=null;
+  S=j;LIVE=true;STALE=null;ui.sync=new Date();
   const sl=j.settings?.ui_lang;if((sl==='ar'||sl==='en')&&store.get('lang',null)===null&&sl!==LANG){LANG=sl;applyLang()}
  }catch(e){if(LIVE){STALE=STALE||new Date()}else{S=JSON.parse(JSON.stringify(FIX));LIVE=false}}
  MID=S.mission?.id;derive();render();if(cur==='evolution')loadEvo();if(cur==='projects')loadPj();if(cur==='security')loadSec();if(cur==='lab')loadLab();
@@ -614,6 +681,15 @@ function shell(){
  $('modetx').textContent=LIVE?(STALE?'Connection lost':'Live from your engine'):FIX.empty?'Engine unreachable':'Engine unreachable: sample data';
  const stop=S.emergency_stop==='on';$('stop').setAttribute('aria-pressed',stop);$('stop').textContent=stop?'Stopped. Resume':'Emergency stop';
  $('banner').innerHTML=(!LIVE&&FIX.empty?`<div class="banner"><b>Can't reach the engine.</b> <span>Nothing is shown until it answers. Check your connection, then retry.</span> <button class="b" data-retry style="margin-inline-start:8px">Retry</button></div>`:!LIVE?`<div class="banner"><b>Engine unreachable, showing sample data.</b> Everything below comes from a scripted offline cycle bundled with this page, not from your engine. Nothing you press is sent.</div>`:STALE?`<div class="banner"><b>Lost connection to the engine.</b> Showing the last data received, at ${STALE.toLocaleTimeString(RTL()?'ar-u-nu-latn':'en', {hour:'2-digit',minute:'2-digit'})}. Actions will retry.</div>`:'')+(stop?`<div class="banner"><b>Emergency stop is on.</b> No events are processed and no model is called until you resume.</div>`:'');
+ {const m=S.mission,nx=(S.events||[]).find(e=>e.status==='pending')||null,pj=PJ().find(x=>x.id===curProj());const tm=d=>d.toLocaleTimeString(RTL()?'ar-u-nu-latn':'en',{hour:'2-digit',minute:'2-digit'});
+  const cells=[['Engine',LIVE?(STALE?'Connection lost':'Live'):'Offline',LIVE&&!STALE?'g':'x'],
+   ...(pj?[['Project',esc(pj.name),'']]:[]),
+   ...(m?[['Mission',(ST[m.status]||[m.status])[0],m.status==='active'?'':'w'],['Cycle',esc(m.cycle??0),''],['Next event',nx?`${esc(nx.type)} · ${ago(nx.run_after)}`:'Nothing queued','']]:[]),
+   ['Waiting on you',String(D.pending?.length||0),D.pending?.length?'w':''],
+   ['Spent today',`$${(S.costs?.today?.usd??0).toFixed(2)} · ${S.costs?.today?.calls??0} model calls`,''],
+   ['Emergency stop',S.emergency_stop==='on'?'On':'Off',S.emergency_stop==='on'?'x':''],
+   ...(LIVE&&ui.sync?[['Last update',tm(STALE||ui.sync),STALE?'x':'']]:[])];
+  $('strip').innerHTML=cells.map(([k,v,c])=>`<div><span>${k}</span><b class="${c}">${v}</b></div>`).join('')}
  $('railfoot').innerHTML=`${(S.missions||[]).length} mission${(S.missions||[]).length===1?'':'s'} · cycle ${S.mission?.cycle??0}<br>Spent today $${(S.costs?.today?.usd??0).toFixed(2)} · ${S.costs?.today?.calls??0} model calls`;
 }
 function render(){
@@ -658,13 +734,13 @@ V.command=()=>{
   ['Record',(S.history||[]).filter(h=>h.cycle===cyc).length,'done']];
  const next=(S.events||[])[0];
  return `<div class="grid">
- <div class="card c12"><h2>Outcomes <span class="s">${esc(m.title)} · ideas generated are not counted</span></h2><div class="kpis">
- ${[['Verified discoveries',M.verified_discoveries],['Experiments passed',M.experiments_passed],['Experiments failed',M.experiments_failed],['Working prototypes',M.prototypes],['Infeasibility proofs',M.infeasibility_proofs],['Spent',`$${(M.usd??0).toFixed(2)}`]].map(([n,v])=>`<div class="kpi"><b>${esc(v??0)}</b><span>${n}</span></div>`).join('')}</div></div>
+ <div class="card c12"><h2>Outcomes <span class="s">${esc(m.title)} · collected facts are not counted as discoveries</span></h2><div class="kpis">
+ ${(O=>[['Verified existing knowledge',O.existing_knowledge],['Potentially novel hypotheses',O.novel_hypotheses],['Executed experiments',O.executed_experiments],['Experimentally validated findings',O.validated_findings],['Failed hypotheses',O.failed_hypotheses],['Working prototypes',O.working_prototypes],['Validated inventions',O.validated_inventions],['Spent',`$${(M.usd??0).toFixed(2)}`]])(S.outputs?.counts||{}).map(([n,v])=>`<div class="kpi"><b>${esc(v??0)}</b><span>${n}</span></div>`).join('')}</div></div>
  <div class="card c12"><h2>Cycle ${cyc} <span class="s">${D.pending.length?'Waiting on you to approve experiments':'Running on schedule'}</span><span class="r mut">${next?`Next: ${esc(next.type)} ${ago(next.run_after)}`:'Nothing queued'}</span></h2>
  <div class="pipe">${stages.map(([n,c,s])=>`<div class="stg ${s}"><b>${c}</b>${n}</div>`).join('')}</div></div>
  <div class="card c7"><h2>Pending decisions <span class="s">${D.pending.length} waiting</span></h2>${D.pending.length?D.pending.map(a=>{const x=D.ex[a.target_id];return `<div class="row"><div><b>${esc(a.summary.split(':')[0])}</b> <span class="bd c-${a.kind==='experiment'?'blue':'vio'}">${esc(a.kind.replace(/_/g,' '))}</span><p>${esc(x?x.plan.split('\n')[0]:a.summary)}${x?` Threshold ${esc(x.success_threshold)} on ${esc(x.metric)}, in ${esc(x.environment)}.`:''}</p></div><div class="btns"><button class="b no" data-apr="${a.id}:0">Deny</button><button class="b ok" data-apr="${a.id}:1">Approve</button></div></div>`}).join(''):empty('Nothing needs you','The lab asks here before live tests, prototypes, paid services, production access or method changes.')}</div>
  <div class="card c5"><h2>Agent activity <span class="s">latest first</span></h2><ul class="feed">${(S.decisions||[]).slice(0,7).map(d=>`<li><div><div class="ag">${esc(role(d.agent))}</div><div class="when">${ago(d.created_at)}</div></div><div><b style="font-weight:500;color:${actCol(d.action)}">${esc(d.action)}</b><div class="mut small">${esc(d.rationale)}</div></div></li>`).join('')}</ul></div>
- <div class="card c4 t6"><h2>Recent discoveries <a class="r" href="#discoveries">All</a></h2>${D.C.filter(c=>c.status==='verified').slice(0,3).map(c=>`<div class="row"><div>${esc(c.text)}<p>${esc(host(c.verify_url))} · ${D.cn[c.id]}</p></div></div>`).join('')||empty('None yet','')}</div>
+ <div class="card c4 t6"><h2>Verified existing knowledge <a class="r" href="#discoveries">All</a></h2>${D.C.filter(c=>c.status==='verified').slice(0,3).map(c=>`<div class="row"><div>${esc(c.text)}<p>${esc(host(c.verify_url))} · ${D.cn[c.id]}</p></div></div>`).join('')||empty('None yet','')}</div>
  <div class="card c4 t6"><h2>Experiments <a class="r" href="#experiments">Lab</a></h2>${X.map(x=>`<div class="row"><div>${esc(D.hy[x.hypothesis_id]?.title)}<p>${esc(x.kind)} · ${esc(x.metric)} ${esc(x.success_threshold)}</p></div>${bd(x.status)}</div>`).join('')||empty('No experiments yet','')}</div>
  <div class="card c4"><h2>System health</h2>
  ${[['Engine',S.emergency_stop==='on'?bd('paused'):bd('active')],['Mission',bd(m.status)],['Queued events',`${(S.events||[]).filter(e=>e.status==='pending').length} pending, ${(S.events||[]).filter(e=>e.status==='failed').length} failed`],['Scheduler','Every 15 min, Cloudflare cron'],['Model calls today',`${S.costs?.today?.calls??0} of ${m.policy?.budget?.maxModelCallsPerCycle??'?'} per cycle cap`],['Budget',`$${m.policy?.budget?.usdPerDay??0}/day, paid models refused`],['Models',S.routes?`${S.routes.models.length} available, ${S.routes.models.filter(x=>x.free).length} free${Object.keys(S.routes.cooling||{}).length?`, ${Object.keys(S.routes.cooling).length} cooling down`:''}`:'Not reported']].map(([a,b])=>`<div class="setting"><span>${a}</span><span>${b}</span></div>`).join('')}</div>
@@ -776,7 +852,7 @@ V.experiments=()=>{
  <div class="card c8"><h2>${D.xn[x.id]} ${esc(x.plan.split('\n')[0])} ${xbd(x)}</h2>
  <div class="ladder">${['Idea','Planned','Run in sandbox','Verified live'].map((n,i)=>`<div class="${i+1<lv?'ok':i+1===lv?'on':''}">${n}</div>`).join('')}</div>
  <p class="mut small" style="margin:2px 0 10px">${x.kind==='prototype'||x.kind==='simulation'?'A sandbox or simulation result is labelled simulated and never shown as a verified discovery until tested live.':x.kind==='desk'?'Desk study: theoretical until tested.':'Live test in an authorised environment.'}</p>
- <dl class="dl"><dt>Tests</dt><dd>${hl(x.hypothesis_id)} ${esc(h?.title)}</dd><dt>Primary metric</dt><dd>${esc(x.metric)}</dd><dt>Threshold</dt><dd class="mono">${esc(x.success_threshold)} <span class="mut" style="font-family:Inter">fixed before running</span></dd>${ctrl?`<dt>Control</dt><dd>${esc(ctrl)}</dd>`:''}<dt>Environment</dt><dd>${esc(x.environment)}</dd>
+ <dl class="dl"><dt>Tests</dt><dd>${hl(x.hypothesis_id)} ${esc(h?.title)}</dd><dt>Primary metric</dt><dd>${esc(x.metric)}</dd><dt>Threshold</dt><dd class="mono">${esc(x.success_threshold)} <span class="mut" style="font-family:inherit">fixed before running</span></dd>${ctrl?`<dt>Control</dt><dd>${esc(ctrl)}</dd>`:''}<dt>Environment</dt><dd>${esc(x.environment)}</dd>
  <dt>Result</dt><dd>${x.result?esc(x.result)+(x.metric_value!=null?` (${x.metric_value})`:''):'<span class="mut">Not run. '+(x.status==='awaiting_approval'?'Waiting for your approval.':'Queued.')+'</span>'}</dd>
  <dt>Failure analysis</dt><dd class="mut">${x.status==='failed'?esc(x.result):'Written here by the Memory agent if it fails, and the idea is then blocked from returning without new evidence.'}</dd></dl>
  ${x.status==='awaiting_approval'?`<div class="btns" style="margin:8px 0 12px"><button class="b no" data-apr="${x.approval_id}:0">Deny</button><button class="b ok" data-apr="${x.approval_id}:1">Approve this experiment</button></div>`:''}
@@ -842,7 +918,7 @@ V.evostats=()=>{
  <div class="card c6"><h2>Which strategies produce ideas that survive</h2>${Object.entries(groups).map(([k,hs])=>`<div style="margin:10px 0"><div style="display:flex;justify-content:space-between;font-size:13.5px"><span>${esc(role(k))}</span><span class="mut">${hs.filter(h=>!['blocked','rejected'].includes(h.status)).length} of ${hs.length} alive</span></div><div class="stack" style="margin-top:4px">${hs.slice().sort((a,b)=>order.indexOf(a.status)-order.indexOf(b.status)).map(h=>`<i style="flex:1;background:${col(h.status)};border-right:2px solid var(--panel)" title="${esc(h.title)}"></i>`).join('')}</div></div>`).join('')}
  <div class="legend">${['testing','proposed','rejected','blocked'].map(s=>`<span><i class="sw" style="border-color:${col(s)};border-top-width:6px"></i>${ST[s][0]}</span>`).join('')}</div></div>
  <div class="card c6"><h2>What keeps failing</h2>${Object.entries(fails).sort((a,b)=>b[1]-a[1]).map(([r,n])=>`<div class="setting"><span>${esc(r)}</span><b>${n}</b></div>`).join('')||empty('Nothing yet','')}</div>
- <div class="card c6"><h2>Efficiency <span class="s">the number the Supervisor optimises</span></h2><div class="kpis"><div class="kpi"><b>${(M.discoveries_per_10_calls??0).toFixed(2)}</b><span>Verified discoveries per 10 model calls</span></div><div class="kpi"><b>${M.model_calls??0}</b><span>Model calls</span></div><div class="kpi"><b>$${(M.usd??0).toFixed(2)}</b><span>Spent</span></div></div>
+ <div class="card c6"><h2>Efficiency <span class="s">the number the Supervisor optimises</span></h2><div class="kpis"><div class="kpi"><b>${(M.discoveries_per_10_calls??0).toFixed(2)}</b><span>Verified facts per 10 model calls</span></div><div class="kpi"><b>${M.model_calls??0}</b><span>Model calls</span></div><div class="kpi"><b>$${(M.usd??0).toFixed(2)}</b><span>Spent</span></div></div>
  ${(S.history||[]).some(h=>h.progress)?`<h2 style="font-size:14px;margin:14px 0 6px">Progress per cycle <span class="mut" style="font-weight:400;font-size:13px">drives adaptive stopping</span></h2><div style="display:flex;gap:4px;flex-wrap:wrap">${(S.history||[]).slice().reverse().filter(h=>h.progress).map(h=>`<div title="Cycle ${h.cycle}: ${h.progress.new_verified} new verified, best ${h.progress.best_composite}" style="width:30px;text-align:center;font-size:11.5px"><div style="height:22px;border-radius:4px;background:${h.progress.made_progress?'var(--emer)':'var(--raise)'};border:1px solid var(--line)"></div>${h.cycle}</div>`).join('')}</div><p class="mut small">Green: the cycle verified something new or improved the best idea. After several grey cycles in a row the engine stops the mission on its own.</p>`:''}</div>
  <div class="card c6"><h2>Models: cost and use <span class="s">by role</span></h2>${!Array.isArray(S.costs_by_model)?empty('Not reported','This engine version does not report cost per model.'):!S.costs_by_model.length?empty('No model calls recorded yet',''):(()=>{const mx=Math.max(...S.costs_by_model.map(c=>c.calls));return `<div class="scroll"><table class="st"><thead><tr><th>Model</th><th>Role</th><th>Calls</th><th>Tokens</th><th>Cost</th></tr></thead><tbody>${S.costs_by_model.map(c=>`<tr><td data-l="Model"><span class="mono" style="font-size:12px">${esc(c.model)}</span><div class="mut small">${esc(c.provider)}</div></td><td data-l="Role">${esc(role(c.role))}</td><td data-l="Calls"><div style="display:flex;gap:6px;align-items:center"><span class="mono">${c.calls}</span><div class="bar" style="width:60px"><i style="width:${c.calls/mx*100}%"></i></div></div></td><td data-l="Tokens" class="mono">${(+c.tokens||0).toLocaleString()}</td><td data-l="Cost" class="mono">$${(+c.usd||0).toFixed(3)}</td></tr>`).join('')}</tbody></table></div>`})()}</div>
  <div class="card c12"><h2>Changes the lab proposes to itself <span class="s">every few cycles the Supervisor proposes one, you approve it, it runs on trial, then it is adopted or reverted</span></h2>${mc.length?`<div class="scroll"><table class="st"><thead><tr><th>Role</th><th>Change</th><th>Why</th><th>Status</th><th>Outcome</th></tr></thead><tbody>${mc.map(c=>`<tr><td data-l="Role">${esc(role(c.role))}</td><td data-l="Change">${esc(c.content)}</td><td data-l="Why">${esc(c.rationale)}</td><td data-l="Status">${bd(c.status)}</td><td data-l="Outcome">${esc(c.outcome||'')}</td></tr>`).join('')}</tbody></table></div>`:empty('No method changes yet','The first review runs after a few cycles, so there is a baseline to compare against.')}</div>
