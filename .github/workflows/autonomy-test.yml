@@ -13,7 +13,7 @@ name: Autonomy test
 on:
   workflow_dispatch:
     inputs:
-      phase: { description: 'schedule, inject or report', required: true, default: 'schedule' }
+      phase: { description: 'schedule, inject, report or status', required: true, default: 'schedule' }
       start_at: { description: 'schedule only: ISO time (empty: next 00:10 UTC)', required: false, default: '' }
 permissions: { contents: read }
 concurrency:
@@ -46,6 +46,10 @@ jobs:
             -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" -d "{\"start_at\":\"$at\"}" | tee booked.json
           jq -e .ok booked.json >/dev/null
           echo "Autonomy test booked for $at (UTC). The engine starts it; nothing else is needed." >> "$GITHUB_STEP_SUMMARY"
+      - name: Status (read only)
+        if: inputs.phase == 'status'
+        run: |
+          for p in kernel/autonomy-test ticker; do echo "== $p"; curl -sS "$ENGINE_URL/api/$p" -H "authorization: Bearer $ENGINE_TOKEN" -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" | jq -c . | cut -c1-6000; done
       - name: Inject the controlled faults
         if: inputs.phase == 'inject'
         run: |
