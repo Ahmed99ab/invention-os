@@ -142,6 +142,7 @@ export async function kernelContext(engine: Engine) {
     radar: await q(`SELECT title, detail FROM evolution_items WHERE kind='radar' ORDER BY rowid DESC LIMIT 25`),
     incidents: await q(`SELECT signature, category, status, attempts, last_seen FROM kernel_incidents ORDER BY last_seen DESC LIMIT 20`),
     budget: JSON.parse((await st.getSystem('kernel:budget')) ?? 'null'),
+    model_cooldowns: await q(`SELECT key, value AS until FROM system WHERE key LIKE 'cooldown:%' AND value > ?`, [new Date().toISOString()]),
     active_mission: m ? { id: m.id, title: m.title } : null,
   };
 }

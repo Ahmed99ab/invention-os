@@ -148,6 +148,7 @@ async function engineChecks() {
     return;
   }
   report.checks.push({ engine: 'reachable', events: state.events, stale_experiments: state.stale_running_experiments.length });
+  report.model_cooldowns = state.model_cooldowns ?? [];
   // Scheduler heartbeat. Reading /api/ticker re-arms the alarm if it is missing (the playbook repair).
   const t = await engine('/api/ticker');
   const lag = t.last_run ? (Date.now() - Date.parse(t.last_run)) / 60000 : Infinity;
@@ -191,7 +192,13 @@ async function requestPatch(kind: 'repair' | 'development', goal: string, diagno
     const p = await engine('/api/kernel/patch', { kind, goal, diagnosis, evidence, files: readFiles(files, meta.sha as string | undefined), tree: tree() });
     report.patch_requests.push({ kind, goal, ok: p.ok, reason: p.reason, refused: p.refused, summary: p.summary, test: p.test, files: (p.files ?? []).map((f: any) => f.path) });
     if (p.ok) writeFileSync('patch.json', JSON.stringify({ kind, goal, diagnosis, ...p, ...meta }, null, 1));
-  } catch (e) { report.errors.push(`patch request failed: ${(e as Error).message}`); }
+  } catch (e) {
+    const msg = (e as Error).message;
+    // The free model allocation is shared with research; when it is used up the patch waits for the reset and the
+    // next run asks again (the incident stays open, no repair attempt is spent).
+    if (/cooling down|quota/.test(msg)) report.deferred = [...(report.deferred ?? []), { kind, goal, reason: 'free model allocation exhausted; retried on the next run after it resets', cooldowns: report.model_cooldowns ?? null }];
+    else report.errors.push(`patch request failed: ${msg}`);
+  }
 }
 
 // ---------------------------------------------------------------- 6. weakness finder and global benchmarking
@@ -259,6 +266,6 @@ report.finished_at = new Date().toISOString();
 writeFileSync('kernel-report.json', JSON.stringify(report, null, 1));
 const md = [`## Evolution Kernel ${report.finished_at}`, `Budget: ${report.budget ? `${report.budget.minutes_used_estimate}/${report.budget.limit} min (${Math.round(report.budget.fraction * 100)}%), projected ${report.budget.projected_month}, level ${report.budget.level}` : 'unknown'}`,
   `### Repairs (${report.repairs.length})`, ...report.repairs.map((r: any) => `- ${JSON.stringify(r)}`), `### Escalations (${report.escalations.length})`, ...report.escalations.map((r: any) => `- ${JSON.stringify(r)}`),
-  `### Patch requests`, ...report.patch_requests.map((r: any) => `- ${JSON.stringify(r)}`), `### Weaknesses`, ...((report.weaknesses?.proposals ?? []).map((p: any) => `- [${p.category}] ${p.title} → ${p.outcome}`)), `### Errors`, ...report.errors.map((e: string) => `- ${e}`)].join('\n');
+  `### Patch requests`, ...report.patch_requests.map((r: any) => `- ${JSON.stringify(r)}`), `### Deferred`, ...(report.deferred ?? []).map((r: any) => `- ${JSON.stringify(r)}`), `Model cooldowns: ${JSON.stringify(report.model_cooldowns ?? [])}`, `### Weaknesses`, ...((report.weaknesses?.proposals ?? []).map((p: any) => `- [${p.category}] ${p.title} → ${p.outcome}`)), `### Errors`, ...report.errors.map((e: string) => `- ${e}`)].join('\n');
 if (process.env.GITHUB_STEP_SUMMARY) writeFileSync(process.env.GITHUB_STEP_SUMMARY, md + '\n', { flag: 'a' });
 log(md);
