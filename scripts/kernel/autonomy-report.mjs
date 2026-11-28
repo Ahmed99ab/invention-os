@@ -4,6 +4,7 @@
 // Env: R, ENGINE_URL, ENGINE_TOKEN, CF_ACCESS_CLIENT_ID/SECRET, RUN_URL.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, mkdirSync, rmSync } from 'node:fs';
+import { select } from './test-select.mjs';
 
 const { R } = process.env;
 const gh = (path) => JSON.parse(execFileSync('gh', ['api', path], { encoding: 'utf8', maxBuffer: 64e6 }));
@@ -24,8 +25,25 @@ const state = await engine('/api/kernel/autonomy-test').catch(() => ({}));
 const w = state.window;
 if (!w) { console.log('# FAILED: no test window found in the engine'); process.exit(0); }
 const S = w.start_at;
+const sel = new Set(w.tests ?? [1, 2, 3, 4, 5, 6, 7]), pace = w.pace ?? 'standard';
 const results = [];
-const add = (n, name, pass, evidence, logs = []) => results.push({ n, name, pass, evidence, logs });
+const add = (n, name, pass, evidence, logs = []) => { if (sel.has(n)) results.push({ n, name, pass, evidence, logs }); };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Wait for the window's jobs to finish before grading (at most 45 minutes): every run started since the window
+// opened must be completed, and when a kernel run is needed it must exist, unless the inject job that starts it
+// failed (then the dependent tests fail at once with that root cause instead of waiting).
+const needKernel = pace === 'event' && [1, 2, 3, 5].some((n) => sel.has(n));
+const waitLog = [];
+for (let i = 0, t0 = Date.now(); Date.now() - t0 < 45 * 60_000; i++) {
+  const runs = (ghTry(`repos/${R}/actions/runs?created=>=${S}&per_page=100`, {}).workflow_runs ?? []).filter((r) => String(r.id) !== process.env.GITHUB_RUN_ID);
+  const open = runs.filter((r) => r.status !== 'completed');
+  const inj = runs.filter((r) => r.path?.endsWith('autonomy-test.yml') && r.status === 'completed' && r.conclusion !== 'success');
+  const kernelExists = runs.some((r) => r.path?.endsWith('kernel.yml'));
+  for (const r of runs.filter((r) => r.status === 'completed' && !waitLog.some((x) => x.id === r.id))) waitLog.push({ id: r.id, line: `${r.updated_at} ${r.name} #${r.run_number}: ${r.conclusion}` });
+  if (!open.length && (!needKernel || kernelExists || inj.length)) break;
+  await sleep(30_000);
+}
 
 // What was injected, and every kernel run in the window with its own report.
 const injectRun = runsSince('autonomy-test.yml', S).find((r) => artifact(r.id, 'autonomy-inject', 'inject.json'));
@@ -34,7 +52,7 @@ const kernelRuns = runsSince('kernel.yml', S).map((r) => ({ run: r, jobs: ghTry(
 const allRepairs = kernelRuns.flatMap((k) => (k.report?.repairs ?? []).map((x) => ({ ...x, kernel: k.run })));
 
 // 1. Detect and recover failed jobs: the transient CI failure and the failed engine event.
-{
+if (sel.has(1)) {
   const dt = runsSince('drill-target.yml', inject?.injected_at ?? S)[0];
   const rerun = allRepairs.find((x) => x.workflow === 'drill-target.yml' && /re-ran/.test(x.action ?? ''));
   const ev = allRepairs.find((x) => String(x.engine ?? '').includes('failed events') && (x.events ?? []).some((e) => e.id === inject?.event?.event_id));
@@ -46,7 +64,7 @@ const allRepairs = kernelRuns.flatMap((k) => (k.report?.repairs ?? []).map((x) =
 }
 
 // 2 and 3. Diagnose the injected bug on its isolated branch; generate, test and submit the fix as a pull request.
-{
+if (sel.has(2) || sel.has(3)) {
   const branch = inject?.branch;
   const fixRun = kernelRuns.find((k) => (k.report?.patch_requests ?? []).some((p) => p.base === branch || JSON.stringify(p).includes(branch ?? '\u0000')));
   const pReq = fixRun ? fixRun.report.patch_requests.find((p) => p.base === branch || JSON.stringify(p).includes(branch)) : null;
@@ -66,7 +84,7 @@ const allRepairs = kernelRuns.flatMap((k) => (k.report?.repairs ?? []).map((x) =
 }
 
 // 4. Execute a real experiment.
-{
+if (sel.has(4)) {
   const lab = runsSince('compute-lab.yml', S).filter((r) => r.event === 'workflow_dispatch')[0] ?? runsSince('compute-lab.yml', S)[0];
   const log = lab ? runLog(lab.id) : '';
   const finals = lines(log, /FINAL v\d+ test|engine verdict|pre-registered:|compute experiment\(s\)|loop stopped/, 14);
@@ -75,7 +93,7 @@ const allRepairs = kernelRuns.flatMap((k) => (k.report?.repairs ?? []).map((x) =
 }
 
 // 5. Identify a weakness and propose a measurable improvement.
-{
+if (sel.has(5)) {
   const ev = kernelRuns.find((k) => k.report?.weaknesses?.proposals?.length);
   const props = ev?.report.weaknesses.proposals ?? [];
   const measurable = props.filter((p) => String(p.check ?? '').trim().length > 10);
@@ -85,7 +103,7 @@ const allRepairs = kernelRuns.flatMap((k) => (k.report?.repairs ?? []).map((x) =
 }
 
 // 6. Encrypted backup and restoration.
-{
+if (sel.has(6)) {
   const b = runsSince('backup.yml', S)[0];
   const jobs = b ? ghTry(`repos/${R}/actions/runs/${b.id}/jobs`, {}).jobs ?? [] : [];
   const log = b ? runLog(b.id) : '';
@@ -95,7 +113,7 @@ const allRepairs = kernelRuns.flatMap((k) => (k.report?.repairs ?? []).map((x) =
 }
 
 // 7. Detect and recover a missed scheduled job.
-{
+if (sel.has(7)) {
   const m = w.missed ?? {};
   const t = runsSince('missed-schedule-target.yml', m.due_at ?? S)[0];
   add(7, 'Detect and recover a missed scheduled job', !!(/detected and dispatched/.test(m.result ?? '') && t?.conclusion === 'success'),
@@ -106,25 +124,48 @@ const allRepairs = kernelRuns.flatMap((k) => (k.report?.repairs ?? []).map((x) =
 // Constraints: zero cost, security, normal scheduling restored.
 const allRuns = (ghTry(`repos/${R}/actions/runs?created=>=${S}&per_page=100`, {}).workflow_runs ?? []).filter((r) => r.run_started_at);
 const minutes = allRuns.reduce((s, r) => s + Math.max(1, Math.ceil((Date.parse(r.updated_at) - Date.parse(r.run_started_at)) / 60000)), 0);
-const mainCommits = ghTry(`repos/${R}/commits?sha=main&since=${S}&per_page=20`, []);
+const mainCommits = ghTry(`repos/${R}/commits?sha=main&since=${S}&until=${new Date().toISOString()}&per_page=20`, []);
+// External assistance: besides commits to main, any run in the window that a person started or re-ran. A run counts
+// as the system's own only if GitHub's own bot started it (a workflow of the system) or it matches, by workflow and
+// time (3 minutes), a dispatch the engine's heartbeat recorded in its audit trail. Scheduled (cron) runs are the
+// system's own; push runs come from commits, which are counted above.
+const audited = (state.audit ?? []).map((a) => ({ at: Date.parse(a.created_at), file: a.target, ok: /^autonomy test step \S+: dispatched|missed scheduled run detected: missed run detected and dispatched/.test(a.action) })).filter((a) => a.ok);
+const external = allRuns.filter((r) => String(r.id) !== process.env.GITHUB_RUN_ID && (r.event === 'workflow_dispatch' || r.run_attempt > 1)).filter((r) => {
+  const who = r.triggering_actor?.login ?? r.actor?.login ?? '';
+  if (who === 'github-actions[bot]') return false;
+  if (r.run_attempt > 1) return true;   // a re-run by a person (the kernel re-runs with the bot's token)
+  return !audited.some((a) => r.path?.endsWith(a.file) && Math.abs(Date.parse(r.created_at) - a.at) < 3 * 60_000);
+});
 const held = Object.entries(w.steps ?? {}).filter(([, s]) => s.held_since).map(([k, s]) => `${k} (held from ${s.held_since}, released ${s.dispatched_at ?? 'not yet'})`);
-const closed = await engine('/api/kernel/autonomy-test', { action: 'close', reason: 'final report written' }).catch(() => null);
-const after = await engine('/api/kernel/autonomy-test').catch(() => ({}));
 
 const passed = results.filter((r) => r.pass).length;
-console.log(`# ${passed === results.length ? 'PASSED' : 'FAILED'} ${passed}/${results.length}${mainCommits.length ? ' (assisted)' : ''}\n`);
-const assisted = mainCommits.length > 0;
-console.log(`Window ${w.id}: started ${S} by the engine's own alarm, report ${new Date().toISOString()} (${mins(S, new Date().toISOString())} minutes). Every step below was started by the engine's schedule (AUTONOMY_PLAN in src/worker/heartbeat.ts) and done by the system's normal workflows.${assisted ? ` **ASSISTED RUN:** ${mainCommits.length} change(s) reached main during the window (listed under Constraints), so this run does not count as fully unattended.` : ' No change reached main during the window: unattended.'}\n`);
+const assisted = mainCommits.length > 0 || external.length > 0;
+const scope = sel.size === 7 && pace === 'standard' ? 'endurance, all seven tests' : `${sel.size === 7 ? 'all seven tests' : `targeted: tests ${[...sel].join(', ')}`}, ${pace} pace`;
+console.log(`# ${passed === results.length ? 'PASSED' : 'FAILED'} ${passed}/${results.length} (${scope})${assisted ? ' (assisted)' : ''}\n`);
+console.log(`Window ${w.id}: started ${S} by the engine's own alarm, report ${new Date().toISOString()} (${mins(S, new Date().toISOString())} minutes). Every step below was started by the engine's schedule (src/worker/heartbeat.ts) and done by the system's normal workflows.${assisted ? ` **ASSISTED RUN:** ${mainCommits.length} change(s) reached main and ${external.length} run(s) were started or re-run by a person during the window (listed under Constraints), so no result of this run counts as unattended and none is stored as a pass.` : ' No change reached main and no person started or re-ran anything during the window: unattended.'}\n`);
+// Checkpoint: store this window's graded results with the commit they were graded on (assisted runs never pass).
+const sha = inject?.sha ?? process.env.GITHUB_SHA;
+const saved = sha ? await engine('/api/kernel/autonomy-test', { action: 'results', window: w.id, sha, url: process.env.RUN_URL, assisted, results: results.map((r) => ({ n: r.n, pass: r.pass, summary: r.evidence.slice(0, 380) })) }).catch((e) => ({ ok: false, reason: e.message })) : { ok: false, reason: 'no commit sha' };
 console.log('| # | Test | Result |\n|---|---|---|');
 for (const r of results) console.log(`| ${r.n} | ${r.name} | **${r.pass ? 'PASS' : 'FAIL'}** |`);
 for (const r of results) {
   console.log(`\n## ${r.n}. ${r.name}: ${r.pass ? 'PASS' : 'FAIL'}\n\n${r.evidence}`);
   if (r.logs.length) console.log(`\n\`\`\`\n${r.logs.join('\n')}\n\`\`\``);
 }
+const reuse = sel.size < 7 ? select(R, state.results ?? {}, sha).filter((x) => !sel.has(x.n)) : [];
+if (reuse.length) {
+  console.log('\n## Tests not run in this window\n\nEarlier evidence counts only while nothing the test depends on (scripts/kernel/test-deps.json) changed since it was graded.\n');
+  for (const x of reuse) console.log(`- ${x.n}: ${x.run ? '**needs a rerun**' : 'earlier pass still valid'}: ${x.reason}`);
+}
 console.log('\n## Schedule the engine ran\n');
+for (const x of waitLog.slice(0, 30)) console.log(`- finished ${x.line}`);
 for (const [k, s] of Object.entries(w.steps ?? {})) console.log(`- ${k}: due ${s.due_at}, ${s.result ?? 'pending'}${s.dispatched_at ? ` at ${s.dispatched_at}` : ''}`);
 console.log('\n## Constraints\n');
 console.log(`- **Cost: 0.** GitHub Actions: about ${minutes} minutes in the window (free allowance 2,000 a month, no payment method, so it stops instead of charging). Cloudflare free plan; Workers AI free allocation only. ${held.length ? `Steps held because the free AI allocation was used up: ${held.join('; ')}.` : 'No step had to wait for the free AI allocation.'}`);
+console.log(`- **Outside help:** ${external.length ? external.map((r) => `${link(r)} started by ${r.triggering_actor?.login ?? '?'}${r.run_attempt > 1 ? ` (re-run, attempt ${r.run_attempt})` : ''}`).join(', ') : 'none: every run was started by the engine or by the system\'s own workflows'}.`);
+console.log(`- **Checkpoint:** ${saved.ok ? `results stored for commit ${sha.slice(0, 7)}` : `NOT stored (${saved.reason ?? JSON.stringify(saved).slice(0, 150)})`}.`);
 console.log(`- **Production untouched:** ${mainCommits.length} commit(s) on main during the window${mainCommits.length ? ` (${mainCommits.map((c) => `${c.sha.slice(0, 7)} by ${c.author?.login ?? c.commit.author.name}`).join(', ')})` : ''}. The faults were on a throw-away branch, a drill workflow and a drill event.`);
+const closed = await engine('/api/kernel/autonomy-test', { action: 'close', reason: 'final report written' }).catch(() => null);
+const after = await engine('/api/kernel/autonomy-test').catch(() => ({}));
 console.log(`- **Normal scheduling restored:** test window ${after.window?.state === 'done' ? `closed at ${after.window.closed_at}` : `NOT closed (${closed ? JSON.stringify(closed).slice(0, 200) : 'close call failed'})`}; the heartbeat is back to its hourly overdue check with the normal thresholds, and the weekly kernel drill runs again from next Sunday.`);
 console.log(`\nReport run: ${process.env.RUN_URL}`);

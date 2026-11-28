@@ -9,12 +9,19 @@ name: Autonomy test
 #   report   - started by the engine after every step: grades all seven tests from GitHub's and the engine's own
 #              records, posts the report as an issue labelled autonomy-test, and closes the window, which restores
 #              normal scheduling.
+# Paces (incremental testing, docs/CONSTITUTION.md): event = functional verification, every independent step at once
+# and each dependent step as soon as what it needs has finished (target 5 to 20 minutes); fast = the timed schedule
+# compressed 4x; standard = the real-time two-hour endurance run, kept for final certification on a frozen version.
+# tests: "all", a list such as "2,3,5", or "auto" (rerun only failed, never-graded or invalidated tests; passes whose
+# dependencies did not change are reused, see scripts/kernel/test-select.mjs and test-deps.json).
 # Steps that need the free AI model are held while the free allocation is used up (never paid).
 on:
   workflow_dispatch:
     inputs:
       phase: { description: 'schedule, inject, report, status, abort or start_now', required: true, default: 'schedule' }
-      start_at: { description: 'schedule only: ISO time (empty: next 00:10 UTC)', required: false, default: '' }
+      start_at: { description: 'schedule only: ISO time (empty: now for event pace, else next 00:10 UTC)', required: false, default: '' }
+      tests: { description: 'all, auto (only failed or invalidated tests) or a list such as 2,3,5', required: false, default: 'all' }
+      pace: { description: 'event (functional, minutes), fast (4x compressed) or standard (two-hour endurance)', required: false, default: 'standard' }
 permissions: { contents: read }
 concurrency:
   group: autonomy-test-${{ inputs.phase }}
@@ -22,7 +29,7 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: ${{ inputs.phase == 'report' && 60 || 25 }}
     permissions: { contents: write, actions: write, issues: write, pull-requests: read }
     env:
       GH_TOKEN: ${{ github.token }}
@@ -30,6 +37,8 @@ jobs:
       ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
       R: ${{ github.repository }}
       PHASE: ${{ inputs.phase }}
+      TESTS: ${{ inputs.tests }}
+      PACE: ${{ inputs.pace }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - uses: actions/checkout@v4
@@ -41,11 +50,24 @@ jobs:
       - name: Book the window
         if: inputs.phase == 'schedule'
         run: |
-          at="${{ inputs.start_at }}"; [ -n "$at" ] || at=$(date -u -d "$( [ "$(date -u +%H%M)" -lt 0010 ] && echo today || echo tomorrow ) 00:10" +%Y-%m-%dT%H:%M:%SZ)
+          set -euo pipefail
+          at="${{ inputs.start_at }}"
+          if [ -z "$at" ]; then
+            if [ "$PACE" = event ]; then at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+            else at=$(date -u -d "$( [ "$(date -u +%H%M)" -lt 0010 ] && echo today || echo tomorrow ) 00:10" +%Y-%m-%dT%H:%M:%SZ); fi
+          fi
+          t="$TESTS"; [ "$t" = all ] && t=1,2,3,4,5,6,7
+          if [ "$t" = auto ]; then t=$(node scripts/kernel/test-select.mjs "$GITHUB_SHA"); fi
+          if [ -z "$t" ]; then echo "Every test has a valid pass on this commit: nothing to run." >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          jq -n --arg at "$at" --arg t "$t" --arg p "$PACE" '{start_at: $at, tests: $t, pace: $p}' > body.json
           curl -fsS -X POST "$ENGINE_URL/api/kernel/autonomy-test" -H "authorization: Bearer $ENGINE_TOKEN" -H "content-type: application/json" \
-            -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" -d "{\"start_at\":\"$at\"}" | tee booked.json
+            -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" -d @body.json | tee booked.json
           jq -e .ok booked.json >/dev/null
-          echo "Autonomy test booked for $at (UTC). The engine starts it; nothing else is needed." >> "$GITHUB_STEP_SUMMARY"
+          echo "Autonomy test booked for $at (UTC): tests $t, pace $PACE. The engine starts it; nothing else is needed." >> "$GITHUB_STEP_SUMMARY"
+          if [ "$PACE" = event ]; then
+            curl -fsS -X POST "$ENGINE_URL/api/kernel/autonomy-test" -H "authorization: Bearer $ENGINE_TOKEN" -H "content-type: application/json" \
+              -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" -d '{"action":"start_now"}' | jq -c . | cut -c1-2000
+          fi
       - name: Status (read only)
         if: inputs.phase == 'status'
         run: |
@@ -68,21 +90,42 @@ jobs:
           set -euo pipefail
           bash scripts/kernel/budget-gate.sh
           now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-          # 1. transient CI failure (a workflow made for this; fails once with ECONNRESET)
-          gh api -X POST "repos/$R/actions/workflows/drill-target.yml/dispatches" -f ref=main
-          # 2. failed engine event (a drill event; touches no mission data)
-          curl -fsS -X POST "$ENGINE_URL/api/kernel/drill" -H "authorization: Bearer $ENGINE_TOKEN" -H "content-type: application/json" \
-            -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" -d '{"kind":"failed_event"}' > event.json
-          # 3. code regression on a throw-away branch (main and production untouched)
-          b="drill/autonomy-$GITHUB_RUN_ID"
-          git checkout -q -b "$b"
-          sed -i "s/\.replace(\/ة\/g, 'ه')//" src/util.ts
-          git diff --stat | grep -q util.ts
-          git -c user.name=autonomy-test -c user.email=drill@invention-os.invalid commit -qam "autonomy test: injected regression in Arabic normalisation"
-          git push -q origin "HEAD:refs/heads/$b"
-          gh api -X POST "repos/$R/actions/workflows/test.yml/dispatches" -f ref="$b"
-          jq -n --arg at "$now" --arg branch "$b" --argjson event "$(cat event.json)" '{injected_at: $at, branch: $branch, event: $event}' | tee inject.json
-          echo "Injected at $now: transient failure (Drill target), failed engine event $(jq -r .event_id event.json), regression on $b" >> "$GITHUB_STEP_SUMMARY"
+          t=",${TESTS:-1,2,3,4,5,6,7},"; [ "$TESTS" = all ] && t=",1,2,3,4,5,6,7,"
+          has() { case "$t" in *",$1,"*) return 0;; esac; return 1; }
+          b=""; echo '{}' > event.json
+          if has 1; then
+            # 1. transient CI failure (a workflow made for this; fails once with ECONNRESET) and a failed engine event
+            gh api -X POST "repos/$R/actions/workflows/drill-target.yml/dispatches" -f ref=main
+            curl -fsS -X POST "$ENGINE_URL/api/kernel/drill" -H "authorization: Bearer $ENGINE_TOKEN" -H "content-type: application/json" \
+              -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" -d '{"kind":"failed_event"}' > event.json
+          fi
+          if has 2 || has 3; then
+            # 2. code regression on a throw-away branch (main and production untouched)
+            b="drill/autonomy-$GITHUB_RUN_ID"
+            git checkout -q -b "$b"
+            sed -i "s/\.replace(\/ة\/g, 'ه')//" src/util.ts
+            git diff --stat | grep -q util.ts
+            git -c user.name=autonomy-test -c user.email=drill@invention-os.invalid commit -qam "autonomy test: injected regression in Arabic normalisation"
+            git push -q origin "HEAD:refs/heads/$b"
+            gh api -X POST "repos/$R/actions/workflows/test.yml/dispatches" -f ref="$b"
+          fi
+          jq -n --arg at "$now" --arg branch "$b" --arg tests "$TESTS" --arg sha "$GITHUB_SHA" --argjson event "$(cat event.json)" '{injected_at: $at, branch: $branch, tests: $tests, sha: $sha, event: $event}' | tee inject.json
+          echo "Injected at $now (tests $TESTS): event $(jq -r '.event_id // "none"' event.json), regression branch ${b:-none}" >> "$GITHUB_STEP_SUMMARY"
+          # Event pace: start the kernel as soon as the faults it must find exist (a failed drill-target attempt and a
+          # failed test run on the branch), instead of waiting for a fixed minute in the schedule.
+          if [ "$PACE" = event ]; then
+            mode=watch; { has 1 || has 2 || has 3; } && mode="$mode,drill"; has 5 && mode="$mode,evolve"
+            [ "$mode" = watch ] && exit 0
+            wait_fail() {  # workflow, branch: waits up to 10 minutes for its first run since $now to conclude
+              for i in $(seq 1 60); do
+                c=$(gh api "repos/$R/actions/workflows/$1/runs?per_page=5&created=>=$now${2:+&branch=$2}" --jq '[.workflow_runs[] | select(.status=="completed")][0].conclusion // ""')
+                [ -n "$c" ] && { echo "$1 on ${2:-main}: $c after $((i*10)) s"; return 0; }; sleep 10
+              done; echo "$1 did not finish within 10 minutes"; }
+            has 1 && wait_fail drill-target.yml ""
+            [ -n "$b" ] && wait_fail test.yml "$b"
+            gh api -X POST "repos/$R/actions/workflows/kernel.yml/dispatches" -f ref=main -f "inputs[mode]=$mode"
+            echo "Kernel started at $(date -u +%H:%M:%S) with mode $mode" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/upload-artifact@v4
         if: inputs.phase == 'inject'
         with: { name: autonomy-inject, path: inject.json, retention-days: 90 }
@@ -90,7 +133,7 @@ jobs:
         if: inputs.phase == 'report'
         run: |
           set -euo pipefail
-          node scripts/kernel/autonomy-report.mjs > autonomy-report.md || true
+          node scripts/kernel/autonomy-report.mjs > autonomy-report.md || { echo "# FAILED: the grader itself crashed (see the run log)" > autonomy-report.md; }
           cat autonomy-report.md >> "$GITHUB_STEP_SUMMARY"
           gh label create autonomy-test -R "$R" --color 0e8a16 --description "Unattended autonomy test reports" 2>/dev/null || true
           gh issue create -R "$R" --title "Autonomy test $(date -u +%Y-%m-%d): $(head -1 autonomy-report.md | sed 's/^# //')" --label autonomy-test --body-file autonomy-report.md

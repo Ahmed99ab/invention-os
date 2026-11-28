@@ -22,7 +22,7 @@ import { outputs } from '../compute/outputs.js';
 import { benchmarks, registerBenchmarks } from '../compute/benchmarks.js';
 import { catalog, discoverModels, benchmarkOne } from '../kernel/models.js';
 import { mayReceive } from '../security/ai-policy.js';
-import { heartbeat, autonomyWindow, scheduleAutonomy, closeAutonomy } from './heartbeat.js';
+import { heartbeat, autonomyWindow, scheduleAutonomy, closeAutonomy, alarmMinutes, recordAutonomyResults } from './heartbeat.js';
 import { chat, drill, findWeaknesses, kernelContext, reportIncident, requeueEvents, writePatch } from '../kernel/kernel.js';
 import { LIMITS, NEVER } from '../kernel/constitution.js';
 
@@ -260,7 +260,7 @@ export default {
       return json(out);
     }
     if (req.method === 'GET' && url.pathname === '/api/kernel/models') return json({ catalog: await catalog(store), routes: await routes(env, store) });
-    if (req.method === 'GET' && url.pathname === '/api/kernel/autonomy-test') return json({ window: await autonomyWindow(store), heartbeat: JSON.parse((await store.getSystem('heartbeat:last')) ?? 'null'), last_refusal: JSON.parse((await store.getSystem('heartbeat:last_refusal')) ?? 'null'), audit: await store.list('audit', "action LIKE '%autonomy test%' OR action LIKE 'missed scheduled%'", [], 'created_at DESC LIMIT 50') });
+    if (req.method === 'GET' && url.pathname === '/api/kernel/autonomy-test') return json({ window: await autonomyWindow(store), results: JSON.parse((await store.getSystem('autonomy:results')) ?? '{}'), heartbeat: JSON.parse((await store.getSystem('heartbeat:last')) ?? 'null'), last_refusal: JSON.parse((await store.getSystem('heartbeat:last_refusal')) ?? 'null'), audit: await store.list('audit', "action LIKE '%autonomy test%' OR action LIKE 'missed scheduled%'", [], 'created_at DESC LIMIT 50') });
     if (req.method === 'GET' && url.pathname === '/api/kernel/incidents') return json(await store.list('kernel_incidents', '1=1', [], 'last_seen DESC LIMIT 100'));
     if (req.method === 'GET' && url.pathname === '/api/kernel/budget') return json({ limits: LIMITS, never: NEVER, measured: JSON.parse((await store.getSystem('kernel:budget')) ?? 'null') });
     if (req.method === 'GET' && url.pathname === '/api/kernel/context') return json(await kernelContext(engine));
@@ -489,7 +489,12 @@ export default {
         if (url.pathname === '/api/kernel/drill') return json(await drill(engine, String(body.kind ?? '')));
         if (url.pathname === '/api/kernel/models') return json(body.action === 'benchmark' ? await benchmarkOne(store, env as any, String(body.provider ?? ''), String(body.model ?? '')) : await discoverModels(store, env as any));
         if (url.pathname === '/api/kernel/autonomy-test' && body.action === 'start_now') return json(await heartbeat(store, env.GH_DISPATCH_TOKEN as string | undefined, String(env.GH_REPO ?? 'Ahmed99ab/invention-os'), fetch, false, async () => { const c = await engine.sup.pool.candidates('engineer'); return (['research', 'code'] as const).every(k => c.some(m => mayReceive(m.family, k))); }));
-        if (url.pathname === '/api/kernel/autonomy-test') return json(body.action === 'close' || body.action === 'abort' ? await closeAutonomy(store, body.action === 'abort' ? `aborted: ${String(body.reason ?? 'harness fault')}` : String(body.reason ?? 'closed by the report')) : await scheduleAutonomy(store, body.start_at ? String(body.start_at) : undefined));
+        if (url.pathname === '/api/kernel/autonomy-test') {
+          if (body.action === 'close' || body.action === 'abort') return json(await closeAutonomy(store, body.action === 'abort' ? `aborted: ${String(body.reason ?? 'harness fault')}` : String(body.reason ?? 'closed by the report')));
+          if (body.action === 'results') return json(await recordAutonomyResults(store, body));
+          const tests = (Array.isArray(body.tests) ? body.tests : String(body.tests ?? '').split(',')).map(Number).filter((n: number) => Number.isInteger(n) && n > 0);
+          return json(await scheduleAutonomy(store, body.start_at ? String(body.start_at) : undefined, { tests: tests.length ? tests : undefined, pace: body.pace }));
+        }
         if (url.pathname === '/api/kernel/patch') return json(await writePatch(engine, body as any));
         if (url.pathname === '/api/kernel/weaknesses') return json(await findWeaknesses(engine, evolution, { ...(await kernelContext(engine)), ...(body.external ? { external: body.external } : {}), ...(body.code ? { code: body.code } : {}) }));
         if (url.pathname === '/api/kernel/budget') { await store.setSystem('kernel:budget', JSON.stringify({ ...body, recorded_at: new Date().toISOString() }).slice(0, 4000)); return json({ ok: true }); }
@@ -553,9 +558,16 @@ export class Ticker {
     return new Response(JSON.stringify({ next_run: new Date(at).toISOString(), runs: (await this.state.storage.get<number>('runs')) ?? 0, last_run: (await this.state.storage.get<string>('last_run')) ?? null }), { headers: { 'content-type': 'application/json' } });
   }
   async alarm() {
-    await this.state.storage.setAlarm(Date.now() + 15 * 60_000);
+    // 15 minutes normally; every 3 minutes while a fast (accelerated) test window is open. Research work keeps its
+    // 15-minute pace either way; only the test schedule and its heartbeat move faster.
+    const store = new Store(d1Adapter(this.env.DB));
+    const every = await alarmMinutes(store).catch(() => 15);
+    await this.state.storage.setAlarm(Date.now() + every * 60_000);
+    const last = (await this.state.storage.get<string>('last_full')) ?? '1970-01-01';
+    const full = Date.now() - Date.parse(last) >= 14 * 60_000;
+    if (!full) { await heartbeat(store, this.env.GH_DISPATCH_TOKEN as string | undefined, String(this.env.GH_REPO ?? 'Ahmed99ab/invention-os'), fetch, false).catch(e => console.log(`heartbeat: ${(e as Error).message}`)); return; }
     const runs = ((await this.state.storage.get<number>('runs')) ?? 0) + 1;
-    await this.state.storage.put({ runs, last_run: new Date().toISOString() });
+    await this.state.storage.put({ runs, last_run: new Date().toISOString(), last_full: new Date().toISOString() });
     await backgroundWork(this.env, runs % 4 === 0);
   }
 }

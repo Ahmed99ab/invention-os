@@ -1,0 +1,11 @@
+{
+  "_doc": "Which files each graded autonomy test depends on (path prefixes). A stored pass stays valid only while none of these changed since the commit it was graded on; 'all' applies to every test (the scheduler, the harness and the grader itself). Protected: only the owner changes the grader's inputs.",
+  "all": ["src/worker/heartbeat.ts", "src/worker/index.ts", "src/security/", "src/store/", ".github/workflows/autonomy-test.yml", "scripts/kernel/autonomy-report.mjs", "scripts/kernel/test-select.mjs", "scripts/kernel/test-deps.json", "scripts/machine-auth.sh", "wrangler"],
+  "1": ["scripts/kernel/watchdog.ts", "scripts/kernel/ci-taxonomy.ts", "src/kernel/", "src/engine/engine.ts", ".github/workflows/kernel.yml", ".github/workflows/drill-target.yml"],
+  "2": ["scripts/kernel/watchdog.ts", "scripts/kernel/ci-taxonomy.ts", "src/kernel/", "src/models/", "src/engine/supervisor.ts", ".github/workflows/kernel.yml", ".github/workflows/test.yml", "src/util.ts"],
+  "3": ["scripts/kernel/watchdog.ts", "scripts/kernel/publish.ts", "scripts/kernel/guard.ts", "src/kernel/", "src/models/", "src/engine/supervisor.ts", ".github/workflows/kernel.yml", ".github/workflows/test.yml", "src/util.ts"],
+  "4": ["src/compute/", "src/engine/", "src/agents/", "src/lab/", "src/models/", "lab/", ".github/workflows/compute-lab.yml"],
+  "5": ["scripts/kernel/watchdog.ts", "src/kernel/", "src/models/", "src/engine/supervisor.ts", "src/evolution/", ".github/workflows/kernel.yml"],
+  "6": [".github/workflows/backup.yml", "scripts/restore-test.mjs", "scripts/cf-env.sh"],
+  "7": [".github/workflows/missed-schedule-target.yml"]
+}

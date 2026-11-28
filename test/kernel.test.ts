@@ -237,3 +237,35 @@ test('autonomy test window: fixed plan, AI steps held while the free allocation 
   await heartbeat(store, 'token', 'o/r', fake, false);
   assert.equal(dispatched.length, 0, 'closed: normal scheduling only');
 });
+
+test('event-paced targeted window: independent steps at once, kernel left to the inject job, virtual clock for the missed job, checkpoints', async () => {
+  const { heartbeat, scheduleAutonomy, closeAutonomy, autonomyWindow, recordAutonomyResults, MISSED_TARGET } = await import('../src/worker/heartbeat.js');
+  const { store } = await setup();
+  const dispatched: { file: string; inputs: any }[] = [];
+  const fake = (async (url: string, init?: any) => {
+    if (init?.method === 'POST') { dispatched.push({ file: /workflows\/([\w.-]+)\//.exec(url)![1], inputs: JSON.parse(init.body).inputs }); return new Response(null, { status: 204 }); }
+    return new Response(JSON.stringify({ workflow_runs: [{ created_at: new Date(Date.now() - 3 * 3600_000).toISOString() }] }), { status: 200 });
+  }) as any;
+  const booked: any = await scheduleAutonomy(store, undefined, { tests: [2, 3, 4, 5, 7], pace: 'event' });
+  assert.equal(booked.ok, true); assert.deepEqual(booked.window.tests, [2, 3, 4, 5, 7]); assert.equal(booked.window.pace, 'event');
+  await heartbeat(store, 'token', 'o/r', fake, false);
+  const files = dispatched.map(d => d.file);
+  // one tick: inject (which starts the kernel itself), the experiment, the missed-job recovery and the report; no backup (test 6 not selected)
+  assert.deepEqual(files.sort(), ['autonomy-test.yml', 'autonomy-test.yml', 'compute-lab.yml', MISSED_TARGET].sort());
+  assert.ok(!files.includes('kernel.yml') && !files.includes('backup.yml'));
+  const inj = dispatched.find(d => d.inputs?.phase === 'inject')!;
+  assert.equal(inj.inputs.tests, '2,3,4,5,7'); assert.equal(inj.inputs.pace, 'event');
+  const w: any = await autonomyWindow(store);
+  assert.match(w.missed.result, /detected and dispatched/, 'virtual clock: due at the window start, detected at once by the real check');
+  // checkpoints: only the current window's selected tests, only with a full sha, and an assisted run never passes
+  assert.equal((await recordAutonomyResults(store, { window: 'other', sha: 'a'.repeat(40), results: [] })).ok, false);
+  assert.equal((await recordAutonomyResults(store, { window: w.id, sha: 'abc', results: [] })).ok, false);
+  const r: any = await recordAutonomyResults(store, { window: w.id, sha: 'a'.repeat(40), assisted: true, results: [{ n: 2, pass: true }, { n: 6, pass: true }] });
+  assert.equal(r.results[2].pass, false, 'assisted: not a pass'); assert.equal(r.results[6], undefined, 'test 6 did not run');
+  const r2: any = await recordAutonomyResults(store, { window: w.id, sha: 'a'.repeat(40), results: [{ n: 4, pass: true }] });
+  assert.equal(r2.results[4].pass, true);
+  // an aborted window does not use up the day's allowance of targeted windows
+  await closeAutonomy(store, 'aborted: test');
+  for (let i = 0; i < 6; i++) { assert.equal((await scheduleAutonomy(store, undefined, { tests: [6], pace: 'event' })).ok, true, `targeted ${i}`); await closeAutonomy(store, 'done'); }
+  assert.equal((await scheduleAutonomy(store, undefined, { tests: [6], pace: 'event' })).ok, false, 'six targeted windows a day');
+});

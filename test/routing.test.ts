@@ -108,3 +108,14 @@ test('routing: a request too large for a free tier is learned and sent to a mode
   await sup.call('engineer', m, { system: 's', user: 'small' }, { dataClass: 'code', critical: true });
   assert.equal(calls, 1, 'small requests still use it');
 });
+
+test('parked work is re-checked within an hour, so a newly available provider is used long before the old one resets', async () => {
+  const { Engine, MAX_PARK_MS } = await import('../src/engine/engine.js');
+  const { fakeTools } = await import('./fixtures.js');
+  const { store, m, sup } = await setup(l => [{ id: 'wai', family: 'workers-ai', tier: 'large', provider: fake('workers-ai', l, () => new Error('workers-ai 429: daily free allocation used up')) }]);
+  const engine = new Engine(store, sup, fakeTools() as any);
+  const ev = await store.emit(m.id, 'analyze', {}, 12 * 3600_000);   // parked until the midnight reset
+  await engine.tick(0);
+  const row = (await store.list<any>('events', 'id=?', [ev.id]))[0];
+  assert.ok(Date.parse(row.run_after) <= Date.now() + MAX_PARK_MS + 1000, `re-checked within an hour, not at ${row.run_after}`);
+});

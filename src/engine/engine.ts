@@ -47,6 +47,9 @@ interface ProposedHypothesis {
   validation: Validation; niche: string; cross_domain?: string | null; new_capabilities?: { capability: string; question: string }[];
 }
 
+/** Longest a stage waits for resources before it is tried again. */
+export const MAX_PARK_MS = 3600_000;
+
 export class Engine {
   private log: (m: string) => void;
   private notifier: Notifier;
@@ -64,6 +67,9 @@ export class Engine {
   /** Process up to `limit` pending events. Called by the cron trigger and by tests. */
   async tick(limit = 20): Promise<number> {
     if ((await this.store.getSystem('emergency_stop')) === 'on') { this.log('emergency stop is on; nothing runs'); return 0; }
+    // Parked work is re-checked at least hourly: another free provider may have become available long before the
+    // exhausted one resets (2026-11-28: a mission parked until midnight sat idle for 12 hours with Groq ready).
+    await this.store.db.run(`UPDATE events SET run_after=? WHERE status='pending' AND run_after > ?`, [new Date(Date.now() + MAX_PARK_MS).toISOString(), new Date(Date.now() + MAX_PARK_MS).toISOString()]);
     const events = await this.store.pendingEvents(limit);
     let n = 0;
     for (const ev of events) {
@@ -79,7 +85,7 @@ export class Engine {
         if (e instanceof BudgetExceeded || e instanceof ResourcesExhausted) {
           // Budget and quota stops are not failures: the state is already saved; park the stage until
           // resources return (quota reset or cooldown end) and resume exactly here.
-          const delay = e instanceof ResourcesExhausted ? Math.max(60_000, Date.parse(e.until) - Date.now()) : 24 * 3600_000;
+          const delay = Math.min(MAX_PARK_MS, e instanceof ResourcesExhausted ? Math.max(60_000, Date.parse(e.until) - Date.now()) : 24 * 3600_000);
           await this.store.update('events', ev.id, { status: 'deferred', error: msg });
           await this.store.decide(mission.id, mission.cycle, 'supervisor', `paused ${ev.type}`, `${msg} — resumes ${new Date(Date.now() + delay).toISOString()}`);
           await this.store.emit(mission.id, ev.type, ev.payload, delay);

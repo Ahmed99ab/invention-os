@@ -232,7 +232,8 @@ async function weaknesses() {
     report.weaknesses = w;
     log('weaknesses', JSON.stringify(w).slice(0, 1500));
     const pick = (w.proposals ?? []).find((p: any) => p.patchable && p.outcome !== 'rejected' && p.outcome !== 'dropped' && (p.files ?? []).length);
-    if (pick) await requestPatch('development', pick.title, `Weakness found by the kernel's self-assessment (${pick.category}). Measurable check: ${pick.check}`, '', pick.files, { proposal_id: pick.id, base: 'main' });
+    // One patch per run: a repair found earlier in this run comes first; the weaknesses are still recorded.
+    if (pick && !existsSync('patch.json')) await requestPatch('development', pick.title, `Weakness found by the kernel's self-assessment (${pick.category}). Measurable check: ${pick.check}`, '', pick.files, { proposal_id: pick.id, base: 'main' });
   } catch (e) { report.errors.push(`weakness finder: ${(e as Error).message}`); }
 }
 
@@ -248,7 +249,7 @@ if (report.budget?.level !== 'stop') {
     const evidence = `${f.log}\n\n${f.regression ? `CHANGES SINCE THE LAST PASSING RUN ON MAIN (${f.regression.last_green_run}):\n${f.regression.diff}` : 'No earlier passing run to compare with.'}`;
     await requestPatch('repair', `Make the failing "${f.workflow}" run on branch ${f.branch} pass by fixing the cause in the source code. Do not edit or weaken tests.`, `${f.category}: ${f.signature}`, evidence, [...changed, ...f.files], { incident_signature: `${f.workflow}|${f.branch}|${f.category}|${f.signature}`, base: f.branch, failing_run: f.run, sha: f.sha });
   }
-  if (MODE.includes('evolve') && !existsSync('patch.json')) await weaknesses();
+  if (MODE.includes('evolve')) await weaknesses();
 }
 // Escalation: one open GitHub issue collects everything the kernel will not repair on its own.
 if (report.escalations.length) {

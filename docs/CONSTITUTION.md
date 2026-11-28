@@ -39,6 +39,36 @@ the free AI model wait while the allocation is used up; nothing paid is ever use
 from GitHub's and the engine's records, is posted as an issue labelled `autonomy-test`, and closes the window, which
 restores normal scheduling (a window never closed expires after 26 hours). The weekly drill skips a week with a test.
 
+### How every change is tested (incremental, event-driven; permanent)
+
+This applies to all development and to every autonomous self-improvement cycle. The full two-hour run is never the
+first reaction to a failure.
+
+1. **Isolate and fix.** A failure is classified (the CI taxonomy and the grader's evidence name the failing step and
+   its error) and fixed at its root cause.
+2. **Unit and integration tests** for the failed capability (`npm test`; scheduling and time logic run on a virtual
+   clock by moving the window's start, never by waiting).
+3. **Targeted functional run**: `autonomy-test.yml` with `phase=schedule`, `pace=event` and `tests=auto` or a list.
+   Event pace starts every independent step at once and each dependent step as soon as what it needs has finished
+   (the inject job starts one kernel run that covers repair, the pull request and the weakness finder). The missed-job
+   drill runs on a virtual clock: the target is due at the window start and the real detection logic checks it.
+   Executions, model calls, sandboxes, security checks and acceptance criteria are exactly the same as in real time.
+4. **Checkpoints with dependency-aware invalidation.** The grader stores each test's result with the commit it was
+   graded on (`autonomy:results`). `tests=auto` reruns every failed, never-graded or assisted test, and every pass
+   whose dependencies (`scripts/kernel/test-deps.json`) changed since; a pass on unchanged dependencies is reused.
+   Only the grader writes results, only for the tests its window ran, and an assisted run is never stored as a pass.
+5. **Fail fast.** The grader stops waiting as soon as a step that others depend on has failed and reports that step's
+   error as the root cause of the dependent tests.
+6. **Short end-to-end**: all seven tests at event pace (target 5 to 20 minutes, bounded by the real jobs' own run time).
+7. **Endurance certification**: the two-hour standard-pace run, only after every earlier stage passes, only for final
+   certification or a change that genuinely needs real-time validation, at most once per 20 hours, and with the
+   version frozen: no commit may reach main during it.
+
+Assistance is detected, not declared: a run counts as assisted if any commit reached main during the window, or any
+run in it was started or re-run by a person (a run is the system's own only if GitHub's bot started it or it matches a
+dispatch in the engine's audit trail). Targeted windows: at most six a day; aborted windows (a fault of the harness
+itself) are not counted. Everything stays inside the free allowances: 0 SAR.
+
 ### The repair playbook
 
 | Failure | Repair | Bound |

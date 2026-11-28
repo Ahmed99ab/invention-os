@@ -51,16 +51,20 @@ export async function heartbeat(store: Store, token: string | undefined, repo: s
 // the free allocation is used up and released when it resets (nothing paid is ever used). After the final report
 // the window closes by itself and normal scheduling (hourly heartbeat, normal thresholds) is back; a window that
 // is somehow never closed expires 26 hours after it started.
-export interface AutonomyStep { key: string; at: number; file: string; inputs?: Record<string, string>; ai?: boolean }
+/** `tests`: which of the seven graded tests a step serves; a targeted window runs only the steps its tests need. */
+export interface AutonomyStep { key: string; at: number; file: string; inputs?: Record<string, string>; ai?: boolean; tests: number[] }
 export const AUTONOMY_PLAN: AutonomyStep[] = [
-  { key: 'inject', at: 0, file: 'autonomy-test.yml', inputs: { phase: 'inject' } },
-  { key: 'experiment', at: 5, file: 'compute-lab.yml', inputs: { benchmark: 'tsp-euc2d-v1' }, ai: true },
-  { key: 'kernel-1', at: 15, file: 'kernel.yml', inputs: { mode: 'watch,drill' }, ai: true },
-  { key: 'kernel-evolve', at: 45, file: 'kernel.yml', inputs: { mode: 'watch,evolve' }, ai: true },
-  { key: 'backup', at: 60, file: 'backup.yml' },
-  { key: 'kernel-2', at: 75, file: 'kernel.yml', inputs: { mode: 'watch' } },
-  { key: 'report', at: 120, file: 'autonomy-test.yml', inputs: { phase: 'report' } },
+  { key: 'inject', at: 0, file: 'autonomy-test.yml', inputs: { phase: 'inject' }, tests: [1, 2, 3] },
+  { key: 'experiment', at: 5, file: 'compute-lab.yml', inputs: { benchmark: 'tsp-euc2d-v1' }, ai: true, tests: [4] },
+  { key: 'kernel-1', at: 15, file: 'kernel.yml', inputs: { mode: 'watch,drill' }, ai: true, tests: [1, 2, 3] },
+  { key: 'kernel-evolve', at: 45, file: 'kernel.yml', inputs: { mode: 'watch,evolve' }, ai: true, tests: [5] },
+  { key: 'backup', at: 60, file: 'backup.yml', tests: [6] },
+  { key: 'kernel-2', at: 75, file: 'kernel.yml', inputs: { mode: 'watch' }, tests: [1] },
+  { key: 'report', at: 120, file: 'autonomy-test.yml', inputs: { phase: 'report' }, tests: [] },
 ];
+/** Event pace: one kernel run (started by the inject job when its faults exist) covers repair, the patch PR and the
+ *  weakness finder, so the plan has no kernel steps of its own. */
+export const EVENT_PLAN: AutonomyStep[] = AUTONOMY_PLAN.filter(s => !s.key.startsWith('kernel')).map(s => s.key === 'inject' ? { ...s, tests: [1, 2, 3, 5] } : { ...s, at: 0 });
 /** The missed-schedule drill: this workflow is due MISSED_DUE_MIN minutes into the window and nothing schedules it. */
 export const MISSED_TARGET = 'missed-schedule-target.yml';
 export const MISSED_DUE_MIN = 30;
@@ -69,6 +73,8 @@ const MAX_WINDOW_H = 26;
 
 export interface AutonomyWindow {
   id: string; start_at: string; state: 'scheduled' | 'running' | 'done'; created_at: string; closed_at?: string; close_reason?: string;
+  /** Graded tests in this window (all seven for the endurance test) and the pace: 'fast' compresses every interval 4x. */
+  tests?: number[]; pace?: Pace; prev_start?: string;
   steps: Record<string, { dispatched_at?: string; result?: string; held_since?: string; due_at?: string }>;
   missed?: { due_at: string; detected_at?: string; last_run_before?: string | null; result?: string };
 }
@@ -76,25 +82,64 @@ export async function autonomyWindow(store: Store): Promise<AutonomyWindow | nul
   try { return JSON.parse((await store.getSystem(WINDOW_KEY)) ?? 'null'); } catch { return null; }
 }
 /** Schedules a window. Refused while one is open or if one started less than 20 hours ago (bounded use of minutes). */
-export async function scheduleAutonomy(store: Store, startAt?: string) {
+export const ALL_TESTS = [1, 2, 3, 4, 5, 6, 7];
+/** standard: the real-time two-hour endurance schedule (final certification). fast: every interval compressed 4x.
+ *  event: functional verification. Every independent step starts at once and each dependent step starts when the
+ *  one it needs has finished (the inject job starts the kernel run itself once its faults exist). The missed-job
+ *  drill runs on a virtual clock: the target counts as due at the window start, so the real detection logic is
+ *  checked without waiting 30 minutes. Executions, model calls, checks and grading are the same in every pace. */
+export type Pace = 'standard' | 'fast' | 'event';
+const PACES: Pace[] = ['standard', 'fast', 'event'];
+const isFull = (w: AutonomyWindow) => (w.pace ?? 'standard') === 'standard' && (w.tests ?? ALL_TESTS).length === ALL_TESTS.length;
+/** Schedules a window. One open window at a time; a full two-hour endurance window at most once per 20 hours;
+ *  targeted or fast windows (the incremental stages before it) at most 6 per day. */
+export async function scheduleAutonomy(store: Store, startAt?: string, opts: { tests?: number[]; pace?: Pace } = {}) {
   const cur = await autonomyWindow(store);
   if (cur && cur.state !== 'done') return { ok: false, reason: `a test window is already ${cur.state}`, window: cur };
-  if (cur && !/^aborted/.test(cur.close_reason ?? '') && Date.now() - Date.parse(cur.start_at) < 20 * 3600_000) return { ok: false, reason: 'a test window started less than 20 hours ago', window: cur };
+  const tests = [...new Set((opts.tests ?? ALL_TESTS).filter(t => ALL_TESTS.includes(t)))].sort();
+  if (!tests.length) return { ok: false, reason: 'no valid test selected (1 to 7)' };
+  const pace: Pace = PACES.includes(opts.pace as Pace) ? opts.pace! : 'standard';
+  const w: AutonomyWindow = { id: uid('auto'), start_at: '', state: 'scheduled', created_at: now(), steps: {}, tests, pace, prev_start: cur?.start_at };
+  const recent = (JSON.parse((await store.getSystem('autonomy:history')) ?? '[]') as { at: string; full: boolean; aborted?: boolean }[]).filter(h => Date.now() - Date.parse(h.at) < 24 * 3600_000);
+  if (isFull(w) && recent.some(h => h.full && !h.aborted && Date.now() - Date.parse(h.at) < 20 * 3600_000)) return { ok: false, reason: 'a full endurance window started less than 20 hours ago', window: cur };
+  if (!isFull(w) && recent.filter(h => !h.full && !h.aborted).length >= 6) return { ok: false, reason: 'six targeted windows already today', window: cur };
   const t = startAt ? Date.parse(startAt) : Date.now();
   if (!Number.isFinite(t) || t < Date.now() - 5 * 60_000 || t > Date.now() + 48 * 3600_000) return { ok: false, reason: 'start_at must be within the next 48 hours' };
-  const w: AutonomyWindow = { id: uid('auto'), start_at: new Date(t).toISOString(), state: 'scheduled', created_at: now(), steps: {} };
+  w.start_at = new Date(t).toISOString();
   await store.setSystem(WINDOW_KEY, JSON.stringify(w));
-  await store.insert('audit', { id: uid('aud'), actor: 'kernel', action: 'autonomy test scheduled', target: w.id, detail: { start_at: w.start_at }, created_at: now() } as any);
+  await store.setSystem('autonomy:history', JSON.stringify([...recent, { at: w.start_at, full: isFull(w) }].slice(-20)));
+  await store.insert('audit', { id: uid('aud'), actor: 'kernel', action: 'autonomy test scheduled', target: w.id, detail: { start_at: w.start_at, tests, pace }, created_at: now() } as any);
   return { ok: true, window: w };
 }
 export async function closeAutonomy(store: Store, reason: string) {
   const w = await autonomyWindow(store); if (!w || w.state === 'done') return { ok: true, window: w };
   w.state = 'done'; w.closed_at = now(); w.close_reason = reason.slice(0, 200);
   await store.setSystem(WINDOW_KEY, JSON.stringify(w));
+  if (/^aborted/.test(w.close_reason)) {   // an aborted window (harness fault) does not use up the day's allowance
+    const h = JSON.parse((await store.getSystem('autonomy:history')) ?? '[]') as { at: string; aborted?: boolean }[];
+    await store.setSystem('autonomy:history', JSON.stringify(h.map(x => x.at === w.start_at ? { ...x, aborted: true } : x)));
+  }
   await store.insert('audit', { id: uid('aud'), actor: 'heartbeat', action: 'autonomy test closed: normal scheduling restored', target: w.id, detail: { reason }, created_at: now() } as any);
   return { ok: true, window: w };
 }
+/** Checkpoints: the latest graded result of each test, with the commit it was graded on. The report writes them;
+ *  the next targeted run reuses a pass only while none of that test's dependencies changed since (test-deps.json),
+ *  and reruns every failed, missing or invalidated test. Only the grader's results are stored, never a claim. */
+export interface TestResult { pass: boolean; at: string; sha: string; window: string; url: string; pace: Pace; assisted: boolean; summary: string }
+export async function recordAutonomyResults(store: Store, body: any) {
+  const w = await autonomyWindow(store);
+  if (!w || body.window !== w.id || !/^[0-9a-f]{40}$/.test(String(body.sha ?? ''))) return { ok: false, reason: 'results must name the current window and a full commit sha' };
+  const cur = JSON.parse((await store.getSystem('autonomy:results')) ?? '{}') as Record<string, TestResult>;
+  for (const r of (Array.isArray(body.results) ? body.results : []).slice(0, 7)) {
+    const n = Number(r.n); if (!(w.tests ?? ALL_TESTS).includes(n)) continue;   // only tests this window actually ran
+    cur[n] = { pass: r.pass === true && body.assisted !== true, at: now(), sha: body.sha, window: w.id, url: String(body.url ?? '').slice(0, 300), pace: w.pace ?? 'standard', assisted: body.assisted === true, summary: String(r.summary ?? '').slice(0, 400) };
+  }
+  await store.setSystem('autonomy:results', JSON.stringify(cur));
+  return { ok: true, results: cur };
+}
 export const autonomyActive = (w: AutonomyWindow | null) => !!w && w.state !== 'done' && Date.now() >= Date.parse(w.start_at) - 15 * 60_000;
+/** Minutes between alarms: 3 while a fast window is open, otherwise the normal 15 (event pace needs no ticks). */
+export async function alarmMinutes(store: Store) { const w = await autonomyWindow(store); return autonomyActive(w) && w!.pace === 'fast' ? 3 : 15; }
 
 async function aiCoolingDown(store: Store) {
   const v = await store.getSystem('cooldown:family:workers-ai');
@@ -114,23 +159,25 @@ async function autonomyTick(store: Store, dispatch: (file: string, inputs?: Reco
   // AI steps wait only when no approved provider can do research and code work right now (never a paid one).
   const cooling = aiReady ? !(await aiReady()) : await aiCoolingDown(store);
   const iso = (m: number) => new Date(start + m * 60_000).toISOString();
-  for (const s of AUTONOMY_PLAN) {
-    const st = (w.steps[s.key] ??= { due_at: iso(s.at) });
-    if (st.dispatched_at || mins < s.at) continue;
+  const k = w.pace === 'event' ? 0 : w.pace === 'fast' ? 0.25 : 1, tests = w.tests ?? ALL_TESTS;
+  const plan = (w.pace === 'event' ? EVENT_PLAN : AUTONOMY_PLAN).filter(x => x.key === 'report' || x.tests.some(t => tests.includes(t)));
+  for (const s of plan) {
+    const st = (w.steps[s.key] ??= { due_at: iso(s.at * k) });
+    if (st.dispatched_at || mins < s.at * k) continue;
     if (s.key === 'report') {
       // The report waits until every other step has started and the last AI step has had 45 minutes to finish.
-      const others = AUTONOMY_PLAN.filter(x => x.key !== 'report');
+      const others = plan.filter(x => x.key !== 'report');
       if (others.some(x => !w.steps[x.key]?.dispatched_at)) { st.held_since ??= now(); continue; }
-      const lastAi = Math.max(...others.filter(x => x.ai).map(x => Date.parse(w.steps[x.key].dispatched_at!)));
-      if (Date.now() - lastAi < 45 * 60_000) continue;
+      const lastAi = Math.max(0, ...others.filter(x => x.ai).map(x => Date.parse(w.steps[x.key].dispatched_at!)));
+      if (Date.now() - lastAi < 45 * k * 60_000) continue;   // the report also waits for running jobs itself (event pace: only that)
     } else if (s.ai && cooling) { st.held_since ??= now(); st.result = 'held: no free AI allowance left for this work, waits for the reset'; continue; }
-    const code = await dispatch(s.file, s.inputs);
+    const code = await dispatch(s.file, s.key === 'inject' ? { ...s.inputs, tests: tests.join(','), pace: w.pace ?? 'standard' } : s.inputs);
     st.dispatched_at = now(); st.result = code === 204 ? 'dispatched' : `dispatch refused (${code})`;
     await store.insert('audit', { id: uid('aud'), actor: 'heartbeat', action: `autonomy test step ${s.key}: ${st.result}`, target: s.file, detail: { window: w.id, inputs: s.inputs ?? {} }, created_at: now() } as any);
   }
   // Missed-schedule drill: the target was due at MISSED_DUE_MIN; if no run started after that, it was missed.
-  w.missed ??= { due_at: iso(MISSED_DUE_MIN) };
-  if (!w.missed.detected_at && mins >= MISSED_DUE_MIN + 5) {
+  if (tests.includes(7)) w.missed ??= { due_at: iso(MISSED_DUE_MIN * k) };
+  if (w.missed && !w.missed.detected_at && mins >= (MISSED_DUE_MIN + 5) * k) {
     const last = await lastRun(MISSED_TARGET);
     if (!last || Date.parse(last) < Date.parse(w.missed.due_at)) {
       const code = await dispatch(MISSED_TARGET, { reason: `missed: due ${w.missed.due_at}, last run ${last ?? 'never'}` });
