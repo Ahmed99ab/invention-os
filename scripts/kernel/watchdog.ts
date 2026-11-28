@@ -1,0 +1,256 @@
+// Evolution Kernel watchdog. Runs on GitHub's schedule (kernel.yml), independent of the engine, the owner's
+// computer and Claude Code. Each run:
+//   1. measures GitHub Actions usage from the run records and records the budget state
+//   2. inspects every workflow's latest runs: failed, stuck, or overdue
+//   3. inspects the engine: reachable, scheduler heartbeat, failed events, stalled experiments
+//   4. applies the fixed repair playbook within the bounds the engine's incident record allows
+//   5. turns code faults it cannot repair by playbook into patch requests (written by the engine's Engineer,
+//      tested later in a job with no secrets, published only if the guard and the tests pass)
+//   6. once a day (or on request): the whole-system weakness finder, with external benchmarking, and one
+//      development patch for the top patchable weakness
+// It writes kernel-report.json and patch.json (if any) for the next jobs. It never pushes code.
+import { execSync } from 'node:child_process';
+import { writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { LIMITS } from '../../src/kernel/constitution.js';
+import { classifyCi } from './ci-taxonomy.js';
+
+const GH = process.env.GITHUB_API_URL ?? 'https://api.github.com', REPO = process.env.GITHUB_REPOSITORY!, GHT = process.env.GITHUB_TOKEN!;
+const ENGINE = process.env.ENGINE_URL!, ET = process.env.ENGINE_TOKEN!;
+const MODE = (process.env.KERNEL_MODE ?? 'watch').split(',');
+const SELF = new Set(['kernel.yml', 'kernel-drill.yml']);
+const report: any = { started_at: new Date().toISOString(), mode: MODE, budget: null, checks: [], repairs: [], escalations: [], patch_requests: [], weaknesses: null, errors: [] };
+const log = (...a: unknown[]) => console.log(...a);
+
+async function gh(path: string, init: RequestInit = {}): Promise<any> {
+  const r = await fetch(path.startsWith('http') ? path : `${GH}/repos/${REPO}${path}`, { ...init, headers: { authorization: `Bearer ${GHT}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'invention-os-kernel', ...(init.headers ?? {}) } });
+  if (r.status === 204) return {};
+  const t = await r.text();
+  if (!r.ok) throw new Error(`GitHub ${init.method ?? 'GET'} ${path}: ${r.status} ${t.slice(0, 200)}`);
+  try { return JSON.parse(t); } catch { return t; }
+}
+const engineHeaders = () => ({ authorization: `Bearer ${ET}`, 'content-type': 'application/json', 'user-agent': 'invention-os-kernel',
+  ...(process.env.CF_ACCESS_CLIENT_ID ? { 'CF-Access-Client-Id': process.env.CF_ACCESS_CLIENT_ID, 'CF-Access-Client-Secret': process.env.CF_ACCESS_CLIENT_SECRET ?? '' } : {}) });
+async function engine(path: string, body?: unknown): Promise<any> {
+  const r = await fetch(`${ENGINE}${path}`, body === undefined ? { headers: engineHeaders() } : { method: 'POST', headers: engineHeaders(), body: JSON.stringify(body) });
+  const j: any = await r.json().catch(() => ({ error: `non-JSON reply ${r.status}` }));
+  if (!r.ok || j?.error) throw new Error(`engine ${path}: ${r.status} ${JSON.stringify(j).slice(0, 300)}`);
+  return j;
+}
+async function incident(signature: string, source: string, category: string, outcome: string, action?: string, detail?: Record<string, unknown>) {
+  try { return await engine('/api/kernel/incidents', { signature, source, category, outcome, action, detail }); }
+  catch (e) { report.errors.push(`incident record failed: ${(e as Error).message}`); return { may_repair: false, status: 'unrecorded' }; }
+}
+
+// ---------------------------------------------------------------- 1. budget, measured from the run records
+async function budget() {
+  const start = new Date(); start.setUTCDate(1); start.setUTCHours(0, 0, 0, 0);
+  let minutes = 0, runs = 0, page = 1;
+  for (;;) {
+    const r = await gh(`/actions/runs?created=>=${start.toISOString().slice(0, 10)}&per_page=100&page=${page}`);
+    for (const w of r.workflow_runs ?? []) {
+      if (!w.run_started_at) continue;
+      const end = w.status === 'completed' ? Date.parse(w.updated_at) : Date.now();
+      minutes += Math.max(1, Math.ceil((end - Date.parse(w.run_started_at)) / 60000));   // GitHub rounds each job up to a minute
+      runs++;
+    }
+    if ((r.workflow_runs ?? []).length < 100 || page >= 20) break;
+    page++;
+  }
+  const day = new Date().getUTCDate(), days = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + 1, 0)).getUTCDate();
+  const projected = Math.round(minutes / Math.max(1, day - 1 + new Date().getUTCHours() / 24) * days);
+  const fraction = minutes / LIMITS.actionsMinutesPerMonth;
+  const level = fraction >= LIMITS.stopAt ? 'stop' : fraction >= LIMITS.throttleAt || projected >= LIMITS.actionsMinutesPerMonth ? 'throttle' : 'normal';
+  report.budget = { month_start: start.toISOString(), runs, minutes_used_estimate: minutes, limit: LIMITS.actionsMinutesPerMonth, fraction: +fraction.toFixed(3), projected_month: projected, level,
+    note: 'Estimated from run durations, each rounded up to a minute (GitHub bills per job, so the estimate is conservative for one-job workflows). Cloudflare free plan and GitHub without a payment method stop at limits instead of charging.' };
+  try { await engine('/api/kernel/budget', report.budget); } catch (e) { report.errors.push((e as Error).message); }
+  log('budget', report.budget);
+}
+
+// ---------------------------------------------------------------- 2. workflows
+async function workflows(codeFaults: any[]) {
+  const wfs = (await gh('/actions/workflows')).workflows.filter((w: any) => w.state === 'active');
+  for (const w of wfs) {
+    const file = w.path.split('/').pop();
+    if (SELF.has(file)) continue;
+    const branchFilter = MODE.includes('drill') ? '' : '&branch=main';
+    const runs = (await gh(`/actions/workflows/${w.id}/runs?per_page=5${branchFilter}`)).workflow_runs ?? [];
+    const latest = runs.find((r: any) => r.status === 'completed') ?? null;
+    const active = runs.find((r: any) => r.status !== 'completed');
+    // Stuck: running far longer than any of our jobs may (150 minutes plus margin).
+    if (active && Date.now() - Date.parse(active.run_started_at ?? active.created_at) > 190 * 60000) {
+      const sig = `${file}|stuck`;
+      const inc = await incident(sig, file, 'resource.stuck', 'seen', 'cancel', { run: active.html_url });
+      if (inc.may_repair) { await gh(`/actions/runs/${active.id}/cancel`, { method: 'POST' }); await incident(sig, file, 'resource.stuck', 'repaired', 'cancelled the stuck run', { run: active.html_url }); report.repairs.push({ workflow: file, action: 'cancelled stuck run', run: active.html_url }); }
+      else report.escalations.push({ workflow: file, signature: sig, status: inc.status });
+    }
+    report.checks.push({ workflow: file, latest: latest ? { conclusion: latest.conclusion, at: latest.updated_at, branch: latest.head_branch, attempt: latest.run_attempt, url: latest.html_url } : null });
+    if (!latest) continue;
+    if (latest.conclusion === 'success') {
+      // A success closes any open incident of this workflow.
+      try {
+        const open = (await engine('/api/kernel/incidents')).filter((i: any) => i.source === file && ['open', 'repairing'].includes(i.status));
+        for (const i of open) { await incident(i.signature, file, i.category, 'resolved', 'next run succeeded', { run: latest.html_url }); report.repairs.push({ workflow: file, action: 'confirmed recovered', run: latest.html_url }); }
+      } catch (e) { report.errors.push((e as Error).message); }
+      continue;
+    }
+    if (!['failure', 'timed_out'].includes(latest.conclusion)) continue;
+    if (Date.now() - Date.parse(latest.updated_at) > 3 * 86400_000) continue;   // old news; a newer run will tell
+    const jobs = (await gh(`/actions/runs/${latest.id}/jobs`)).jobs ?? [];
+    const failedJob = jobs.find((j: any) => j.conclusion === 'failure' || j.conclusion === 'timed_out');
+    let logText = '';
+    if (failedJob) { try { logText = String(await gh(`/actions/jobs/${failedJob.id}/logs`)); } catch (e) { logText = `could not read log: ${(e as Error).message}`; } }
+    const c = classifyCi(logText, latest.conclusion);
+    const sig = `${file}|${latest.head_branch}|${c.category}|${c.signature}`;
+    const inc = await incident(sig, file, c.category, 'seen', undefined, { run: latest.html_url, error: c.excerpt });
+    const entry = { workflow: file, branch: latest.head_branch, run: latest.html_url, category: c.category, signature: c.signature, incident: inc.status };
+    if (!inc.may_repair) { report.escalations.push(entry); continue; }
+    if (c.repair === 'rerun' && latest.run_attempt < 3) {
+      await gh(`/actions/runs/${latest.id}/rerun-failed-jobs`, { method: 'POST' });
+      await incident(sig, file, c.category, 'repaired', `re-ran failed jobs (attempt ${latest.run_attempt + 1})`, { run: latest.html_url });
+      report.repairs.push({ ...entry, action: `re-ran failed jobs (attempt ${latest.run_attempt + 1})` });
+    } else if (c.repair === 'code') {
+      codeFaults.push({ ...entry, log: c.excerpt, files: c.files, sha: latest.head_sha, regression: await regression(w.id, latest) });
+    } else {
+      await incident(sig, file, c.category, 'failed', 'no safe automatic repair; escalated', { run: latest.html_url });
+      report.escalations.push({ ...entry, reason: c.repair === 'escalate' ? c.reason : 'retries used up' });
+    }
+  }
+}
+
+// What changed since this workflow last passed on main: the most informative diagnosis of a regression.
+async function regression(workflowId: number, failing: any) {
+  try {
+    const green = ((await gh(`/actions/workflows/${workflowId}/runs?branch=main&status=success&per_page=1`)).workflow_runs ?? [])[0];
+    if (!green || green.head_sha === failing.head_sha) return null;
+    const sh = (c: string) => execSync(c, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    sh(`git fetch --no-tags --quiet origin ${green.head_sha} ${failing.head_sha}`);
+    const files = sh(`git diff --name-only ${green.head_sha} ${failing.head_sha}`).split('\n').filter(Boolean);
+    const diff = sh(`git diff --unified=3 ${green.head_sha} ${failing.head_sha} -- ${files.filter(f => !f.startsWith('.github/')).slice(0, 8).join(' ')}`).slice(0, 8000);
+    return { last_green: green.head_sha, last_green_run: green.html_url, changed_files: files, diff };
+  } catch (e) { report.errors.push(`regression diff: ${(e as Error).message.slice(0, 200)}`); return null; }
+}
+
+// ---------------------------------------------------------------- 3. engine
+async function engineChecks() {
+  let state = null;
+  for (let i = 0; i < 3 && !state; i++) { try { state = await engine('/api/kernel/context'); } catch (e) { if (i === 2) report.errors.push((e as Error).message); else await new Promise(r => setTimeout(r, 5000)); } }
+  if (!state) {
+    const sig = 'engine|unreachable';
+    const inc = await incident(sig, 'engine', 'resource.unreachable', 'seen');
+    if (inc.may_repair) {
+      await gh('/actions/workflows/deploy.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main' }) });
+      report.repairs.push({ engine: 'unreachable', action: 'redeploy dispatched' });
+    } else report.escalations.push({ engine: 'unreachable', signature: sig });
+    return;
+  }
+  report.checks.push({ engine: 'reachable', events: state.events, stale_experiments: state.stale_running_experiments.length });
+  // Scheduler heartbeat. Reading /api/ticker re-arms the alarm if it is missing (the playbook repair).
+  const t = await engine('/api/ticker');
+  const lag = t.last_run ? (Date.now() - Date.parse(t.last_run)) / 60000 : Infinity;
+  report.checks.push({ scheduler: t.scheduler, last_run: t.last_run, next_run: t.next_run, lag_minutes: Math.round(lag) });
+  if (lag > 45) {
+    const inc = await incident('engine|scheduler-stalled', 'engine', 'resource.stalled', 'seen', undefined, { last_run: t.last_run });
+    if (inc.may_repair) { await incident('engine|scheduler-stalled', 'engine', 'resource.stalled', 'repaired', 're-armed the scheduler alarm', { next_run: t.next_run }); report.repairs.push({ engine: 'scheduler stalled', action: 're-armed', next_run: t.next_run }); }
+    else report.escalations.push({ engine: 'scheduler stalled' });
+  } else await incident('engine|scheduler-stalled', 'engine', 'resource.stalled', 'resolved').catch(() => {});
+  // Failed events: requeue once (the engine refuses a second retry of the same event).
+  const failed = (state.events ?? []).filter((e: any) => e.status === 'failed').reduce((n: number, e: any) => n + e.n, 0);
+  if (failed) {
+    const inc = await incident('engine|failed-events', 'engine', 'implementation.crash', 'seen', undefined, { failed });
+    if (inc.may_repair) {
+      const r = await engine('/api/kernel/requeue', { limit: 5 });
+      await incident('engine|failed-events', 'engine', 'implementation.crash', 'repaired', `requeued ${r.requeued}, processed ${r.processed}`, r);
+      report.repairs.push({ engine: `${failed} failed events`, action: `requeued ${r.requeued}, processed ${r.processed}`, events: r.events });
+    } else report.escalations.push({ engine: `${failed} failed events` });
+  } else await incident('engine|failed-events', 'engine', 'implementation.crash', 'resolved');
+  if (state.stale_running_experiments.length) {
+    const inc = await incident('engine|stalled-experiments', 'engine', 'resource.stalled', 'seen', undefined, { ids: state.stale_running_experiments.map((e: any) => e.id) });
+    if (inc.may_repair && report.budget?.level === 'normal') {
+      await gh('/actions/workflows/compute-lab.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { plan: '0' } }) });
+      await incident('engine|stalled-experiments', 'engine', 'resource.stalled', 'repaired', 'dispatched the compute lab to resume them');
+      report.repairs.push({ engine: `${state.stale_running_experiments.length} stalled experiments`, action: 'compute lab dispatched' });
+    }
+  }
+  return state;
+}
+
+// ---------------------------------------------------------------- 5. patch requests
+const tree = () => execSync('git ls-files', { encoding: 'utf8' }).split('\n').filter(Boolean);
+// File contents at the commit the patch will be based on (the failing commit for a repair, main otherwise).
+function readFiles(paths: string[], ref?: string) {
+  const at = (p: string) => { try { return ref ? execSync(`git show ${ref}:${p}`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 4e6 }) : existsSync(p) ? readFileSync(p, 'utf8') : null; } catch { return null; } };
+  return [...new Set(paths)].map(p => ({ path: p, content: at(p) })).filter((f): f is { path: string; content: string } => f.content !== null).slice(0, 6).map(f => ({ ...f, content: f.content.slice(0, 20000) }));
+}
+async function requestPatch(kind: 'repair' | 'development', goal: string, diagnosis: string, evidence: string, files: string[], meta: Record<string, unknown>) {
+  if (report.patch_requests.length >= 1) return;   // one patch per run; LIMITS.patchesPerDay is enforced by the schedule and the engine's daily call cap
+  try {
+    const p = await engine('/api/kernel/patch', { kind, goal, diagnosis, evidence, files: readFiles(files, meta.sha as string | undefined), tree: tree() });
+    report.patch_requests.push({ kind, goal, ok: p.ok, reason: p.reason, refused: p.refused, summary: p.summary, test: p.test, files: (p.files ?? []).map((f: any) => f.path) });
+    if (p.ok) writeFileSync('patch.json', JSON.stringify({ kind, goal, diagnosis, ...p, ...meta }, null, 1));
+  } catch (e) { report.errors.push(`patch request failed: ${(e as Error).message}`); }
+}
+
+// ---------------------------------------------------------------- 6. weakness finder and global benchmarking
+async function external() {
+  // Public, licence-respecting metadata only (names, descriptions, licences, activity): no code is copied.
+  const topics = ['autonomous research agent', 'ai scientist automated discovery', 'automated machine learning experiment tracking', 'llm agent self-improving', 'animal re-identification'];
+  const out: any[] = [];
+  for (const q of topics) {
+    try {
+      const r = await gh(`${GH}/search/repositories?q=${encodeURIComponent(q)}&sort=stars&per_page=4`);
+      for (const it of r.items ?? []) out.push({ topic: q, repo: it.full_name, url: it.html_url, stars: it.stargazers_count, license: it.license?.spdx_id ?? null, pushed_at: it.pushed_at, description: String(it.description ?? '').slice(0, 200) });
+    } catch (e) { report.errors.push(`benchmark search ${q}: ${(e as Error).message}`); }
+  }
+  return out;
+}
+function codeMetrics() {
+  const files = tree();
+  const ts = files.filter(f => f.endsWith('.ts') && f.startsWith('src/'));
+  const big = ts.map(f => ({ f, lines: readFileSync(f, 'utf8').split('\n').length })).sort((a, b) => b.lines - a.lines).slice(0, 8);
+  const tests = files.filter(f => f.startsWith('test/')).map(f => (readFileSync(f, 'utf8').match(/^test\(/gm) ?? []).length).reduce((a, b) => a + b, 0);
+  const todo = execSync(`git grep -n -I -E "TODO|FIXME|XXX" -- src scripts lab || true`, { encoding: 'utf8' }).split('\n').filter(Boolean).slice(0, 15);
+  return { source_files: ts.length, largest_files: big, test_cases: tests, todo_markers: todo, workflows: files.filter(f => f.startsWith('.github/workflows/')).length, dashboard_kb: existsSync('dashboard/index.src.html') ? Math.round(readFileSync('dashboard/index.src.html', 'utf8').length / 1024) : null };
+}
+async function weaknesses() {
+  const ext = await external();
+  const code = codeMetrics();
+  report.external_benchmark = ext;
+  try {
+    const w = await engine('/api/kernel/weaknesses', { external: ext, code });
+    report.weaknesses = w;
+    log('weaknesses', JSON.stringify(w).slice(0, 1500));
+    const pick = (w.proposals ?? []).find((p: any) => p.patchable && p.outcome !== 'rejected' && p.outcome !== 'dropped' && (p.files ?? []).length);
+    if (pick) await requestPatch('development', pick.title, `Weakness found by the kernel's self-assessment (${pick.category}). Measurable check: ${pick.check}`, '', pick.files, { proposal_id: pick.id, base: 'main' });
+  } catch (e) { report.errors.push(`weakness finder: ${(e as Error).message}`); }
+}
+
+// ---------------------------------------------------------------- run
+const codeFaults: any[] = [];
+try { await budget(); } catch (e) { report.errors.push(`budget: ${(e as Error).message}`); }
+if (report.budget?.level === 'stop') { log('Budget at its stop line: only monitoring runs; no repairs that start new jobs.'); }
+try { await workflows(codeFaults); } catch (e) { report.errors.push(`workflows: ${(e as Error).message}`); }
+try { await engineChecks(); } catch (e) { report.errors.push(`engine: ${(e as Error).message}`); }
+if (report.budget?.level !== 'stop') {
+  for (const f of codeFaults.slice(0, 1)) {
+    const changed = (f.regression?.changed_files ?? []).filter((p: string) => /^(src|lab|scripts|test)\//.test(p));
+    const evidence = `${f.log}\n\n${f.regression ? `CHANGES SINCE THE LAST PASSING RUN ON MAIN (${f.regression.last_green_run}):\n${f.regression.diff}` : 'No earlier passing run to compare with.'}`;
+    await requestPatch('repair', `Make the failing "${f.workflow}" run on branch ${f.branch} pass by fixing the cause in the source code. Do not edit or weaken tests.`, `${f.category}: ${f.signature}`, evidence, [...changed, ...f.files], { incident_signature: `${f.workflow}|${f.branch}|${f.category}|${f.signature}`, base: f.branch, failing_run: f.run, sha: f.sha });
+  }
+  if (MODE.includes('evolve') && !existsSync('patch.json')) await weaknesses();
+}
+// Escalation: one open GitHub issue collects everything the kernel will not repair on its own.
+if (report.escalations.length) {
+  try {
+    const body = `The Evolution Kernel stopped repairing these and needs you:\n\n${report.escalations.map((e: any) => `- ${e.workflow ?? e.engine}: ${e.category ?? ''} ${e.signature ?? ''} ${e.reason ?? ''} ${e.run ?? ''}`).join('\n')}\n\nRun: ${process.env.RUN_URL ?? ''}`;
+    const open = (await gh(`/issues?state=open&labels=kernel-escalation`)) as any[];
+    if (open.length) await gh(`/issues/${open[0].number}/comments`, { method: 'POST', body: JSON.stringify({ body }) });
+    else await gh('/issues', { method: 'POST', body: JSON.stringify({ title: 'Evolution Kernel needs you', body, labels: ['kernel-escalation'] }) });
+  } catch (e) { report.errors.push(`escalation issue: ${(e as Error).message}`); }
+}
+report.finished_at = new Date().toISOString();
+writeFileSync('kernel-report.json', JSON.stringify(report, null, 1));
+const md = [`## Evolution Kernel ${report.finished_at}`, `Budget: ${report.budget ? `${report.budget.minutes_used_estimate}/${report.budget.limit} min (${Math.round(report.budget.fraction * 100)}%), projected ${report.budget.projected_month}, level ${report.budget.level}` : 'unknown'}`,
+  `### Repairs (${report.repairs.length})`, ...report.repairs.map((r: any) => `- ${JSON.stringify(r)}`), `### Escalations (${report.escalations.length})`, ...report.escalations.map((r: any) => `- ${JSON.stringify(r)}`),
+  `### Patch requests`, ...report.patch_requests.map((r: any) => `- ${JSON.stringify(r)}`), `### Weaknesses`, ...((report.weaknesses?.proposals ?? []).map((p: any) => `- [${p.category}] ${p.title} → ${p.outcome}`)), `### Errors`, ...report.errors.map((e: string) => `- ${e}`)].join('\n');
+if (process.env.GITHUB_STEP_SUMMARY) writeFileSync(process.env.GITHUB_STEP_SUMMARY, md + '\n', { flag: 'a' });
+log(md);

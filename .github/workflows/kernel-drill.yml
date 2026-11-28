@@ -1,0 +1,97 @@
+name: Kernel drill
+# Acceptance test of the Evolution Kernel, with nobody watching: it injects three controlled failures and then
+# lets the kernel find and handle them on its own, exactly as a scheduled run would.
+#   1. a transient CI failure (Drill target fails once with ECONNRESET)        -> expected: re-run, recovered
+#   2. a failed engine event                                                    -> expected: requeued, processed
+#   3. a real code regression on a throw-away branch drill/broken-<run>         -> expected: diagnosed from the
+#      log and the diff since the last green run, patch written by the Engineer, guard passed, tests failed
+#      before and passed after in a job with no secrets, pull request opened against the drill branch
+# The drill only grades; the kernel run does the work. The report is posted as an issue labelled kernel-drill.
+on:
+  schedule:
+    - cron: '17 5 * * 0'   # weekly, Sunday
+  workflow_dispatch: {}
+permissions: { contents: read }
+concurrency: { group: kernel-drill, cancel-in-progress: false }
+jobs:
+  drill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions: { contents: write, actions: write, issues: write, pull-requests: read }
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_NEW || secrets.CLOUDFLARE_API_TOKEN }}
+      R: ${{ github.repository }}
+      DRILL_BRANCH: drill/broken-${{ github.run_id }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Budget check
+        run: |
+          start=$(date -u +%Y-%m-01)
+          m=$(gh api "repos/$R/actions/runs?created=>=$start&per_page=100" --paginate -q '.workflow_runs[] | select(.run_started_at != null) | (((.updated_at|fromdateiso8601) - (.run_started_at|fromdateiso8601))/60 | ceil | if . < 1 then 1 else . end)' | awk '{s+=$1} END {print s+0}')
+          echo "Actions minutes this month (estimate): $m of 2000"
+          if [ "$m" -ge 1500 ]; then echo "Budget at its throttle line: drill skipped."; echo "skip=1" >> "$GITHUB_ENV"; fi
+      - name: Inject 1 - transient CI failure
+        if: env.skip != '1'
+        run: |
+          gh api -X POST "repos/$R/actions/workflows/drill-target.yml/dispatches" -f ref=main
+          echo "INJECTED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+      - name: Inject 2 - failed engine event
+        if: env.skip != '1'
+        env: { ADMIN_TOKEN: '${{ secrets.ADMIN_TOKEN }}' }
+        run: |
+          . scripts/machine-auth.sh kernel
+          curl -fsS -X POST "$ENGINE_URL/api/kernel/drill" -H "authorization: Bearer $ENGINE_TOKEN" -H "content-type: application/json" \
+            -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" -d '{"kind":"failed_event"}' | tee inject2.json
+          bash scripts/machine-auth.sh cleanup
+      - name: Inject 3 - code regression on a throw-away branch
+        if: env.skip != '1'
+        run: |
+          git checkout -b "$DRILL_BRANCH"
+          # A realistic regression: Arabic normalisation stops unifying ta marbuta (ة) with ha (ه).
+          sed -i "s/\.replace(\/ة\/g, 'ه')//" src/util.ts
+          git diff --stat | grep -q util.ts
+          git -c user.name=kernel-drill -c user.email=drill@invention-os.invalid commit -qam "drill: injected regression in Arabic normalisation"
+          git push -q origin "HEAD:refs/heads/$DRILL_BRANCH"
+          gh api -X POST "repos/$R/actions/workflows/test.yml/dispatches" -f ref="$DRILL_BRANCH"
+      - name: Wait for the injected failures to land
+        if: env.skip != '1'
+        run: |
+          for i in $(seq 1 40); do
+            t=$(gh api "repos/$R/actions/workflows/test.yml/runs?branch=$DRILL_BRANCH&per_page=1" -q '.workflow_runs[0].status // "none"')
+            d=$(gh api "repos/$R/actions/workflows/drill-target.yml/runs?per_page=1&created=>=$INJECTED_AT" -q '.workflow_runs[0].status // "none"')
+            echo "test on drill branch: $t, drill target: $d"
+            [ "$t" = completed ] && [ "$d" = completed ] && break
+            sleep 30
+          done
+      - name: Hand over to the kernel (a normal kernel run, in drill mode)
+        if: env.skip != '1'
+        run: |
+          before=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          gh api -X POST "repos/$R/actions/workflows/kernel.yml/dispatches" -f ref=main -f "inputs[mode]=watch,drill"
+          sleep 20
+          id=""
+          for i in $(seq 1 10); do id=$(gh api "repos/$R/actions/workflows/kernel.yml/runs?event=workflow_dispatch&created=>=$before&per_page=1" -q '.workflow_runs[0].id // empty'); [ -n "$id" ] && break; sleep 15; done
+          echo "KERNEL_RUN=$id" >> "$GITHUB_ENV"
+          for i in $(seq 1 100); do s=$(gh api "repos/$R/actions/runs/$id" -q .status); [ "$s" = completed ] && break; sleep 30; done
+          # Let the re-run the kernel started finish.
+          for i in $(seq 1 20); do s=$(gh api "repos/$R/actions/workflows/drill-target.yml/runs?per_page=1&created=>=$INJECTED_AT" -q '.workflow_runs[0].status'); [ "$s" = completed ] && break; sleep 15; done
+      - name: Grade and report
+        if: always() && env.skip != '1'
+        env: { ADMIN_TOKEN: '${{ secrets.ADMIN_TOKEN }}' }
+        run: |
+          . scripts/machine-auth.sh kernel
+          node scripts/kernel/drill-report.mjs > drill-report.md || true
+          bash scripts/machine-auth.sh cleanup
+          cat drill-report.md >> "$GITHUB_STEP_SUMMARY"
+          gh label create kernel-drill -R "$R" --color 5319e7 --description "Evolution Kernel drill reports" 2>/dev/null || true
+          gh issue create -R "$R" --title "Kernel drill $(date -u +%Y-%m-%d): $(head -1 drill-report.md | sed 's/^# //')" --label kernel-drill --body-file drill-report.md
+          # Old drill branches (more than 14 days) are removed; this one stays for the owner to inspect.
+          for b in $(gh api "repos/$R/branches?per_page=100" -q '.[].name' | grep '^drill/broken-' || true); do
+            [ "$b" = "$DRILL_BRANCH" ] && continue
+            c=$(gh api "repos/$R/branches/$b" -q .commit.commit.committer.date); [ $(( $(date +%s) - $(date -d "$c" +%s) )) -gt 1209600 ] && gh api -X DELETE "repos/$R/git/refs/heads/$b" || true
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: kernel-drill-report, path: 'drill-report.md', retention-days: 90, if-no-files-found: ignore }

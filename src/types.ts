@@ -235,7 +235,7 @@ export interface Metrics {
 export type EventType =
   | 'cycle.start' | 'analyze' | 'research' | 'ideate' | 'feasibility'
   | 'debate' | 'score' | 'evolve' | 'plan_experiments' | 'consolidate'
-  | 'experiment.result' | 'approval.decided';
+  | 'experiment.result' | 'approval.decided' | 'kernel.drill';
 
 export interface EngineEvent {
   id: string;

@@ -163,3 +163,11 @@ CREATE TABLE IF NOT EXISTS compute_runs (
   env TEXT, data_sha256 TEXT, run_url TEXT, created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS compute_runs_exp ON compute_runs(experiment_id, iteration);
+
+-- Evolution Kernel: every incident the watchdog sees, what it did, and when it gave up and escalated.
+CREATE TABLE IF NOT EXISTS kernel_incidents (
+  id TEXT PRIMARY KEY, signature TEXT NOT NULL UNIQUE, source TEXT NOT NULL, category TEXT NOT NULL,
+  status TEXT NOT NULL,                       -- open | repairing | resolved | escalated
+  attempts INTEGER NOT NULL DEFAULT 0, last_action TEXT, detail TEXT NOT NULL DEFAULT '{}',
+  first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, resolved_at TEXT
+);

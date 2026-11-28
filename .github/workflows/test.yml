@@ -1,5 +1,8 @@
 name: Test
-on: [push, pull_request]
+on:
+  push: {}
+  pull_request: {}
+  workflow_dispatch: {}   # the kernel drill dispatches it on its injected branch
 permissions: { contents: read }
 jobs:
   test:

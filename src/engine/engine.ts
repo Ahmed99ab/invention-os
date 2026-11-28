@@ -118,6 +118,7 @@ export class Engine {
       case 'consolidate': return this.consolidate(m);
       case 'experiment.result': return this.experimentResult(m, ev.payload as any);
       case 'approval.decided': return this.approvalDecided(m, ev.payload as any);
+      case 'kernel.drill': return;   // an event the Evolution Kernel's drill breaks on purpose, then repairs
     }
   }
 

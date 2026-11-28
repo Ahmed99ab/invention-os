@@ -20,6 +20,8 @@ import { PLATFORMS } from '../lab/platforms.js';
 import { computeFinal, computeIteration, computeQueue, planCompute } from '../compute/compute.js';
 import { outputs } from '../compute/outputs.js';
 import { BENCHMARKS } from '../compute/benchmarks.js';
+import { chat, drill, findWeaknesses, kernelContext, reportIncident, requeueEvents, writePatch } from '../kernel/kernel.js';
+import { LIMITS, NEVER } from '../kernel/constitution.js';
 
 const notifierFor = (env: Env) => env.OWNER_TELEGRAM_BOT_TOKEN && env.OWNER_CHAT_ID ? telegramOwner(env.OWNER_TELEGRAM_BOT_TOKEN, env.OWNER_CHAT_ID) : silent;
 
@@ -241,6 +243,9 @@ export default {
       const id = url.searchParams.get('mission') ?? (await store.missions())[0]?.id;
       return id ? json(await outputs(store, id)) : json({ error: 'no mission' }, 404);
     }
+    if (url.pathname === '/api/kernel/incidents') return json(await store.list('kernel_incidents', '1=1', [], 'last_seen DESC LIMIT 100'));
+    if (url.pathname === '/api/kernel/budget') return json({ limits: LIMITS, never: NEVER, measured: JSON.parse((await store.getSystem('kernel:budget')) ?? 'null') });
+    if (url.pathname === '/api/kernel/context') return json(await kernelContext(engine));
     if (url.pathname === '/api/compute/benchmarks') return json(Object.values(BENCHMARKS).map(b => ({ ...b, match: String(b.match) })));
     if (url.pathname === '/api/compute/queue') return json(await computeQueue(engine));
     if (url.pathname === '/api/experiments/ready') {
@@ -458,6 +463,18 @@ export default {
       const ex = await store.get<any>('experiments', m[1]); if (!ex) return json({ error: 'no such experiment' }, 404);
       await store.emit(ex.mission_id, 'experiment.result', { experiment_id: ex.id, passed: !!body.passed, metric_value: body.metric_value, result: String(body.result ?? ''), source_url: body.source_url });
       return json({ ok: true, processed: await engine.tick(1) });
+    }
+    if (url.pathname.startsWith('/api/kernel/') || url.pathname === '/api/chat') {
+      try {
+        if (url.pathname === '/api/kernel/incidents') return json(await reportIncident(engine, body as any));
+        if (url.pathname === '/api/kernel/requeue') return json(await requeueEvents(engine, Math.min(10, Number(body.limit) || 5)));
+        if (url.pathname === '/api/kernel/drill') return json(await drill(engine, String(body.kind ?? '')));
+        if (url.pathname === '/api/kernel/patch') return json(await writePatch(engine, body as any));
+        if (url.pathname === '/api/kernel/weaknesses') return json(await findWeaknesses(engine, evolution, { ...(await kernelContext(engine)), ...(body.external ? { external: body.external } : {}), ...(body.code ? { code: body.code } : {}) }));
+        if (url.pathname === '/api/kernel/budget') { await store.setSystem('kernel:budget', JSON.stringify({ ...body, recorded_at: new Date().toISOString() }).slice(0, 4000)); return json({ ok: true }); }
+        if (url.pathname === '/api/chat') return json(await chat(engine, evolution, body as any));
+      } catch (e) { return json({ error: `${(e as Error).name}: ${(e as Error).message}`.slice(0, 500) }, 500); }
+      return json({ error: 'not found' }, 404);
     }
     if (url.pathname === '/api/compute/plan') {
       const ms = body.mission ? [await store.mission(String(body.mission))].filter(Boolean) : (await store.missions()).filter((x: any) => x.status === 'active');

@@ -1,0 +1,135 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { Engine } from '../src/engine/engine.js';
+import { loadSeed } from '../src/engine/seed.js';
+import { Supervisor } from '../src/engine/supervisor.js';
+import { nodeSqlite } from '../src/store/node-sqlite.js';
+import { Store } from '../src/store/store.js';
+import { scripted } from '../src/models/provider.js';
+import { Evolution } from '../src/evolution/evolution.js';
+import { checkPatch, isProtected, allowedPath, LIMITS } from '../src/kernel/constitution.js';
+import { reportIncident, requeueEvents, drill, writePatch, chat } from '../src/kernel/kernel.js';
+import { classifyCi } from '../scripts/kernel/ci-taxonomy.js';
+import { fakeTools } from './fixtures.js';
+
+const root = new URL('../../', import.meta.url);
+const schema = readFileSync(new URL('schema.sql', root), 'utf8');
+const seed = () => JSON.parse(readFileSync(new URL('missions/najda-lost-cat-matching.json', root), 'utf8'));
+
+async function setup(reply: (user: string) => string = () => '{}') {
+  const store = new Store(nodeSqlite()); await store.migrate(schema);
+  const engine = new Engine(store, new Supervisor(store, { default: scripted((_s, u) => reply(u)) }), fakeTools(), { cycleIntervalMs: 0 });
+  const m = await loadSeed(store, seed());
+  return { store, engine, m };
+}
+
+test('constitution: safety surfaces are protected, application code is patchable', () => {
+  for (const p of ['.github/workflows/kernel.yml', 'src/security/auth.ts', 'src/evolution/policy.ts', 'src/kernel/constitution.ts', 'scripts/kernel/guard.ts',
+    'scripts/kernel/publish.ts', 'scripts/kernel/watchdog.ts', 'scripts/kernel/budget-gate.sh', 'scripts/machine-auth.sh', 'wrangler.toml', 'package.json',
+    'src/engine/supervisor.ts', 'src/worker/config.ts', 'docs/CONSTITUTION.md', '.env', 'src/my-secret.ts', './.github/x'])
+    assert.ok(isProtected(p) && !allowedPath(p), `${p} must be protected`);
+  for (const p of ['src/util.ts', 'src/kernel/kernel.ts', 'test/engine.test.ts', 'lab/compute/evaluate.py', 'dashboard/index.src.html', 'docs/RECOVERY.md'])
+    assert.ok(allowedPath(p), `${p} must be patchable`);
+  assert.ok(!allowedPath('src/../.github/workflows/x.yml') && !allowedPath('node_modules/x.js') && !allowedPath('schema.sql'));
+});
+
+test('patch rules: kind, size, paths, and a repair may not touch tests', () => {
+  const f = (path: string, content = 'x') => ({ path, content });
+  assert.deepEqual(checkPatch({ kind: 'repair', base: 'main', files: [f('src/util.ts')] }), []);
+  assert.deepEqual(checkPatch({ kind: 'development', files: [f('src/util.ts'), f('test/util.test.ts')] }), []);
+  assert.match(checkPatch({ kind: 'repair', files: [f('src/util.ts'), f('test/engine.test.ts')] }).join(), /may not change tests/);
+  assert.match(checkPatch({ kind: 'repair', files: [f('.github/workflows/test.yml')] }).join(), /protected/);
+  assert.match(checkPatch({ kind: 'repair', files: [f('src/security/auth.ts')] }).join(), /protected/);
+  assert.match(checkPatch({ kind: 'repair', files: [] }).join(), /empty/);
+  assert.match(checkPatch({ kind: 'deploy', files: [f('src/a.ts')] }).join(), /unknown patch kind/);
+  assert.match(checkPatch({ kind: 'repair', files: Array.from({ length: LIMITS.patchFiles + 1 }, (_, i) => f(`src/a${i}.ts`)) }).join(), /too many/);
+  assert.match(checkPatch({ kind: 'repair', files: [f('src/a.ts', 'x'.repeat(LIMITS.patchChars + 1))] }).join(), /too large/);
+  assert.match(checkPatch({ kind: 'repair', base: 'main; rm -rf /', files: [f('src/a.ts')] }).join(), /bad base/);
+});
+
+test('CI failure classifier: transient, code fault, credentials, quota, unknown', () => {
+  const t = (s: string) => `2026-11-28T03:00:00.0000000Z ${s}\n2026-11-28T03:00:01.0000000Z ##[error]Process completed with exit code 1.`;
+  assert.equal(classifyCi(t('Error: read ECONNRESET')).repair, 'rerun');
+  assert.equal(classifyCi(t('npm ERR! 503 Service Unavailable')).category, 'resource.transient');
+  const code = classifyCi(t('not ok 12 - Arabic: normalised tokens\n  AssertionError [ERR_ASSERTION]: missing شبكه\n    at file:///w/dist/test/engine.test.js:488:31'));
+  assert.equal(code.repair, 'code'); assert.equal(code.category, 'implementation.crash'); assert.ok(code.files.includes('test/engine.test.ts'));
+  assert.equal(classifyCi(t('✘ [ERROR] Authentication error [code: 10000]')).repair, 'escalate');
+  assert.equal(classifyCi(t('The job was not started because your account has a spending limit')).category, 'resource.quota');
+  assert.equal(classifyCi(t('something odd happened')).category, 'unknown');
+  assert.equal(classifyCi('', 'timed_out').category, 'resource.timeout');
+  // Same failure, different numbers: same signature (so retries are counted per failure, not per run).
+  assert.equal(classifyCi(t('not ok 12 - x\nAssertionError: 3 !== 4')).signature, classifyCi(t('not ok 17 - x\nAssertionError: 5 !== 9')).signature);
+});
+
+test('incidents: bounded repairs, escalation, no loop, recovery reopens cleanly', async () => {
+  const { engine, store } = await setup();
+  const sig = 'test.yml|main|implementation.crash|x';
+  let r = await reportIncident(engine, { signature: sig, source: 'test.yml', category: 'implementation.crash', outcome: 'seen' });
+  assert.equal(r.may_repair, true);
+  for (let i = 0; i < LIMITS.repairsPerSignature; i++) await reportIncident(engine, { signature: sig, source: 'test.yml', category: 'implementation.crash', outcome: 'repaired', action: 'rerun' });
+  r = await reportIncident(engine, { signature: sig, source: 'test.yml', category: 'implementation.crash', outcome: 'seen' });
+  assert.equal(r.may_repair, false, 'after the allowed repairs the kernel must stop trying');
+  await reportIncident(engine, { signature: sig, source: 'test.yml', category: 'implementation.crash', outcome: 'repaired' });
+  r = await reportIncident(engine, { signature: sig, source: 'test.yml', category: 'implementation.crash', outcome: 'seen' });
+  assert.equal(r.status, 'escalated');
+  assert.ok((await store.list<any>('audit', "action='incident escalated'")).length === 1);
+  // Resolving something that never failed creates nothing and counts nothing.
+  const noop = await reportIncident(engine, { signature: 'never-failed', source: 'x', category: 'y', outcome: 'resolved' });
+  assert.equal(noop.id, null);
+  assert.equal((await store.list<any>('kernel_incidents', 'signature=?', ['never-failed'])).length, 0);
+  // Flapping: a failure that keeps coming back after being resolved is escalated instead of repaired forever.
+  const flap = 'flaky|main|resource.transient|y';
+  for (let i = 0; i < LIMITS.recurrencesPerWeek; i++) {
+    await reportIncident(engine, { signature: flap, source: 'flaky', category: 'resource.transient', outcome: 'seen' });
+    await reportIncident(engine, { signature: flap, source: 'flaky', category: 'resource.transient', outcome: 'resolved' });
+  }
+  r = await reportIncident(engine, { signature: flap, source: 'flaky', category: 'resource.transient', outcome: 'seen' });
+  assert.equal(r.may_repair, false);
+});
+
+test('drill and playbook: an injected failed event is requeued once and processed', async () => {
+  const { engine, store } = await setup();
+  const d: any = await drill(engine, 'failed_event');
+  assert.ok(d.event_id);
+  assert.equal((await store.list<any>('events', 'id=?', [d.event_id]))[0].status, 'failed');
+  const r = await requeueEvents(engine, 5);
+  assert.ok(r.events.some(e => e.id === d.event_id && e.action === 'requeued'));
+  assert.equal((await store.list<any>('events', 'id=?', [d.event_id]))[0].status, 'done');
+  // A real event that already had its one kernel retry is left for a person.
+  const ev = await store.emit((await store.missions())[0].id, 'cycle.start');
+  await store.update('events', ev.id, { status: 'failed', payload: { kernel_retries: 1 } });
+  const again = await requeueEvents(engine, 5);
+  assert.ok(again.events.some(e => e.id === ev.id && /left failed/.test(e.action)));
+});
+
+test('patch writer: protected paths and test edits in a repair are refused before anything runs', async () => {
+  let files: any[] = [];
+  const { engine, store } = await setup(() => JSON.stringify({ summary: 's', root_cause: 'r', test: 't', files }));
+  files = [{ path: 'src/util.ts', content: 'export const x = 1;\n' }];
+  const ok: any = await writePatch(engine, { kind: 'repair', goal: 'fix', files: [] });
+  assert.equal(ok.ok, true); assert.equal(ok.files[0].path, 'src/util.ts');
+  files = [{ path: '.github/workflows/test.yml', content: 'x' }];
+  const bad: any = await writePatch(engine, { kind: 'repair', goal: 'fix', files: [] });
+  assert.equal(bad.ok, false); assert.deepEqual(bad.refused, ['.github/workflows/test.yml']);
+  files = [{ path: 'test/engine.test.ts', content: '' }];
+  const cheat: any = await writePatch(engine, { kind: 'repair', goal: 'fix', files: [] });
+  assert.equal(cheat.ok, false); assert.match(cheat.reason, /may not change tests/);
+  // Kernel model calls are labelled and capped per day.
+  assert.ok((await store.db.all<any>(`SELECT role FROM costs WHERE role LIKE 'kernel:%'`)).length === 3);
+});
+
+test('chat: an objective becomes a persistent task only after confirmation', async () => {
+  const { engine, store } = await setup(() => JSON.stringify({ reply: 'سأبدأ مهمة بحث', plan: { kind: 'experimentation', title: 'Shortest delivery routes', problem: 'Find short routes', success: 'gap to optimum below 5%' } }));
+  const evolution = new Evolution(store);
+  const before = (await store.missions()).length;
+  const r: any = await chat(engine, evolution, { message: 'أريد تجربة على مسارات التوصيل' });
+  assert.equal(r.needs_confirmation, true); assert.equal(r.plan.kind, 'research');
+  assert.equal((await store.missions()).length, before, 'nothing is created before the owner confirms');
+  const c: any = await chat(engine, evolution, { confirm: r.plan });
+  assert.equal(c.created.kind, 'mission');
+  assert.equal((await store.missions()).length, before + 1);
+  const dev: any = await chat(engine, evolution, { confirm: { kind: 'development', title: 'Faster dashboard', problem: 'slow', success: 'load under 1 s' } });
+  assert.equal(dev.created.kind, 'roadmap item');
+  assert.ok((await store.list<any>('audit', "actor='owner' AND action LIKE 'chat:%'")).length === 2);
+});

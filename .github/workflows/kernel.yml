@@ -1,0 +1,129 @@
+name: Evolution Kernel
+# The permanent watchdog and self-improvement loop. Runs on GitHub's schedule, independent of the engine, the
+# owner's computer and Claude Code. Three jobs, each with only the rights it needs:
+#   watch   - reads every workflow and the engine, applies the bounded repair playbook (re-run transient
+#             failures, cancel stuck runs, re-arm the scheduler, requeue failed events, resume stalled
+#             experiments, redeploy), escalates what it may not repair, and asks the engine's Engineer for a
+#             code patch when a run fails on a code fault (or, in evolve mode, for the top weakness it found).
+#   test    - NO secrets and a read-only token that is not left on disk: the patch is checked by the guard
+#             built from main, applied, and the full test suite runs before and after.
+#   publish - only if the guard and the tests passed: re-checks the patch, pushes a kernel/* branch and opens a
+#             pull request with the evidence. It never runs patch code and never merges.
+# The constitution (src/kernel/constitution.ts) lists the paths a patch may never touch and the limits.
+on:
+  schedule:
+    - cron: '23 */3 * * *'   # watch every 3 hours
+    - cron: '47 4 * * *'     # daily: watch plus the whole-system weakness finder and global benchmarking
+  workflow_dispatch:
+    inputs:
+      mode: { description: 'watch, evolve, drill (comma separated)', required: false, default: 'watch' }
+permissions: { contents: read }
+concurrency: { group: kernel, cancel-in-progress: false }
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions: { contents: read, actions: write, issues: write }
+    outputs:
+      patch: ${{ steps.run.outputs.patch }}
+    env:
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      KERNEL_MODE: ${{ inputs.mode || (github.event.schedule == '47 4 * * *' && 'watch,evolve' || 'watch') }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci && npx tsc -p .
+      - name: Watch, repair, escalate, request patches
+        id: run
+        env:
+          ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_NEW || secrets.CLOUDFLARE_API_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          . scripts/machine-auth.sh kernel
+          set +e
+          node dist/scripts/kernel/watchdog.js; s=$?
+          bash scripts/machine-auth.sh cleanup
+          if [ -f patch.json ]; then echo "patch=yes" >> "$GITHUB_OUTPUT"; fi
+          exit $s
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: kernel-report, path: 'kernel-report.json', retention-days: 90, if-no-files-found: ignore }
+      - uses: actions/upload-artifact@v4
+        if: steps.run.outputs.patch == 'yes'
+        with: { name: kernel-patch, path: 'patch.json', retention-days: 30 }
+
+  test:
+    needs: watch
+    if: needs.watch.outputs.patch == 'yes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions: { contents: read }
+    outputs:
+      passed: ${{ steps.after.outcome == 'success' && steps.guard.outcome == 'success' }}
+    steps:
+      - name: Trusted guard, built from main
+        uses: actions/checkout@v4
+        with: { path: trusted, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: cd trusted && npm ci && npx tsc -p .
+      - uses: actions/download-artifact@v4
+        with: { name: kernel-patch, path: patch }
+      - id: guard
+        run: node trusted/dist/scripts/kernel/guard.js patch/patch.json
+      - id: base
+        run: echo "ref=$(node -e "console.log(JSON.parse(require('fs').readFileSync('patch/patch.json','utf8')).base||'main')")" >> "$GITHUB_OUTPUT"
+      - name: Patch base, without credentials
+        uses: actions/checkout@v4
+        with: { path: work, ref: '${{ steps.base.outputs.ref }}', persist-credentials: false }
+      - run: cd work && npm ci
+      - name: Tests before the patch
+        id: before
+        continue-on-error: true
+        run: cd work && npm test 2>&1 | tail -40 | tee ../before.txt; exit ${PIPESTATUS[0]}
+      - run: cd work && node ../trusted/dist/scripts/kernel/guard.js ../patch/patch.json --apply && git diff --stat | tee ../diffstat.txt
+      - name: Tests after the patch
+        id: after
+        run: cd work && npm test 2>&1 | tail -40 | tee ../after.txt; exit ${PIPESTATUS[0]}
+      - name: Evidence
+        if: always()
+        run: |
+          {
+            echo "### Test evidence (job with no secrets and no write access)"
+            echo "- Before the patch: **${{ steps.before.outcome }}**"
+            echo "- After the patch: **${{ steps.after.outcome }}**"
+            echo; echo "<details><summary>Before</summary>"; echo; echo '```'; cat before.txt 2>/dev/null; echo '```'; echo "</details>"
+            echo; echo "<details><summary>After</summary>"; echo; echo '```'; cat after.txt 2>/dev/null; echo '```'; echo "</details>"
+            echo; echo "Files changed:"; echo '```'; cat diffstat.txt 2>/dev/null; echo '```'
+          } > test-evidence.md
+          cat test-evidence.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: kernel-test-evidence, path: 'test-evidence.md', retention-days: 90 }
+
+  publish:
+    needs: [watch, test]
+    if: needs.test.outputs.passed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: { contents: write, pull-requests: write }
+    env:
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci && npx tsc -p .
+      - uses: actions/download-artifact@v4
+        with: { name: kernel-patch }
+      - uses: actions/download-artifact@v4
+        with: { name: kernel-test-evidence }
+      - name: Re-check, push a kernel/* branch, open a pull request
+        env: { GITHUB_TOKEN: '${{ github.token }}' }
+        run: |
+          node dist/scripts/kernel/guard.js patch.json
+          node dist/scripts/kernel/publish.js test-evidence.md

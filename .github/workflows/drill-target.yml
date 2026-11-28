@@ -1,0 +1,15 @@
+name: Drill target
+# Used only by the kernel drill: fails on its first attempt with a transient network error and succeeds when
+# re-run, so the drill can check that the watchdog recognises a transient failure and re-runs it by itself.
+on: workflow_dispatch
+permissions: { contents: read }
+jobs:
+  flaky:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - run: |
+          if [ "${{ github.run_attempt }}" = 1 ]; then
+            echo "Error: read ECONNRESET (drill: injected transient network failure)"; exit 1
+          fi
+          echo "attempt ${{ github.run_attempt }}: recovered"

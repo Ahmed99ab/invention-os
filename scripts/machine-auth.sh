@@ -11,8 +11,8 @@ if [ "${1:-}" = cleanup ]; then
   [ -f /tmp/svc_token_id ] && api -X DELETE "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/access/service_tokens/$(cat /tmp/svc_token_id)" >/dev/null && echo "run service token deleted"
   exit 0
 fi
-scope="${1:?scope: runner or ci}"
-label=$([ "$scope" = runner ] && echo evolution-runner || echo ci-runner)
+scope="${1:?scope: runner, ci or kernel}"
+label=$(case "$scope" in runner) echo evolution-runner;; kernel) echo kernel-runner;; *) echo ci-runner;; esac)
 ENGINE_TOKEN=$(printf '%s' "$label" | openssl dgst -sha256 -hmac "$ADMIN_TOKEN" -hex | sed 's/^.*= //')
 echo "::add-mask::$ENGINE_TOKEN"; export ENGINE_TOKEN; unset ADMIN_TOKEN
 . scripts/cf-env.sh

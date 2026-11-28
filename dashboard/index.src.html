@@ -316,7 +316,7 @@ window.IOS_AR={
 "Emergency stop is on.":"الإيقاف الطارئ مفعّل.",
 "No events are processed and no model is called until you resume.":"لن تُعالَج أي أحداث ولن يُستدعى أي نموذج حتى تستأنف.",
 "+ New mission":"+ مهمة جديدة","Emergency stop":"إيقاف طارئ","Stopped. Resume":"متوقف. استئناف",
-"Outcomes":"النتائج","collected facts are not counted as discoveries":"الحقائق المجمَّعة لا تُحسب اكتشافات","Verified existing knowledge":"معرفة قائمة موثّقة","Potentially novel hypotheses":"فرضيات قد تكون جديدة","Executed experiments":"تجارب نُفّذت فعلًا","Experimentally validated findings":"نتائج أثبتتها التجربة","Failed hypotheses":"فرضيات فشلت","Validated inventions":"اختراعات مُثبتة","Knowledge and results":"المعرفة والنتائج","Facts checked against sources, and results the engine measured itself, kept apart":"حقائق تحقّقنا منها في مصادرها، ونتائج قاسها المحرك بنفسه، كلٌّ على حدة","Verified facts per 10 model calls":"حقائق موثّقة لكل 10 استدعاءات للنماذج","Verified discoveries":"اكتشافات موثّقة","Experiments passed":"تجارب ناجحة","Experiments failed":"تجارب فاشلة","Working prototypes":"نماذج أولية عاملة","Infeasibility proofs":"براهين استحالة","Spent":"المُنفَق",
+"Outcomes":"النتائج","Evolution Kernel":"نواة التطوّر","Talk to the lab, and see what it repaired, escalated and proposed on its own":"تحدّث مع المختبر، وشاهد ما أصلحه وما رفعه إليك وما اقترحه بنفسه","Talk to the lab":"تحدّث مع المختبر","State an objective or ask a question. Objectives become persistent research, experiment, benchmark or development tasks after you confirm.":"اكتب هدفًا أو اسأل سؤالًا. يتحوّل الهدف إلى مهمة دائمة للبحث أو التجربة أو المقارنة أو التطوير بعد تأكيدك.","You":"أنت","Create this task":"أنشئ هذه المهمة","Created":"أُنشئت","For example":"مثلًا","Message":"الرسالة","Send":"إرسال","The lab answers from its own records. It cannot change permissions, budgets or approvals.":"يجيب المختبر من سجلّاته. لا يستطيع تغيير الصلاحيات أو الميزانيات أو الموافقات.","Free-limit budget":"ميزانية الحدود المجانية","measured by the kernel from GitHub's run records; it slows down at 75% and stops at 90%":"تقيسها النواة من سجلّات تشغيل GitHub؛ تبطئ عند 75% وتتوقف عند 90%","Actions minutes used (estimate)":"دقائق Actions المستخدمة (تقدير)","Projected this month":"المتوقع هذا الشهر","Level":"المستوى","Kernel model calls per day (cap)":"استدعاءات النماذج للنواة يوميًا (الحد)","Repairs per failure before escalation":"محاولات الإصلاح لكل عطل قبل رفعه إليك","Patches per day (cap)":"التعديلات البرمجية يوميًا (الحد)","Measured":"قيست","Incidents":"الأعطال","what the kernel found, repaired, or handed to you":"ما وجدته النواة أو أصلحته أو سلّمته لك","Status":"الحالة","What":"ماذا","Category":"الفئة","Repairs":"الإصلاحات","Last action":"آخر إجراء","Last seen":"آخر ظهور","No incidents yet":"لا أعطال بعد","The watchdog runs every 3 hours on GitHub, independent of this page and of Claude Code.":"يعمل المراقب كل 3 ساعات على GitHub، مستقلًا عن هذه الصفحة وعن Claude Code.","What the kernel may never do":"ما لا يحق للنواة فعله أبدًا","Task created":"أُنشئت المهمة","collected facts are not counted as discoveries":"الحقائق المجمَّعة لا تُحسب اكتشافات","Verified existing knowledge":"معرفة قائمة موثّقة","Potentially novel hypotheses":"فرضيات قد تكون جديدة","Executed experiments":"تجارب نُفّذت فعلًا","Experimentally validated findings":"نتائج أثبتتها التجربة","Failed hypotheses":"فرضيات فشلت","Validated inventions":"اختراعات مُثبتة","Knowledge and results":"المعرفة والنتائج","Facts checked against sources, and results the engine measured itself, kept apart":"حقائق تحقّقنا منها في مصادرها، ونتائج قاسها المحرك بنفسه، كلٌّ على حدة","Verified facts per 10 model calls":"حقائق موثّقة لكل 10 استدعاءات للنماذج","Verified discoveries":"اكتشافات موثّقة","Experiments passed":"تجارب ناجحة","Experiments failed":"تجارب فاشلة","Working prototypes":"نماذج أولية عاملة","Infeasibility proofs":"براهين استحالة","Spent":"المُنفَق",
 "Waiting on you to approve experiments":"بانتظار موافقتك على التجارب","Running on schedule":"يعمل وفق الجدول","Nothing queued":"لا شيء في الانتظار",
 "Plan":"التخطيط","Verify":"التحقق","Ideate":"توليد الأفكار","Gate":"البوابة","Debate":"المناظرة","Evolve":"التطوير","Design":"التصميم","Approve":"موافقة","Test":"الاختبار","Record":"التسجيل",
 "Pending decisions":"قرارات معلّقة","Deny":"رفض","Nothing needs you":"لا شيء يحتاجك",
@@ -554,6 +554,7 @@ vault:'<ellipse cx="12" cy="5.5" rx="8" ry="2.5"/><path d="M4 5.5v13c0 1.4 3.6 2
 evolution:'<path d="M4 18c4 0 4-12 8-12s4 12 8 12"/><path d="M17 6h3v3"/><path d="M20 6l-4 4"/>',
 projects:'<rect x="3" y="4" width="8" height="7" rx="1.5"/><rect x="13" y="4" width="8" height="7" rx="1.5"/><rect x="8" y="14" width="8" height="7" rx="1.5"/><path d="M7 11v1.5h10V11M12 12.5V14"/>',
 security:'<path d="M12 3 5 6v5c0 4.5 3 8.5 7 10 4-1.5 7-5.5 7-10V6z"/><path d="m9 12 2 2 4-4"/>',
+kernel:'<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>',
 controls:'<path d="M5 4v6M5 14v6M12 4v3M12 11v9M19 4v9M19 17v3"/><circle cx="5" cy="12" r="2"/><circle cx="12" cy="9" r="2"/><circle cx="19" cy="15" r="2"/>',
 more:'<circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/>'};
 const MODS=[
@@ -569,6 +570,7 @@ const MODS=[
 ['evolution','System Evolution','Memory','Which methods produce verified results, and changes the lab proposes to itself'],
 ['projects','Projects','Lab','Each project has its own objectives, budget, documents and sharing rules'],
 ['security','Security','Lab','Who can sign in, from which devices, and what happened'],
+['kernel','Evolution Kernel','Lab','Talk to the lab, and see what it repaired, escalated and proposed on its own'],
 ['controls','Controls','Lab','Permissions, budget, approvals, schedule and the emergency stop']];
 const TABS=['command','missions','tree','discoveries'];
 const ST={verified:['Verified','emer'],assumption:['Assumption','blue'],refuted:['Refuted','coral'],speculation:['Speculation','vio'],hypothesis:['Hypothesis','vio'],
@@ -646,7 +648,7 @@ async function load(mid){
   S=j;LIVE=true;STALE=null;ui.sync=new Date();
   const sl=j.settings?.ui_lang;if((sl==='ar'||sl==='en')&&store.get('lang',null)===null&&sl!==LANG){LANG=sl;applyLang()}
  }catch(e){if(LIVE){STALE=STALE||new Date()}else{S=JSON.parse(JSON.stringify(FIX));LIVE=false}}
- MID=S.mission?.id;derive();render();if(cur==='evolution')loadEvo();if(cur==='projects')loadPj();if(cur==='security')loadSec();if(cur==='lab')loadLab();
+ MID=S.mission?.id;derive();render();if(cur==='evolution')loadEvo();if(cur==='projects')loadPj();if(cur==='security')loadSec();if(cur==='lab')loadLab();if(cur==='kernel')loadKern();
 }
 async function act(path,body,demo,msg){
  if(LIVE){try{const r=await fetch(path,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(body||{})});if(toLogin(r))return;if(!r.ok){let m=r.status;try{const j=await r.json();if(j&&j.error)m=j.error}catch{}throw new Error(m)}toast(msg||'Sent to the engine');await load(MID)}catch(e){toast('The engine refused it ('+e.message+')')}}
@@ -694,14 +696,14 @@ function shell(){
 }
 function render(){
  shell();
- $('view').innerHTML=(S.mission||(LIVE&&['projects','security','lab'].includes(cur)))?V[cur]():V.nomission();
+ $('view').innerHTML=(S.mission||(LIVE&&['projects','security','lab','kernel'].includes(cur)))?V[cur]():V.nomission();
  ro.disconnect();document.querySelectorAll('.fig').forEach(f=>ro.observe(f));
  drawAll();
  tr(document.body);
 }
 const ro=new ResizeObserver(()=>drawAll());
 function drawAll(){document.querySelectorAll('.fig').forEach(f=>{const fn=DRAW[f.dataset.draw];if(fn){fn(f);tr(f)}})}
-function go(k){if(!MODS.some(m=>m[0]===k))k='command';cur=k;$('sheet').classList.remove('open');render();scrollTo(0,0);if(k==='evolution')loadEvo();if(k==='projects')loadPj();if(k==='security')loadSec();if(k==='lab')loadLab()}
+function go(k){if(!MODS.some(m=>m[0]===k))k='command';cur=k;$('sheet').classList.remove('open');render();scrollTo(0,0);if(k==='evolution')loadEvo();if(k==='projects')loadPj();if(k==='security')loadSec();if(k==='lab')loadLab();if(k==='kernel')loadKern()}
 
 /* ---------- views ---------- */
 const ORIGIN={analysis:'Analysis',blind_spot:'Blind spot',research:'Research',feasibility:'Feasibility',contradiction:'Contradiction',seed:'Seed'};
@@ -989,6 +991,25 @@ async function addPasskey(name){
   const resp=c.toJSON?c.toJSON():{id:c.id,rawId:b64u.enc(c.rawId),type:c.type,response:{clientDataJSON:b64u.enc(c.response.clientDataJSON),attestationObject:b64u.enc(c.response.attestationObject),transports:c.response.getTransports?.()||[]},clientExtensionResults:c.getClientExtensionResults?.()||{}};
   await post('auth/register/verify',{name,response:resp,...resp});toast('Passkey added');loadSec()}
  catch(e){toast(e?.name==='NotAllowedError'?'Passkey creation was cancelled':'The engine refused it ('+(e?.message||e)+')')}}
+
+/* ---------- Evolution Kernel: chat control, incidents, budget ---------- */
+async function loadKern(){if(!LIVE){ui.kern=ui.kern||{incidents:[],budget:null};if(cur==='kernel')render();return}
+ try{const [a,b]=await Promise.all([fetch('api/kernel/incidents',{credentials:'same-origin'}),fetch('api/kernel/budget',{credentials:'same-origin'})]);if(toLogin(a)||toLogin(b))return;ui.kern={incidents:a.ok?await a.json():[],budget:b.ok?await b.json():null};if(cur==='kernel')render()}catch{}}
+V.kernel=()=>{
+ const K=ui.kern||{},inc=K.incidents||[],B=K.budget||{},M=B.measured,L=B.limits||{},chatlog=ui.chat||[];
+ const stc={open:'c-amber',repairing:'c-blue',resolved:'c-emer',escalated:'c-coral'};
+ return `<div class="grid">
+ <div class="card c12"><h2>Talk to the lab <span class="s">State an objective or ask a question. Objectives become persistent research, experiment, benchmark or development tasks after you confirm.</span></h2>
+ <div id="ch-log" style="display:flex;flex-direction:column;gap:8px;margin-bottom:10px">${chatlog.length?chatlog.map((m,i)=>`<div style="align-self:${m.who==='you'?'flex-end':'flex-start'};max-width:85%" class="${m.who==='you'?'kpi':'kpi'}"><span class="mut small">${m.who==='you'?'<span>You</span>':'Invention OS'}</span><div style="white-space:pre-wrap">${esc(m.text)}</div>${m.plan&&!m.done?`<div class="btns" style="margin-top:8px"><span class="bd c-vio">${esc(m.plan.kind)}</span> <b>${esc(m.plan.title)}</b></div><p class="mut small" style="margin:4px 0">${esc(m.plan.success||'')}</p><div class="btns"><button class="b p" data-chconf="${i}">Create this task</button></div>`:''}${m.done?`<p class="mut small"><span>Created</span>: ${esc(m.done)}</p>`:''}</div>`).join(''):`<p class="mut">${'<span>For example</span>: «ابدأ تجربة تقارن طرق مطابقة صور القطط» · «ما الذي فشل هذا الأسبوع ولماذا؟»'}</p>`}</div>
+ <label class="f" for="ch-in">Message</label><textarea class="inp" id="ch-in" rows="3" placeholder="اكتب هدفًا أو سؤالًا"></textarea>
+ <div class="btns" style="margin-top:8px"><button class="b p" id="ch-go">Send</button><span class="mut small" style="align-self:center">${LIVE?'<span>The lab answers from its own records. It cannot change permissions, budgets or approvals.</span>':'<span>Available when connected to your engine</span>'}</span></div></div>
+ <div class="card c12"><h2>Free-limit budget <span class="s">measured by the kernel from GitHub's run records; it slows down at 75% and stops at 90%</span></h2><div class="kpis">${[['Actions minutes used (estimate)',M?`${M.minutes_used_estimate} / ${M.limit}`:'—'],['Projected this month',M?M.projected_month:'—'],['Level',M?M.level:'—'],['Kernel model calls per day (cap)',L.kernelCallsPerDay??'—'],['Repairs per failure before escalation',L.repairsPerSignature??'—'],['Patches per day (cap)',L.patchesPerDay??'—']].map(([n,v])=>`<div class="kpi"><b>${esc(v)}</b><span>${n}</span></div>`).join('')}</div>${M?`<p class="mut small"><span>Measured</span> ${ago(M.recorded_at)}. ${esc(M.note||'')}</p>`:''}</div>
+ <div class="card c12"><h2>Incidents <span class="s">what the kernel found, repaired, or handed to you</span></h2>${inc.length?`<div style="overflow-x:auto"><table class="st"><thead><tr><th>Status</th><th>What</th><th>Category</th><th>Repairs</th><th>Last action</th><th>Last seen</th></tr></thead><tbody>${inc.map(i=>`<tr><td><span class="bd ${stc[i.status]||''}">${esc(i.status)}</span></td><td class="mono small" dir="ltr">${esc(String(i.signature).slice(0,90))}</td><td>${esc(i.category)}</td><td>${esc(i.attempts)}</td><td>${esc(i.last_action||'')}</td><td>${ago(i.last_seen)}</td></tr>`).join('')}</tbody></table></div>`:empty('No incidents yet','The watchdog runs every 3 hours on GitHub, independent of this page and of Claude Code.')}</div>
+ <div class="card c12"><h2>What the kernel may never do</h2><ul>${(B.never||[]).map(n=>`<li>${esc(n)}</li>`).join('')}</ul></div>
+ </div>`};
+async function chatSend(){const el=$('ch-in');const msg=(el?.value||'').trim();if(!msg||!LIVE)return;ui.chat=[...(ui.chat||[]),{who:'you',text:msg}];el.value='';render();
+ try{const r=await post('api/chat',{message:msg});ui.chat.push({who:'os',text:r.reply||'',plan:r.plan||null})}catch(e){ui.chat.push({who:'os',text:'⚠ '+e.message})}render()}
+async function chatConfirm(i){const m=(ui.chat||[])[i];if(!m?.plan)return;try{const r=await post('api/chat',{confirm:m.plan});m.done=r.created?`${r.created.kind} ${r.created.id}${r.created.status?' ('+r.created.status+')':''}`:(r.error||'');toast('Task created')}catch(e){toast('The engine refused it ('+e.message+')')}render()}
 V.security=()=>{
  const X=ui.sec;if(!X)return `<div class="grid"><div class="card c12">${empty(LIVE?'Loading…':'Available when connected to your engine','Sessions, passkeys and sign-in history come from your engine. Sign-in uses passkeys on the engine&#39;s own sign-in page.')}</div></div>`;
  const pw=X.password||{},ses=X.sessions||[],pks=X.passkeys||[],act1=pks.filter(k=>!k.revoked_at),hist=X.login_history||[],ca=X.cloudflare_access||{},po=X.policy||{},left=X.recovery_codes_left;
@@ -1201,6 +1222,8 @@ DRAW.kg=s=>{
 /* ---------- events ---------- */
 document.addEventListener('click',e=>{
  const t=e.target;
+ if(t.closest('#ch-go')){chatSend();return}
+ const cc=t.closest('[data-chconf]');if(cc){chatConfirm(+cc.dataset.chconf);return}
  const v=t.closest('[data-v]');if(v){location.hash=v.dataset.v;if(cur===v.dataset.v)go(cur);return}
  if(t.closest('#morebtn')){$('sheet').classList.toggle('open');return}
  if(!t.closest('#sheet'))$('sheet').classList.remove('open');
