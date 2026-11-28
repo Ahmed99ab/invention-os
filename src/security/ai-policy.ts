@@ -19,7 +19,8 @@ export const PROVIDER_POLICY: Record<string, ProviderPolicy> = {
   groq: { allowed: ['public', 'research', 'code'], terms: 'https://console.groq.com/docs/your-data', note: 'no inference data retained by default; Zero Data Retention recommended', approved_by_owner: '2026-11-28 (research and code)' },
   // Gemini free tier (Unpaid Services): content is used to improve Google products and human reviewers may read it;
   // the terms say not to submit confidential information. Public material only, by Google's own terms.
-  gemini: { allowed: ['public'], terms: 'https://ai.google.dev/gemini-api/terms', note: 'free tier: public only' },
+  // The owner approved source code on 2026-11-28 knowing these terms; research and inventions stay off Gemini.
+  gemini: { allowed: ['public', 'code'], terms: 'https://ai.google.dev/gemini-api/terms', note: 'free tier: public material and source code (owner-approved); never research or inventions', approved_by_owner: '2026-11-28 (code only)' },
   // OpenRouter free models are served by many providers, some of which log prompts. Public material only.
   openrouter: { allowed: ['public'], terms: 'https://openrouter.ai/privacy', note: 'free models: public only' },
 };

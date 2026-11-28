@@ -24,9 +24,11 @@ async function setup(specs: (log: string[]) => ModelSpec[]) {
   return { store, m, sup, log };
 }
 
-test('routing: the owner policy decides who sees what; Groq (owner-approved) gets research and code, Gemini and OpenRouter public data only', async () => {
+test('routing: the owner policy decides who sees what; Groq (owner-approved) gets research and code, Gemini public and code (owner-approved), OpenRouter public only', async () => {
   assert.ok(mayReceive('workers-ai', 'code') && mayReceive('workers-ai', 'research'));
-  for (const f of ['gemini', 'openrouter']) { assert.deepEqual(PROVIDER_POLICY[f].allowed, ['public']); assert.ok(!mayReceive(f, 'research') && !mayReceive(f, 'code')); }
+  assert.deepEqual(PROVIDER_POLICY.openrouter.allowed, ['public']);
+  assert.ok(!mayReceive('openrouter', 'research') && !mayReceive('openrouter', 'code'));
+  assert.ok(mayReceive('gemini', 'code') && !mayReceive('gemini', 'research'), 'Gemini: code approved by the owner, never research');
   assert.ok(!mayReceive('unknown-provider', 'research'), 'unknown providers: public only');
   assert.ok(mayReceive('groq', 'research') && mayReceive('groq', 'code') && !!PROVIDER_POLICY.groq.approved_by_owner);
   let cooling = true;
