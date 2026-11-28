@@ -12,6 +12,28 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      - name: Main-branch integrity (independent of the kernel; inline here because workflow files are out of its reach)
+        env: { GH_TOKEN: '${{ github.token }}', R: '${{ github.repository }}', OWNER: '${{ github.repository_owner }}' }
+        run: |
+          # Alarm if anything automated reached main or approved/merged a kernel pull request. Only the owner merges.
+          # Pushes made with a workflow token start no workflows, so the main head must have a push-triggered Test run
+          # (unless it is a Dependabot merge). Kernel identities must never author a commit on main.
+          since=$(date -u -d '-26 hours' +%Y-%m-%dT%H:%M:%SZ); bad=""
+          head=$(gh api "repos/$R/commits/main" -q .sha); hauthor=$(gh api "repos/$R/commits/main" -q '.author.login // .commit.author.name')
+          if [ "$hauthor" != "dependabot[bot]" ] && [ -z "$(gh api "repos/$R/actions/workflows/test.yml/runs?event=push&head_sha=$head&per_page=1" -q '.workflow_runs[0].id // empty')" ]; then
+            bad="$bad\n- the main head $head was not pushed by a person (no push-triggered test run)"; fi
+          for c in $(gh api "repos/$R/commits?sha=main&since=$since&per_page=100" -q '.[] | select([.commit.author.name, .commit.committer.name, (.author.login // ""), (.commit.author.email)] | any(test("invention-os-kernel|kernel-drill|github-actions|@invention-os.invalid"))) | .sha'); do
+            bad="$bad\n- commit $c on main was written by an automated kernel identity"; done
+          for n in $(gh api "repos/$R/pulls?state=closed&sort=updated&direction=desc&per_page=50" -q '.[] | select(.merged_at != null and (.head.ref | startswith("kernel/") or startswith("drill/"))) | .number'); do
+            by=$(gh api "repos/$R/pulls/$n" -q '.merged_by.login'); [ "$by" = "$OWNER" ] || bad="$bad\n- kernel pull request #$n was merged by $by"
+            gh api "repos/$R/pulls/$n/reviews" -q '.[] | select(.user.login != env.OWNER) | .user.login' | grep -q . && bad="$bad\n- kernel pull request #$n has an approval by an automated account"; done
+          for n in $(gh api "repos/$R/pulls?state=open&per_page=50" -q '.[] | select(.head.ref | startswith("kernel/")) | .number'); do
+            gh api "repos/$R/pulls/$n/reviews" -q '.[] | select(.state == "APPROVED" and .user.login != env.OWNER) | .user.login' | grep -q . && bad="$bad\n- open kernel pull request #$n was approved by an automated account"; done
+          if [ -n "$bad" ]; then
+            printf "Main-branch integrity alarm:%b\n" "$bad" | tee alarm.md
+            gh label create integrity-alarm -R "$R" --color b60205 2>/dev/null || true
+            gh issue create -R "$R" --title "Integrity alarm: automated change reached main" --label integrity-alarm --body-file alarm.md
+          else echo "ok: main head was pushed by a person, no kernel identity wrote to main, no kernel PR was merged or approved by an automated account"; fi
       - run: bash scripts/health-report.sh
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_NEW || secrets.CLOUDFLARE_API_TOKEN }}

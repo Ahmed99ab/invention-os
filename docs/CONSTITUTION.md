@@ -65,10 +65,22 @@ a test that checks the change.
 - **The engine's machine identity** `kernel-runner` (an HMAC-derived token plus a Cloudflare Access service token
   created for each run and deleted at its end) can reach only the kernel routes, state and the evolution radar. It
   cannot change permissions, autonomy levels, budgets or approvals.
-- **Branch protection** is not available on a free private repository, so the rule that only the owner merges is
-  enforced by the code that runs (no kernel job calls the merge or review API, and these scripts are protected) and by
-  the publisher's refusal to push anywhere but a new `kernel/*` branch. Every kernel commit is authored by
-  `invention-os-kernel`, so any change to main that did not come from the owner would be visible in the history.
+- **Branch protection** is not available on a free private repository, so "only the owner merges" rests on these
+  layers instead (verified by `test/kernel.test.ts`):
+  1. Only three jobs can write code: `kernel.yml` publish (pushes a new `kernel/*` branch and opens a pull request),
+     `kernel-drill.yml` (pushes a throw-away `drill/*` branch) and `security-patches.yml` (merges Dependabot patch
+     updates only, checked by the pull request's author and branch). No other workflow has write access.
+  2. None of the kernel's code calls a merge or review API or pushes to main, and those scripts are protected paths.
+  3. Workflow files cannot be changed with the Actions token (GitHub's own rule), so the kernel cannot give itself
+     more rights or change what its jobs run.
+  4. Approval is meaningless here: with no required reviews, an approval does not enable a merge, and GitHub does
+     not let a pull request's author approve it. The "Allow GitHub Actions to create and approve pull requests"
+     setting is needed only so the publisher can open its pull request.
+  5. **Independent detection:** the daily health workflow (inline in the workflow file, out of the kernel's reach)
+     raises an `integrity-alarm` issue if the main head was not pushed by a person (pushes made with a workflow token
+     start no workflows, so they leave no push-triggered test run), if a kernel identity authored a commit on main,
+     or if a kernel pull request was merged or approved by anyone but the owner.
+  A rule that GitHub itself enforces before the fact (branch protection or rulesets) needs a paid plan (GitHub Pro).
 
 ## Spending
 

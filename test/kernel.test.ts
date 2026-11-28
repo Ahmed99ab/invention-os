@@ -153,3 +153,22 @@ test('kernel API: the watchdog identity records incidents (POST is not answered 
   assert.equal((await post('/api/missions', { title: 'x', problem: 'y' })).status, 403, 'the kernel cannot create missions');
   assert.equal((await post('/api/stop', {})).status, 403, 'the kernel cannot use the emergency controls');
 });
+
+test('repository automation: only three jobs can write code, and nothing merges or approves except Dependabot patches', async () => {
+  const { readdirSync } = await import('node:fs');
+  const dir = new URL('.github/workflows/', root);
+  const writers: string[] = [];
+  for (const f of readdirSync(dir)) {
+    const y = readFileSync(new URL(f, dir), 'utf8');
+    if (/contents: write/.test(y)) writers.push(f);
+    assert.match(y, /^permissions:/m, `${f} must declare its permissions`);
+    if (f !== 'security-patches.yml') assert.doesNotMatch(y, /pr merge|\/merge\b|pulls\/[^ ]*\/reviews -X POST|--approve/, `${f} must not merge or approve`);
+  }
+  assert.deepEqual(writers.sort(), ['kernel-drill.yml', 'kernel.yml', 'security-patches.yml']);
+  const sp = readFileSync(new URL('security-patches.yml', dir), 'utf8');
+  assert.match(sp, /pull_request\.user\.login == 'dependabot\[bot\]'/, 'auto-merge only for pull requests Dependabot opened');
+  for (const f of ['publish.ts', 'watchdog.ts', 'guard.ts']) {
+    const code = readFileSync(new URL(`scripts/kernel/${f}`, root), 'utf8');
+    assert.doesNotMatch(code, /\/merge|\/reviews|APPROVE|refs\/heads\/main/, `${f} must not merge, approve or push to main`);
+  }
+});
