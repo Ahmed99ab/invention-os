@@ -1,0 +1,28 @@
+name: Verify independence before removing the old copy
+# Read-only audit of both Cloudflare accounts, data comparison, encrypted full backups of both copies, and an
+# end-to-end test of the new deployment. Deletes nothing. Report: job summary and the "independence-report" artifact.
+on: { workflow_dispatch: {} }
+concurrency: { group: deploy, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Audit, compare, back up, test
+        run: |
+          mkdir -p backup
+          export BACKUP_KEY=$(printf '%s' backup-key | openssl dgst -sha256 -hmac "$ADMIN_TOKEN" -hex | sed 's/^.*= //'); echo "::add-mask::$BACKUP_KEY"
+          set +e; bash scripts/verify-independence.sh; rc=$?; set -e
+          cat report.md >> "$GITHUB_STEP_SUMMARY"; cp report.md backup/
+          exit $rc
+        env:
+          OLD_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          NEW_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_NEW }}
+          ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: independence-report, path: backup/, retention-days: 90 }
