@@ -128,6 +128,8 @@ def main():
         plan = api("POST", "/api/compute/plan", {"limit": int(os.environ.get("PLAN_LIMIT", "1"))})
         log("planning:", json.dumps(plan)[:3000])
         if isinstance(plan, dict) and plan.get("error"): PLAN_FAILED.append(plan)
+        for p in plan if isinstance(plan, list) else []:
+            if p.get("error"): PLAN_FAILED.append(p)
     jobs = api("GET", "/api/compute/queue")
     if isinstance(jobs, dict): log("queue error", jobs); sys.exit(1)
     log(f"{len(jobs)} compute experiment(s); data {MAN['benchmark']} sha256 {DATA_SHA[:16]}; env {ENV}")

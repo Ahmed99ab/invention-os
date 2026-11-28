@@ -56,9 +56,34 @@ export function parseJson<T>(text: string): T {
     if (inStr) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false; continue; }
     if (ch === '"') inStr = true;
     else if (ch === open) depth++;
-    else if (ch === close && --depth === 0) return JSON.parse(t.slice(start, i + 1));
+    else if (ch === close && --depth === 0) {
+      const body = t.slice(start, i + 1);
+      try { return JSON.parse(body); } catch (e) {
+        // Models often put raw newlines and tabs inside strings (code above all), which JSON forbids. Escape them.
+        const fixed = escapeControlInStrings(body);
+        if (fixed === body) throw e;
+        return JSON.parse(fixed);
+      }
+    }
   }
   throw new Error('unterminated JSON in reply');
+}
+
+function escapeControlInStrings(s: string) {
+  let out = '', inStr = false, esc = false;
+  for (const ch of s) {
+    if (inStr) {
+      if (esc) { esc = false; out += ch; continue; }
+      if (ch === '\\') { esc = true; out += ch; continue; }
+      if (ch === '"') { inStr = false; out += ch; continue; }
+      const c = ch.charCodeAt(0);
+      if (c < 0x20) { out += ch === '\n' ? '\\n' : ch === '\t' ? '\\t' : ch === '\r' ? '\\r' : '\\u' + c.toString(16).padStart(4, '0'); continue; }
+      out += ch; continue;
+    }
+    if (ch === '"') inStr = true;
+    out += ch;
+  }
+  return out;
 }
 
 /** Ask a role for JSON. Retries once with the parse error if the reply is malformed. */

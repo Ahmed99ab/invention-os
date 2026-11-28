@@ -103,3 +103,10 @@ test('compute lab: below the pass mark fails as a measured refutation; never run
   assert.equal((await b.store.get<any>('hypotheses', 'hyp_dino')).status, 'testing', 'an idea that was never measured is not refuted');
   assert.equal((await outputs(b.store, b.m.id)).counts.working_prototypes, 0);
 });
+
+test('model replies with raw newlines inside JSON strings (code) still parse', async () => {
+  const { parseJson } = await import('../src/agents/roles.js');
+  const r = parseJson<any>('{"notes": "v1",\n "code": "import numpy as np\ndef embed(images):\n\treturn np.zeros((len(images), 4))\n"}');
+  assert.match(r.code, /def embed\(images\):\n\treturn/);
+  assert.equal(parseJson<any>('{"a": "x\\ny"}').a, 'x\ny', 'already escaped text is unchanged');
+});
