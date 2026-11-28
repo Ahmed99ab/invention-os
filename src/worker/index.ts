@@ -33,6 +33,7 @@ async function engineFor(env: Env, missionAllowlist: string[] = []) {
   const adopted = JSON.parse((await store.getSystem('evolution:models').catch(() => null)) ?? '[]');
   const catalog = JSON.parse((await store.getSystem('models:catalog').catch(() => null)) ?? '[]');
   const sup = new Supervisor(store, poolFromEnv(env, store, adopted, catalog));
+  sup.shortWaitMs = 65_000;   // wait out a per-minute free-tier limit rather than park a stage
   const tools = cachedTools(webTools({ allowlist: missionAllowlist, githubToken: env.GITHUB_TOKEN, patentsViewKey: env.PATENTSVIEW_API_KEY }), store);
   const notifier = notifierFor(env);
   return { store, engine: new Engine(store, sup, tools, { log: m => console.log(m), notifier }), evolution: new Evolution(store, async msg => { await notifier.notify(msg); }) };

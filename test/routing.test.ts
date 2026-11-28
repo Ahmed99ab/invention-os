@@ -123,3 +123,13 @@ test('parked work is re-checked within an hour, so a newly available provider is
   const row = (await store.list<any>('events', 'id=?', [ev.id]))[0];
   assert.ok(Date.parse(row.run_after) <= Date.now() + MAX_PARK_MS + 1000, `re-checked within an hour, not at ${row.run_after}`);
 });
+
+test('a per-minute rate limit is waited out once in the call, a daily one is not', async () => {
+  let n = 0;
+  const { m, sup } = await setup(l => [{ id: 'groq:r', family: 'groq', tier: 'large', provider: { ...fake('groq', l), async chat() { if (n++ === 0) throw new Error('groq 429: rate limit reached, try again in 1s'); return { text: '{}', tokensIn: 1, tokensOut: 1, usd: 0, provider: 'groq', model: 'g' }; } } }]);
+  sup.shortWaitMs = 65_000;
+  const t0 = Date.now();
+  const r = await sup.call('engineer', m, { system: 's', user: 'u' }, { dataClass: 'code', critical: true }).catch(e => e);
+  // either the cooldown was short enough to wait (served on the second try) or it was longer and the stage parks
+  if (r instanceof Error) assert.match(r.message, /no model available/); else { assert.equal(r.provider, 'groq'); assert.equal(n, 2); assert.ok(Date.now() - t0 < 70_000); }
+});

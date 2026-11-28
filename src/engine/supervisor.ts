@@ -20,6 +20,11 @@ type ProviderMap = Partial<Record<Role | 'default', ModelProvider>>;
 export class Supervisor {
   readonly pool: ModelPool;
   private lastModel = new Map<Role, string>();
+  /** How long a call may wait for a per-minute rate limit to clear instead of parking the whole stage (0: never).
+   *  Production sets 65 s: a free tier's per-minute limit clears in about a minute, and parking a research stage
+   *  for a tick throws away the hops it had done (2026-11-28: the delivery-route mission repeated the same two hops
+   *  every 15 minutes for an hour). Daily limits are never waited for. */
+  shortWaitMs = 0;
 
   constructor(private store: Store, models: ProviderMap | ModelPool) {
     if (models instanceof ModelPool) { this.pool = models; return; }
@@ -69,6 +74,18 @@ export class Supervisor {
   }
 
   async call(role: Role, mission: Mission, req: ChatRequest, opts: { dataClass?: DataClass; critical?: boolean } = {}): Promise<ChatResponse> {
+    try { return await this.callOnce(role, mission, req, opts); }
+    catch (e) {
+      if (!(e instanceof ResourcesExhausted) || !this.shortWaitMs) throw e;
+      const wait = Date.parse(e.until) - Date.now();
+      if (!(wait > 0 && wait <= this.shortWaitMs)) throw e;
+      await this.store.decide(mission.id, mission.cycle, 'supervisor', `waited for a rate limit (${role})`, `${Math.ceil(wait / 1000)} s until ${e.until}, then one more try`);
+      await new Promise(r => setTimeout(r, wait + 500));
+      return this.callOnce(role, mission, req, opts);
+    }
+  }
+
+  private async callOnce(role: Role, mission: Mission, req: ChatRequest, opts: { dataClass?: DataClass; critical?: boolean } = {}): Promise<ChatResponse> {
     const { budget } = mission.policy;
     const dayStart = new Date(); dayStart.setUTCHours(0, 0, 0, 0);
     const day = await this.store.spent(dayStart.toISOString(), mission.id);
