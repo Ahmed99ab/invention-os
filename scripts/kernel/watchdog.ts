@@ -92,7 +92,8 @@ async function workflows(codeFaults: any[]) {
     if (latest.conclusion === 'success') {
       // A success closes any open incident of this workflow.
       try {
-        const open = (await engine('/api/kernel/incidents')).filter((i: any) => i.source === file && ['open', 'repairing'].includes(i.status));
+        const sameBranch = (sig: string) => { const p = sig.split('|'); return p.length < 3 || p[1] === latest.head_branch; };   // a pass on main does not close a failure on another branch
+        const open = (await engine('/api/kernel/incidents')).filter((i: any) => i.source === file && ['open', 'repairing'].includes(i.status) && sameBranch(i.signature));
         for (const i of open) { await incident(i.signature, file, i.category, 'resolved', 'next run succeeded', { run: latest.html_url }); report.repairs.push({ workflow: file, action: 'confirmed recovered', run: latest.html_url }); }
       } catch (e) { report.errors.push((e as Error).message); }
       continue;
