@@ -16,7 +16,9 @@ on:
       phase: { description: 'schedule, inject or report', required: true, default: 'schedule' }
       start_at: { description: 'schedule only: ISO time (empty: next 00:10 UTC)', required: false, default: '' }
 permissions: { contents: read }
-concurrency: { group: autonomy-test-${{ inputs.phase }}, cancel-in-progress: false }
+concurrency:
+  group: autonomy-test-${{ inputs.phase }}
+  cancel-in-progress: false
 jobs:
   run:
     runs-on: ubuntu-latest
