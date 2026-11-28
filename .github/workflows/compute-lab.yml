@@ -40,7 +40,8 @@ jobs:
           sudo rm -rf /mnt/kh
       - uses: actions/cache/save@v4
         if: steps.data.outputs.cache-hit != 'true'
-        with: { path: bench/cat-reid-v1, key: "cat-reid-v1-${{ hashFiles('lab/compute/prepare_cat_reid.py') }}" }      - uses: actions/cache/restore@v4
+        with: { path: bench/cat-reid-v1, key: "cat-reid-v1-${{ hashFiles('lab/compute/prepare_cat_reid.py') }}" }
+      - uses: actions/cache/restore@v4
         id: models
         with: { path: /home/runner/models, key: models-v1-dinov2-small-base-clip-b32 }
       - name: Download pretrained weights (only when not cached)
