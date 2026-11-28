@@ -31,7 +31,9 @@ jobs:
           . scripts/cf-env.sh
           id=$(npx --yes wrangler@3.99.0 d1 list --json | jq -r '.[] | select(.name=="invention-engine") | .uuid' | head -1); sed -i "s/REPLACE_WITH_ID_FROM_wrangler_d1_create/$id/" wrangler.toml
           mkdir -p b && npx --yes wrangler@3.99.0 d1 export invention-engine --remote --output b/db.sql
-          git fetch -q origin '+refs/heads/*:refs/remotes/origin/*' && git bundle create b/repo.bundle --all
+          git bundle create b/repo.bundle --all   # checkout with fetch-depth 0 brought every branch and its history
+          git bundle verify b/repo.bundle >/dev/null && echo "repository bundle: $(git bundle list-heads b/repo.bundle | wc -l) refs, $(wc -c < b/repo.bundle) bytes"
+          for f in db.sql repo.bundle; do [ -s b/$f ] || { echo "missing $f"; exit 1; }; done
           api() { curl -fsS -H "authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/$1"; }
           jq -n --arg at "$(date -u +%FT%TZ)" --arg commit "$GITHUB_SHA" --arg d1 "$id" \
             --argjson workers "$(api workers/scripts | jq '[.result[].id]')" \
