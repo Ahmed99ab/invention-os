@@ -5,7 +5,7 @@ on:
   schedule: [{ cron: '40 5 * * *' }]
   workflow_dispatch: {}
   workflow_run: { workflows: ['Deploy to Cloudflare'], types: [completed] }
-permissions: { contents: read, issues: write }
+permissions: { contents: read, issues: write, actions: read, pull-requests: read }
 jobs:
   report:
     runs-on: ubuntu-latest
