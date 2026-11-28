@@ -52,12 +52,18 @@ jobs:
           OLD_ID=$(acct "$CLOUDFLARE_API_TOKEN"); NEW_ID=$(acct "$NEW")
           [ -n "$OLD_ID" ] && [ "$OLD_ID" != "$NEW_ID" ] || { echo "::error::refusing: old and new accounts are not clearly different"; exit 1; }
           export CLOUDFLARE_ACCOUNT_ID=$OLD_ID
-          db=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$OLD_ID/workers/scripts/invention-engine/settings" | jq -r '.result.bindings[] | select(.type=="d1") | .id // .database_id')
-          [ "$db" = 48a09f80-77ee-494d-bf86-09b7ecccbf21 ] || { echo "::error::refusing: the Worker on account ${OLD_ID:0:6} is not the old Invention OS copy (db $db)"; exit 1; }
+          OLD_DB=48a09f80-77ee-494d-bf86-09b7ecccbf21
+          CF="https://api.cloudflare.com/client/v4/accounts/$OLD_ID"; H="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
           echo "Removing from account ${OLD_ID:0:6}… (new account ${NEW_ID:0:6}… is not touched)"
-          W="npx --yes wrangler@3.99.0"
-          $W delete --name invention-engine --force || $W delete --name invention-engine
-          $W d1 delete invention-engine -y
+          if s=$(curl -fsS -H "$H" "$CF/workers/scripts/invention-engine/settings" 2>/dev/null); then
+            db=$(jq -r '.result.bindings[] | select(.type=="d1") | .id // .database_id' <<<"$s")
+            [ "$db" = "$OLD_DB" ] || { echo "::error::refusing: the Worker on account ${OLD_ID:0:6} is not the old Invention OS copy (db $db)"; exit 1; }
+            W="npx --yes wrangler@3.99.0"; $W delete --name invention-engine --force || $W delete --name invention-engine
+          else echo "Worker invention-engine already removed"; fi
+          # The database by its exact id and name only.
+          if curl -fsS -H "$H" "$CF/d1/database/$OLD_DB" | jq -e '.result.name=="invention-engine"' >/dev/null 2>&1; then
+            curl -fsS -X DELETE -H "$H" "$CF/d1/database/$OLD_DB" >/dev/null && echo "Database invention-engine ($OLD_DB) removed"
+          else echo "Database $OLD_DB already removed"; fi
           . scripts/cf-env.sh >/dev/null
           app=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/access/apps" | jq -r --arg d "invention-engine.$WORKERS_SUBDOMAIN.workers.dev" '.result[]? | select(.name=="Invention OS" and .domain==$d) | .id')
           [ -n "$app" ] && curl -fsS -X DELETE -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/access/apps/$app" >/dev/null && echo "Old Access application removed"
