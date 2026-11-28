@@ -1,0 +1,16 @@
+name: Missed-schedule target
+# Used only by the autonomy test: a job that is due during the test window and that nothing schedules, so its run
+# is "missed". The engine's heartbeat must notice that it did not run on time and start it by itself.
+on:
+  workflow_dispatch:
+    inputs:
+      reason: { description: 'Why the heartbeat started it', required: false, default: '' }
+permissions: { contents: read }
+jobs:
+  due:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - run: |
+          echo "Missed scheduled job recovered by the heartbeat. Actor: ${{ github.actor }}, event: ${{ github.event_name }}"
+          echo "Reason given: ${{ inputs.reason }}"

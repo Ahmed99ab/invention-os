@@ -1,0 +1,84 @@
+name: Autonomy test
+# Accelerated unattended autonomy test (two hours). Nobody runs it step by step: the engine's 15-minute alarm drives
+# a fixed schedule (src/worker/heartbeat.ts, AUTONOMY_PLAN) that only starts the system's normal workflows.
+#   schedule - books the window (default: 00:10 UTC, right after the free AI allocation resets)
+#   inject   - started by the engine at minute 0: three controlled faults, none on main or in production:
+#              a transient CI failure (Drill target), a failed engine event, and a code regression on a throw-away
+#              branch drill/autonomy-<run>. A missed scheduled job (Missed-schedule target, due at minute 30) is
+#              simulated by the plan itself.
+#   report   - started by the engine after every step: grades all seven tests from GitHub's and the engine's own
+#              records, posts the report as an issue labelled autonomy-test, and closes the window, which restores
+#              normal scheduling.
+# Steps that need the free AI model are held while the free allocation is used up (never paid).
+on:
+  workflow_dispatch:
+    inputs:
+      phase: { description: 'schedule, inject or report', required: true, default: 'schedule' }
+      start_at: { description: 'schedule only: ISO time (empty: next 00:10 UTC)', required: false, default: '' }
+permissions: { contents: read }
+concurrency: { group: autonomy-test-${{ inputs.phase }}, cancel-in-progress: false }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions: { contents: write, actions: write, issues: write, pull-requests: read }
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_NEW || secrets.CLOUDFLARE_API_TOKEN }}
+      ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
+      R: ${{ github.repository }}
+      PHASE: ${{ inputs.phase }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Engine identity (kernel-runner, service token for this run only)
+        run: |
+          . scripts/machine-auth.sh kernel
+          { echo "ENGINE_TOKEN=$ENGINE_TOKEN"; echo "CF_ACCESS_CLIENT_ID=${CF_ACCESS_CLIENT_ID:-}"; echo "CF_ACCESS_CLIENT_SECRET=${CF_ACCESS_CLIENT_SECRET:-}"; echo "ENGINE_URL=$ENGINE_URL"; } >> "$GITHUB_ENV"
+          echo "ADMIN_TOKEN=" >> "$GITHUB_ENV"
+      - name: Book the window
+        if: inputs.phase == 'schedule'
+        run: |
+          at="${{ inputs.start_at }}"; [ -n "$at" ] || at=$(date -u -d "$( [ "$(date -u +%H%M)" -lt 0010 ] && echo today || echo tomorrow ) 00:10" +%Y-%m-%dT%H:%M:%SZ)
+          curl -fsS -X POST "$ENGINE_URL/api/kernel/autonomy-test" -H "authorization: Bearer $ENGINE_TOKEN" -H "content-type: application/json" \
+            -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" -d "{\"start_at\":\"$at\"}" | tee booked.json
+          jq -e .ok booked.json >/dev/null
+          echo "Autonomy test booked for $at (UTC). The engine starts it; nothing else is needed." >> "$GITHUB_STEP_SUMMARY"
+      - name: Inject the controlled faults
+        if: inputs.phase == 'inject'
+        run: |
+          set -euo pipefail
+          bash scripts/kernel/budget-gate.sh
+          now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          # 1. transient CI failure (a workflow made for this; fails once with ECONNRESET)
+          gh api -X POST "repos/$R/actions/workflows/drill-target.yml/dispatches" -f ref=main
+          # 2. failed engine event (a drill event; touches no mission data)
+          curl -fsS -X POST "$ENGINE_URL/api/kernel/drill" -H "authorization: Bearer $ENGINE_TOKEN" -H "content-type: application/json" \
+            -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" -d '{"kind":"failed_event"}' > event.json
+          # 3. code regression on a throw-away branch (main and production untouched)
+          b="drill/autonomy-$GITHUB_RUN_ID"
+          git checkout -q -b "$b"
+          sed -i "s/\.replace(\/ة\/g, 'ه')//" src/util.ts
+          git diff --stat | grep -q util.ts
+          git -c user.name=autonomy-test -c user.email=drill@invention-os.invalid commit -qam "autonomy test: injected regression in Arabic normalisation"
+          git push -q origin "HEAD:refs/heads/$b"
+          gh api -X POST "repos/$R/actions/workflows/test.yml/dispatches" -f ref="$b"
+          jq -n --arg at "$now" --arg branch "$b" --argjson event "$(cat event.json)" '{injected_at: $at, branch: $branch, event: $event}' | tee inject.json
+          echo "Injected at $now: transient failure (Drill target), failed engine event $(jq -r .event_id event.json), regression on $b" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: inputs.phase == 'inject'
+        with: { name: autonomy-inject, path: inject.json, retention-days: 90 }
+      - name: Grade, report and restore normal scheduling
+        if: inputs.phase == 'report'
+        run: |
+          set -euo pipefail
+          node scripts/kernel/autonomy-report.mjs > autonomy-report.md || true
+          cat autonomy-report.md >> "$GITHUB_STEP_SUMMARY"
+          gh label create autonomy-test -R "$R" --color 0e8a16 --description "Unattended autonomy test reports" 2>/dev/null || true
+          gh issue create -R "$R" --title "Autonomy test $(date -u +%Y-%m-%d): $(head -1 autonomy-report.md | sed 's/^# //')" --label autonomy-test --body-file autonomy-report.md
+      - uses: actions/upload-artifact@v4
+        if: always() && inputs.phase == 'report'
+        with: { name: autonomy-report, path: 'autonomy-report.md', retention-days: 90, if-no-files-found: ignore }
+      - name: Remove this run's service token
+        if: always()
+        run: bash scripts/machine-auth.sh cleanup

@@ -88,8 +88,8 @@ export const MACHINE_ROUTES: Record<MachineScope, { get: RegExp[]; post: RegExp[
   // Evolution Kernel watchdog: read health, record incidents, apply the fixed repair playbook, ask for patches.
   // It cannot touch security, settings, autonomy, budgets or approvals, and cannot change missions.
   kernel: {
-    get: [/^\/api\/(state|ticker|evolution|outputs|failures|compute\/queue|kernel\/(incidents|budget|context))$/],
-    post: [/^\/api\/kernel\/(incidents|requeue|drill|patch|budget|weaknesses)$/, /^\/api\/evolution\/(radar|proposals)$/, /^\/api\/tick$/],
+    get: [/^\/api\/(state|ticker|evolution|outputs|failures|compute\/queue|kernel\/(incidents|budget|context|autonomy-test))$/],
+    post: [/^\/api\/kernel\/(incidents|requeue|drill|patch|budget|weaknesses|autonomy-test)$/, /^\/api\/evolution\/(radar|proposals)$/, /^\/api\/tick$/],
   },
 };
 export function machineAllowed(scope: MachineScope, method: string, path: string) {

@@ -26,6 +26,13 @@ jobs:
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - uses: actions/checkout@v4
+      - name: Not during an autonomy test (the test injects the same faults; the weekly drill resumes after it)
+        env: { ADMIN_TOKEN: '${{ secrets.ADMIN_TOKEN }}' }
+        run: |
+          . scripts/machine-auth.sh kernel
+          s=$(curl -fsS "$ENGINE_URL/api/kernel/autonomy-test" -H "authorization: Bearer $ENGINE_TOKEN" -H "CF-Access-Client-Id: ${CF_ACCESS_CLIENT_ID:-}" -H "CF-Access-Client-Secret: ${CF_ACCESS_CLIENT_SECRET:-}" | jq -r '.window.state // "none"' || echo unknown)
+          bash scripts/machine-auth.sh cleanup
+          if [ "$s" = scheduled ] || [ "$s" = running ]; then echo "An autonomy test is $s: drill skipped this week."; echo "skip=1" >> "$GITHUB_ENV"; fi
       - name: Budget check
         run: |
           start=$(date -u +%Y-%m-01)

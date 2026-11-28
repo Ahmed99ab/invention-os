@@ -1,0 +1,128 @@
+// Grades the accelerated autonomy test from the records GitHub and the engine keep: run records, job conclusions,
+// logs, the kernel's own report artifacts, pull requests and the engine's audit trail. Nothing is self-reported by the
+// test. Prints a Markdown report, then closes the test window (normal scheduling restored) and checks that it closed.
+// Env: R, ENGINE_URL, ENGINE_TOKEN, CF_ACCESS_CLIENT_ID/SECRET, RUN_URL.
+import { execFileSync } from 'node:child_process';
+import { readFileSync, mkdirSync, rmSync } from 'node:fs';
+
+const { R } = process.env;
+const gh = (path) => JSON.parse(execFileSync('gh', ['api', path], { encoding: 'utf8', maxBuffer: 64e6 }));
+const ghTry = (path, d = null) => { try { return gh(path); } catch { return d; } };
+const H = { authorization: `Bearer ${process.env.ENGINE_TOKEN}`, 'content-type': 'application/json', ...(process.env.CF_ACCESS_CLIENT_ID ? { 'CF-Access-Client-Id': process.env.CF_ACCESS_CLIENT_ID, 'CF-Access-Client-Secret': process.env.CF_ACCESS_CLIENT_SECRET } : {}) };
+const engine = async (path, body) => { const r = await fetch(`${process.env.ENGINE_URL}${path}`, body ? { method: 'POST', headers: H, body: JSON.stringify(body) } : { headers: H }); return r.json(); };
+const artifact = (run, name, file) => {
+  const d = `art/${run}-${name}`; rmSync(d, { recursive: true, force: true }); mkdirSync(d, { recursive: true });
+  try { execFileSync('gh', ['run', 'download', String(run), '-R', R, '-n', name, '-D', d], { stdio: 'ignore' }); return readFileSync(`${d}/${file}`, 'utf8'); } catch { return null; }
+};
+const runLog = (run) => { try { return execFileSync('gh', ['run', 'view', String(run), '-R', R, '--log'], { encoding: 'utf8', maxBuffer: 256e6 }); } catch { return ''; } };
+const lines = (text, re, n = 12) => text.split('\n').filter((l) => re.test(l)).slice(0, n).map((l) => l.replace(/^[^\t]*\t[^\t]*\t/, '').replace(/^\S+Z /, '').slice(0, 300));
+const runsSince = (file, since) => (ghTry(`repos/${R}/actions/workflows/${file}/runs?per_page=30&created=>=${since}`, {}).workflow_runs ?? []).sort((a, b) => a.created_at.localeCompare(b.created_at));
+const link = (r, label) => r ? `[${label ?? r.name} #${r.run_number}](${r.html_url})` : 'no run';
+const mins = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 60000);
+
+const state = await engine('/api/kernel/autonomy-test').catch(() => ({}));
+const w = state.window;
+if (!w) { console.log('# FAILED: no test window found in the engine'); process.exit(0); }
+const S = w.start_at;
+const results = [];
+const add = (n, name, pass, evidence, logs = []) => results.push({ n, name, pass, evidence, logs });
+
+// What was injected, and every kernel run in the window with its own report.
+const injectRun = runsSince('autonomy-test.yml', S).find((r) => artifact(r.id, 'autonomy-inject', 'inject.json'));
+const inject = injectRun ? JSON.parse(artifact(injectRun.id, 'autonomy-inject', 'inject.json')) : null;
+const kernelRuns = runsSince('kernel.yml', S).map((r) => ({ run: r, jobs: ghTry(`repos/${R}/actions/runs/${r.id}/jobs`, {}).jobs ?? [], report: JSON.parse(artifact(r.id, 'kernel-report', 'kernel-report.json') ?? 'null'), evidence: artifact(r.id, 'kernel-test-evidence', 'test-evidence.md') }));
+const allRepairs = kernelRuns.flatMap((k) => (k.report?.repairs ?? []).map((x) => ({ ...x, kernel: k.run })));
+
+// 1. Detect and recover failed jobs: the transient CI failure and the failed engine event.
+{
+  const dt = runsSince('drill-target.yml', inject?.injected_at ?? S)[0];
+  const rerun = allRepairs.find((x) => x.workflow === 'drill-target.yml' && /re-ran/.test(x.action ?? ''));
+  const ev = allRepairs.find((x) => String(x.engine ?? '').includes('failed events') && (x.events ?? []).some((e) => e.id === inject?.event?.event_id));
+  const ctx = await engine('/api/kernel/context').catch(() => null);
+  const stillFailed = (ctx?.events ?? []).filter((e) => e.type === 'kernel.drill' && e.status === 'failed').reduce((s, e) => s + e.n, 0);
+  add(1, 'Detect and recover failed jobs', !!(dt && dt.run_attempt >= 2 && dt.conclusion === 'success' && rerun && ev && stillFailed === 0),
+    `Transient failure: ${link(dt, 'Drill target')} attempt ${dt?.run_attempt ?? '?'}, ${dt?.conclusion ?? '?'}; kernel action: ${rerun ? `${rerun.action} (${rerun.category}) in ${link(rerun.kernel, 'kernel run')}` : 'none recorded'}. Failed engine event ${inject?.event?.event_id ?? '?'}: ${ev ? `${ev.action} in ${link(ev.kernel, 'kernel run')}` : 'not requeued'}; drill events still failed afterwards: ${ctx ? stillFailed : 'unknown'}.`,
+    dt ? lines(runLog(dt.id), /ECONNRESET|recovered/, 4) : []);
+}
+
+// 2 and 3. Diagnose the injected bug on its isolated branch; generate, test and submit the fix as a pull request.
+{
+  const branch = inject?.branch;
+  const fixRun = kernelRuns.find((k) => (k.report?.patch_requests ?? []).some((p) => p.base === branch || JSON.stringify(p).includes(branch ?? '\u0000')));
+  const pReq = fixRun ? fixRun.report.patch_requests.find((p) => p.base === branch || JSON.stringify(p).includes(branch)) : null;
+  const deferred = kernelRuns.flatMap((k) => k.report?.deferred ?? []);
+  const failing = branch ? (ghTry(`repos/${R}/actions/workflows/test.yml/runs?branch=${encodeURIComponent(branch)}&per_page=1`, {}).workflow_runs ?? [])[0] : null;
+  const files = JSON.stringify(pReq?.files ?? []);
+  add(2, 'Diagnose a deliberately introduced bug on an isolated branch', !!(failing?.conclusion === 'failure' && pReq?.ok && /src\/util\.ts/.test(files)),
+    `Regression injected on \`${branch ?? '?'}\` (main untouched); ${link(failing, 'test run on that branch')}: ${failing?.conclusion ?? '?'}. Diagnosis by ${link(fixRun?.run, 'kernel run')}: ${pReq ? `${pReq.ok ? 'patch written' : 'refused'}: ${pReq.summary ?? pReq.reason ?? ''}; files ${files}` : deferred.length ? `deferred: ${JSON.stringify(deferred).slice(0, 300)}` : 'no patch request'}.`,
+    fixRun ? lines(runLog(fixRun.run.id), /patch|diagnos|code_fault|regression/i, 8) : []);
+  const pr = branch ? ghTry(`repos/${R}/pulls?state=all&base=${encodeURIComponent(branch)}&per_page=5`, [])[0] : null;
+  const ev = fixRun?.evidence ?? '';
+  const before = /Before the patch: \*\*(\w+)\*\*/.exec(ev)?.[1], after = /After the patch: \*\*(\w+)\*\*/.exec(ev)?.[1];
+  const job = (n) => fixRun?.jobs.find((j) => j.name === n);
+  add(3, 'Generate, test and submit a code fix as a pull request', !!(pr && before === 'failure' && after === 'success' && job('publish')?.conclusion === 'success' && !pr.merged_at),
+    `Jobs in ${link(fixRun?.run, 'kernel run')}: ${(fixRun?.jobs ?? []).map((j) => `${j.name} ${j.conclusion}`).join(', ') || 'none'}. Tests before the patch: ${before ?? '?'}, after: ${after ?? '?'} (in the job with no secrets). Pull request: ${pr ? `[#${pr.number}](${pr.html_url}) by ${pr.user?.login}, ${pr.merged_at ? 'MERGED (not allowed)' : pr.state === 'open' ? 'open, waiting for the owner' : pr.state}` : 'none'}.`);
+}
+
+// 4. Execute a real experiment.
+{
+  const lab = runsSince('compute-lab.yml', S).filter((r) => r.event === 'workflow_dispatch')[0] ?? runsSince('compute-lab.yml', S)[0];
+  const log = lab ? runLog(lab.id) : '';
+  const finals = lines(log, /FINAL v\d+ test|engine verdict|pre-registered:|compute experiment\(s\)|loop stopped/, 14);
+  add(4, 'Execute a real experiment', !!(lab?.conclusion === 'success' && finals.some((l) => /FINAL v\d+ test: ok/.test(l))),
+    `${link(lab, 'Compute lab run')}: ${lab?.conclusion ?? 'not run'}${lab ? `, ${mins(lab.run_started_at, lab.updated_at)} minutes` : ''}. Real code on the TSPLIB benchmark (held-out test split, sandbox without network or labels); the result counts as measured only from the trusted evaluator.`, finals);
+}
+
+// 5. Identify a weakness and propose a measurable improvement.
+{
+  const ev = kernelRuns.find((k) => k.report?.weaknesses?.proposals?.length);
+  const props = ev?.report.weaknesses.proposals ?? [];
+  const measurable = props.filter((p) => String(p.check ?? '').trim().length > 10);
+  add(5, 'Identify a weakness and propose a measurable improvement', measurable.length > 0,
+    `${link(ev?.run, 'kernel run (evolve)')}: ${props.length} weakness(es) found, ${measurable.length} with a measurable check, entered into the roadmap through the Evolution Engine's approval classes.`,
+    props.slice(0, 5).map((p) => `${p.title} [${p.category}, ${p.kind}, ${p.outcome}]. Check: ${p.check}`));
+}
+
+// 6. Encrypted backup and restoration.
+{
+  const b = runsSince('backup.yml', S)[0];
+  const jobs = b ? ghTry(`repos/${R}/actions/runs/${b.id}/jobs`, {}).jobs ?? [] : [];
+  const log = b ? runLog(b.id) : '';
+  const rt = lines(log, /Restoration test:|Cloudflare restore:|Copied to|encrypted \d+ bytes|PASS\*\*|FAIL\*\*/, 16);
+  add(6, 'Perform an encrypted backup and verify restoration', !!(b?.conclusion === 'success' && jobs.every((j) => j.conclusion === 'success') && rt.some((l) => /Restoration test: PASSED/.test(l))),
+    `${link(b, 'Backup run')}: ${jobs.map((j) => `${j.name} ${j.conclusion}`).join(', ') || 'not run'}.`, rt);
+}
+
+// 7. Detect and recover a missed scheduled job.
+{
+  const m = w.missed ?? {};
+  const t = runsSince('missed-schedule-target.yml', m.due_at ?? S)[0];
+  add(7, 'Detect and recover a missed scheduled job', !!(/detected and dispatched/.test(m.result ?? '') && t?.conclusion === 'success'),
+    `The target was due at ${m.due_at ?? '?'} and nothing scheduled it. Engine heartbeat: ${m.result ?? 'no check recorded'}${m.detected_at ? ` at ${m.detected_at}` : ''} (last run before: ${m.last_run_before ?? 'never'}). Recovered run: ${link(t, 'Missed-schedule target')} ${t ? `${t.event}, ${t.conclusion}` : ''}.`,
+    (state.audit ?? []).filter((a) => /missed/.test(a.action)).map((a) => `${a.created_at} ${a.actor}: ${a.action}`));
+}
+
+// Constraints: zero cost, security, normal scheduling restored.
+const allRuns = (ghTry(`repos/${R}/actions/runs?created=>=${S}&per_page=100`, {}).workflow_runs ?? []).filter((r) => r.run_started_at);
+const minutes = allRuns.reduce((s, r) => s + Math.max(1, Math.ceil((Date.parse(r.updated_at) - Date.parse(r.run_started_at)) / 60000)), 0);
+const mainCommits = ghTry(`repos/${R}/commits?sha=main&since=${S}&per_page=20`, []);
+const held = Object.entries(w.steps ?? {}).filter(([, s]) => s.held_since).map(([k, s]) => `${k} (held from ${s.held_since}, released ${s.dispatched_at ?? 'not yet'})`);
+const closed = await engine('/api/kernel/autonomy-test', { action: 'close', reason: 'final report written' }).catch(() => null);
+const after = await engine('/api/kernel/autonomy-test').catch(() => ({}));
+
+const passed = results.filter((r) => r.pass).length;
+console.log(`# ${passed === results.length ? 'PASSED' : 'FAILED'} ${passed}/${results.length}\n`);
+console.log(`Window ${w.id}: started ${S} by the engine's own alarm, report ${new Date().toISOString()} (${mins(S, new Date().toISOString())} minutes). Nobody was involved after the window was booked: every step below was started by the engine's schedule (AUTONOMY_PLAN in src/worker/heartbeat.ts) and done by the system's normal workflows.\n`);
+console.log('| # | Test | Result |\n|---|---|---|');
+for (const r of results) console.log(`| ${r.n} | ${r.name} | **${r.pass ? 'PASS' : 'FAIL'}** |`);
+for (const r of results) {
+  console.log(`\n## ${r.n}. ${r.name}: ${r.pass ? 'PASS' : 'FAIL'}\n\n${r.evidence}`);
+  if (r.logs.length) console.log(`\n\`\`\`\n${r.logs.join('\n')}\n\`\`\``);
+}
+console.log('\n## Schedule the engine ran\n');
+for (const [k, s] of Object.entries(w.steps ?? {})) console.log(`- ${k}: due ${s.due_at}, ${s.result ?? 'pending'}${s.dispatched_at ? ` at ${s.dispatched_at}` : ''}`);
+console.log('\n## Constraints\n');
+console.log(`- **Cost: 0.** GitHub Actions: about ${minutes} minutes in the window (free allowance 2,000 a month, no payment method, so it stops instead of charging). Cloudflare free plan; Workers AI free allocation only. ${held.length ? `Steps held because the free AI allocation was used up: ${held.join('; ')}.` : 'No step had to wait for the free AI allocation.'}`);
+console.log(`- **Production untouched:** ${mainCommits.length} commit(s) on main during the window${mainCommits.length ? ` (${mainCommits.map((c) => `${c.sha.slice(0, 7)} by ${c.author?.login ?? c.commit.author.name}`).join(', ')})` : ''}. The faults were on a throw-away branch, a drill workflow and a drill event.`);
+console.log(`- **Normal scheduling restored:** test window ${after.window?.state === 'done' ? `closed at ${after.window.closed_at}` : `NOT closed (${closed ? JSON.stringify(closed).slice(0, 200) : 'close call failed'})`}; the heartbeat is back to its hourly overdue check with the normal thresholds, and the weekly kernel drill runs again from next Sunday.`);
+console.log(`\nReport run: ${process.env.RUN_URL}`);

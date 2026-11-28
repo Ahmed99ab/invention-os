@@ -154,7 +154,7 @@ test('kernel API: the watchdog identity records incidents (POST is not answered 
   assert.equal((await post('/api/stop', {})).status, 403, 'the kernel cannot use the emergency controls');
 });
 
-test('repository automation: only three jobs can write code, and nothing merges or approves except Dependabot patches', async () => {
+test('repository automation: only four jobs can write code, and nothing merges or approves except Dependabot patches', async () => {
   const { readdirSync } = await import('node:fs');
   const dir = new URL('.github/workflows/', root);
   const writers: string[] = [];
@@ -164,7 +164,10 @@ test('repository automation: only three jobs can write code, and nothing merges 
     assert.match(y, /^permissions:/m, `${f} must declare its permissions`);
     if (f !== 'security-patches.yml') assert.doesNotMatch(y, /pr merge|\/merge\b|pulls\/[^ ]*\/reviews -X POST|--approve/, `${f} must not merge or approve`);
   }
-  assert.deepEqual(writers.sort(), ['kernel-drill.yml', 'kernel.yml', 'security-patches.yml']);
+  assert.deepEqual(writers.sort(), ['autonomy-test.yml', 'kernel-drill.yml', 'kernel.yml', 'security-patches.yml']);
+  const at = readFileSync(new URL('autonomy-test.yml', dir), 'utf8');
+  assert.match(at, /b="drill\/autonomy-\$GITHUB_RUN_ID"/, 'the autonomy test pushes only its throw-away drill branch');
+  assert.equal((at.match(/git push/g) ?? []).length, 1);
   const sp = readFileSync(new URL('security-patches.yml', dir), 'utf8');
   assert.match(sp, /pull_request\.user\.login == 'dependabot\[bot\]'/, 'auto-merge only for pull requests Dependabot opened');
   for (const f of ['publish.ts', 'watchdog.ts', 'guard.ts']) {
@@ -194,4 +197,43 @@ test('schedule heartbeat: dispatches only overdue workflows, once per period, an
   assert.equal(dispatched.length, 0, 'no second dispatch within the same period');
   assert.ok((await store.list<any>('audit', "actor='heartbeat'")).length >= 1);
   assert.equal(r.enabled, true);
+});
+
+test('autonomy test window: fixed plan, AI steps held while the free allocation is used up, missed schedule recovered, closes itself', async () => {
+  const { heartbeat, scheduleAutonomy, closeAutonomy, autonomyWindow, AUTONOMY_PLAN, MISSED_TARGET } = await import('../src/worker/heartbeat.js');
+  const { store } = await setup();
+  const booked: any = await scheduleAutonomy(store, new Date(Date.now() + 3600_000).toISOString());
+  assert.equal(booked.ok, true);
+  assert.equal((await scheduleAutonomy(store)).ok, false, 'one window at a time');
+  assert.equal((await scheduleAutonomy(store, '2020-01-01T00:00:00Z')).ok, false);
+  const dispatched: { file: string; inputs: any }[] = [];
+  const fake = (async (url: string, init?: any) => {
+    if (init?.method === 'POST') { dispatched.push({ file: /workflows\/([\w.-]+)\//.exec(url)![1], inputs: JSON.parse(init.body).inputs }); return new Response(null, { status: 204 }); }
+    return new Response(JSON.stringify({ workflow_runs: [{ created_at: new Date(Date.now() - 3 * 3600_000).toISOString() }] }), { status: 200 });
+  }) as any;
+  await heartbeat(store, 'token', 'o/r', fake, false);
+  assert.equal(dispatched.length, 0, 'nothing before the start time');
+  // Move the window to have started 50 minutes ago, with the free AI allocation used up.
+  const w: any = await autonomyWindow(store); w.start_at = new Date(Date.now() - 50 * 60_000).toISOString(); await store.setSystem('autonomy:window', JSON.stringify(w));
+  await store.setSystem('cooldown:family:workers-ai', new Date(Date.now() + 3600_000).toISOString());
+  await heartbeat(store, 'token', 'o/r', fake, false);
+  assert.deepEqual(dispatched.map(d => d.file).sort(), ['autonomy-test.yml', MISSED_TARGET].sort(), 'inject and the missed job only; AI steps held');
+  assert.equal(dispatched[0].inputs.phase, 'inject');
+  let cur: any = await autonomyWindow(store);
+  assert.match(cur.steps.experiment.result, /held/);
+  assert.match(cur.missed.result, /detected and dispatched/);
+  // Allocation resets: held steps go, the report waits for them.
+  await store.setSystem('cooldown:family:workers-ai', new Date(Date.now() - 1000).toISOString());
+  dispatched.length = 0;
+  cur.start_at = new Date(Date.now() - 125 * 60_000).toISOString(); await store.setSystem('autonomy:window', JSON.stringify(cur));
+  await heartbeat(store, 'token', 'o/r', fake, false);
+  const files = dispatched.map(d => d.file);
+  assert.ok(files.includes('compute-lab.yml') && files.includes('backup.yml') && files.filter(f => f === 'kernel.yml').length === 3);
+  assert.ok(!dispatched.some(d => d.inputs?.phase === 'report'), 'report waits 45 minutes after the last AI step');
+  assert.ok(dispatched.every(d => AUTONOMY_PLAN.some(s => s.file === d.file)), 'only workflows from the fixed plan');
+  await closeAutonomy(store, 'test');
+  assert.equal((await autonomyWindow(store))!.state, 'done');
+  dispatched.length = 0;
+  await heartbeat(store, 'token', 'o/r', fake, false);
+  assert.equal(dispatched.length, 0, 'closed: normal scheduling only');
 });

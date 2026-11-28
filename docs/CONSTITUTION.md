@@ -15,6 +15,17 @@ any of these files: a kernel patch that touches them is refused before it is tes
 | Applies the fixed repair playbook, within bounded retries | Turns findings into roadmap items through the existing Evolution Engine and its approval classes | |
 | Turns code faults into a patch request | Writes, tests and proposes one development patch for the top patchable weakness | |
 
+### The accelerated autonomy test
+
+`autonomy-test.yml` books a two-hour window (by default 00:10 UTC, right after the free AI allocation resets). The
+engine's own 15-minute alarm then runs a fixed schedule (`AUTONOMY_PLAN` in `src/worker/heartbeat.ts`; only its
+start time can be set through the API): inject three controlled faults (a drill workflow, a drill engine event, a
+regression on a throw-away `drill/autonomy-*` branch), start the compute lab, two kernel watch runs and one evolve run,
+a backup with its restoration test, and leave one job "missed" for the heartbeat to notice and start. Steps that need
+the free AI model wait while the allocation is used up; nothing paid is ever used. The report grades all seven tests
+from GitHub's and the engine's records, is posted as an issue labelled `autonomy-test`, and closes the window, which
+restores normal scheduling (a window never closed expires after 26 hours). The weekly drill skips a week with a test.
+
 ### The repair playbook
 
 | Failure | Repair | Bound |
@@ -67,8 +78,8 @@ a test that checks the change.
   cannot change permissions, autonomy levels, budgets or approvals.
 - **Branch protection** is not available on a free private repository, so "only the owner merges" rests on these
   layers instead (verified by `test/kernel.test.ts`):
-  1. Only three jobs can write code: `kernel.yml` publish (pushes a new `kernel/*` branch and opens a pull request),
-     `kernel-drill.yml` (pushes a throw-away `drill/*` branch) and `security-patches.yml` (merges Dependabot patch
+  1. Only four jobs can write code: `kernel.yml` publish (pushes a new `kernel/*` branch and opens a pull request),
+     `kernel-drill.yml` and `autonomy-test.yml` (each pushes only a throw-away `drill/*` branch) and `security-patches.yml` (merges Dependabot patch
      updates only, checked by the pull request's author and branch). No other workflow has write access.
   2. None of the kernel's code calls a merge or review API or pushes to main, and those scripts are protected paths.
   3. Workflow files cannot be changed with the Actions token (GitHub's own rule), so the kernel cannot give itself
