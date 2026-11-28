@@ -248,7 +248,7 @@ export default {
       return id ? json(await outputs(store, id)) : json({ error: 'no mission' }, 404);
     }
     if (req.method === 'GET' && url.pathname === '/api/kernel/models') return json({ catalog: await catalog(store), routes: await routes(env, store) });
-    if (req.method === 'GET' && url.pathname === '/api/kernel/autonomy-test') return json({ window: await autonomyWindow(store), heartbeat: JSON.parse((await store.getSystem('heartbeat:last')) ?? 'null'), audit: await store.list('audit', "action LIKE '%autonomy test%' OR action LIKE 'missed scheduled%'", [], 'created_at DESC LIMIT 50') });
+    if (req.method === 'GET' && url.pathname === '/api/kernel/autonomy-test') return json({ window: await autonomyWindow(store), heartbeat: JSON.parse((await store.getSystem('heartbeat:last')) ?? 'null'), last_refusal: JSON.parse((await store.getSystem('heartbeat:last_refusal')) ?? 'null'), audit: await store.list('audit', "action LIKE '%autonomy test%' OR action LIKE 'missed scheduled%'", [], 'created_at DESC LIMIT 50') });
     if (req.method === 'GET' && url.pathname === '/api/kernel/incidents') return json(await store.list('kernel_incidents', '1=1', [], 'last_seen DESC LIMIT 100'));
     if (req.method === 'GET' && url.pathname === '/api/kernel/budget') return json({ limits: LIMITS, never: NEVER, measured: JSON.parse((await store.getSystem('kernel:budget')) ?? 'null') });
     if (req.method === 'GET' && url.pathname === '/api/kernel/context') return json(await kernelContext(engine));
@@ -476,7 +476,7 @@ export default {
         if (url.pathname === '/api/kernel/requeue') return json(await requeueEvents(engine, Math.min(10, Number(body.limit) || 5)));
         if (url.pathname === '/api/kernel/drill') return json(await drill(engine, String(body.kind ?? '')));
         if (url.pathname === '/api/kernel/models') return json(body.action === 'benchmark' ? await benchmarkOne(store, env as any, String(body.provider ?? ''), String(body.model ?? '')) : await discoverModels(store, env as any));
-        if (url.pathname === '/api/kernel/autonomy-test') return json(body.action === 'close' ? await closeAutonomy(store, String(body.reason ?? 'closed by the report')) : await scheduleAutonomy(store, body.start_at ? String(body.start_at) : undefined));
+        if (url.pathname === '/api/kernel/autonomy-test') return json(body.action === 'close' || body.action === 'abort' ? await closeAutonomy(store, body.action === 'abort' ? `aborted: ${String(body.reason ?? 'harness fault')}` : String(body.reason ?? 'closed by the report')) : await scheduleAutonomy(store, body.start_at ? String(body.start_at) : undefined));
         if (url.pathname === '/api/kernel/patch') return json(await writePatch(engine, body as any));
         if (url.pathname === '/api/kernel/weaknesses') return json(await findWeaknesses(engine, evolution, { ...(await kernelContext(engine)), ...(body.external ? { external: body.external } : {}), ...(body.code ? { code: body.code } : {}) }));
         if (url.pathname === '/api/kernel/budget') { await store.setSystem('kernel:budget', JSON.stringify({ ...body, recorded_at: new Date().toISOString() }).slice(0, 4000)); return json({ ok: true }); }

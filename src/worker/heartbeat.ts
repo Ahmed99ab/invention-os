@@ -15,7 +15,11 @@ export const WATCHED: Record<string, number> = {
 export async function heartbeat(store: Store, token: string | undefined, repo: string, fetchFn: typeof fetch = fetch, hourly = true, aiReady?: () => Promise<boolean>) {
   if (!token) return { enabled: false };
   const h = { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'user-agent': 'invention-os-heartbeat', 'x-github-api-version': '2022-11-28' };
-  const dispatch = async (file: string, inputs?: Record<string, string>) => (await fetchFn(`https://api.github.com/repos/${repo}/actions/workflows/${file}/dispatches`, { method: 'POST', headers: { ...h, 'content-type': 'application/json' }, body: JSON.stringify({ ref: 'main', ...(inputs ? { inputs } : {}) }) })).status;
+  const dispatch = async (file: string, inputs?: Record<string, string>) => {
+    const r = await fetchFn(`https://api.github.com/repos/${repo}/actions/workflows/${file}/dispatches`, { method: 'POST', headers: { ...h, 'content-type': 'application/json' }, body: JSON.stringify({ ref: 'main', ...(inputs ? { inputs } : {}) }) });
+    if (r.status !== 204) await store.setSystem('heartbeat:last_refusal', JSON.stringify({ at: now(), file, status: r.status, body: (await r.text().catch(() => '')).slice(0, 300) }));
+    return r.status;
+  };
   const lastRun = async (file: string) => { const r = await fetchFn(`https://api.github.com/repos/${repo}/actions/workflows/${file}/runs?per_page=1`, { headers: h }); if (!r.ok) throw new Error(`runs of ${file}: ${r.status}`); return ((await r.json()) as any).workflow_runs?.[0]?.created_at ?? null; };
   const autonomy = await autonomyTick(store, dispatch, lastRun, aiReady).catch(e => ({ error: (e as Error).message.slice(0, 200) }));
   if (!hourly) return { enabled: true, autonomy };
@@ -23,7 +27,7 @@ export async function heartbeat(store: Store, token: string | undefined, repo: s
   for (const [file, hours] of Object.entries(WATCHED)) {
     try {
       const r = await fetchFn(`https://api.github.com/repos/${repo}/actions/workflows/${file}/runs?per_page=1`, { headers: h });
-      if (!r.ok) { out.push({ workflow: file, last_run: null, action: `could not read runs (${r.status})` }); continue; }
+      if (!r.ok) { out.push({ workflow: file, last_run: null, action: `could not read runs (${r.status}: ${(await r.text()).slice(0, 160)})` }); continue; }
       const last = ((await r.json()) as any).workflow_runs?.[0]?.created_at ?? null;
       const age = last ? (Date.now() - Date.parse(last)) / 3600_000 : Infinity;
       const prev = await store.getSystem(`heartbeat:${file}`);
@@ -75,7 +79,7 @@ export async function autonomyWindow(store: Store): Promise<AutonomyWindow | nul
 export async function scheduleAutonomy(store: Store, startAt?: string) {
   const cur = await autonomyWindow(store);
   if (cur && cur.state !== 'done') return { ok: false, reason: `a test window is already ${cur.state}`, window: cur };
-  if (cur && Date.now() - Date.parse(cur.start_at) < 20 * 3600_000) return { ok: false, reason: 'a test window started less than 20 hours ago', window: cur };
+  if (cur && !/^aborted/.test(cur.close_reason ?? '') && Date.now() - Date.parse(cur.start_at) < 20 * 3600_000) return { ok: false, reason: 'a test window started less than 20 hours ago', window: cur };
   const t = startAt ? Date.parse(startAt) : Date.now();
   if (!Number.isFinite(t) || t < Date.now() - 5 * 60_000 || t > Date.now() + 48 * 3600_000) return { ok: false, reason: 'start_at must be within the next 48 hours' };
   const w: AutonomyWindow = { id: uid('auto'), start_at: new Date(t).toISOString(), state: 'scheduled', created_at: now(), steps: {} };
