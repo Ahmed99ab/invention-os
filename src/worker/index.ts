@@ -462,11 +462,16 @@ export default {
     if (url.pathname === '/api/compute/plan') {
       const ms = body.mission ? [await store.mission(String(body.mission))].filter(Boolean) : (await store.missions()).filter((x: any) => x.status === 'active');
       const out = [];
-      for (const mi of ms as any[]) out.push({ mission: mi.id, ...(await planCompute(engine, mi, Math.min(3, Number(body.limit) || 2))) });
+      for (const mi of ms as any[]) {
+        try { out.push({ mission: mi.id, ...(await planCompute(engine, mi, Math.min(3, Number(body.limit) || 2))) }); }
+        catch (e) { out.push({ mission: mi.id, error: `${(e as Error).name}: ${(e as Error).message}`.slice(0, 500) }); await store.decide(mi.id, mi.cycle, 'compute_lab', 'planning failed', (e as Error).message); }
+      }
       return json(out);
     }
     if ((m = url.pathname.match(/^\/api\/compute\/([\w-]+)\/(iteration|final)$/))) {
-      const r: any = m[2] === 'iteration' ? await computeIteration(engine, m[1], body) : await computeFinal(engine, m[1], body);
+      let r: any;
+      try { r = m[2] === 'iteration' ? await computeIteration(engine, m[1], body) : await computeFinal(engine, m[1], body); }
+      catch (e) { r = { error: `${(e as Error).name}: ${(e as Error).message}`.slice(0, 500), status: 500 }; }
       return json(r, r.status && r.error ? r.status : 200);
     }
     if (url.pathname === '/api/tick') return json({ processed: await engine.tick(Number(body.limit) || 5) });

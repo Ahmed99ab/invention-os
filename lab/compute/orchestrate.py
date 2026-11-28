@@ -120,14 +120,20 @@ def run_job(job, base_dev, base_test):
     json.dump({"experiment": ex, "preregistered": pr, "development": history, "final": {"iteration": bi, "status": status, "metrics": m, "baselines": base_test}, "verdict": r,
                "data_sha256": DATA_SHA, "env": ENV}, open(os.path.join(EVID, f"{ex}-result.json"), "w"), indent=1)
 
+PLAN_FAILED = []
+
 def main():
     os.makedirs(EVID, exist_ok=True)
     if os.environ.get("PLAN", "1") == "1":
-        log("planning:", json.dumps(api("POST", "/api/compute/plan", {"limit": int(os.environ.get("PLAN_LIMIT", "2"))}))[:2000])
+        plan = api("POST", "/api/compute/plan", {"limit": int(os.environ.get("PLAN_LIMIT", "1"))})
+        log("planning:", json.dumps(plan)[:3000])
+        if isinstance(plan, dict) and plan.get("error"): PLAN_FAILED.append(plan)
     jobs = api("GET", "/api/compute/queue")
     if isinstance(jobs, dict): log("queue error", jobs); sys.exit(1)
     log(f"{len(jobs)} compute experiment(s); data {MAN['benchmark']} sha256 {DATA_SHA[:16]}; env {ENV}")
-    if not jobs: return
+    if not jobs:
+        if PLAN_FAILED: log("planning failed and nothing is queued"); sys.exit(1)
+        return
     base_dev, base_test = baselines("dev"), baselines("test")
     log("baselines dev:", {k: round(v["top1"], 3) for k, v in base_dev.items()}, "test:", {k: round(v["top1"], 3) for k, v in base_test.items()})
     json.dump({"dev": base_dev, "test": base_test}, open(os.path.join(EVID, "baselines.json"), "w"), indent=1)
