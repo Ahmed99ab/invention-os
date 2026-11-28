@@ -243,10 +243,10 @@ export default {
       const id = url.searchParams.get('mission') ?? (await store.missions())[0]?.id;
       return id ? json(await outputs(store, id)) : json({ error: 'no mission' }, 404);
     }
-    if (url.pathname === '/api/kernel/incidents') return json(await store.list('kernel_incidents', '1=1', [], 'last_seen DESC LIMIT 100'));
-    if (url.pathname === '/api/kernel/budget') return json({ limits: LIMITS, never: NEVER, measured: JSON.parse((await store.getSystem('kernel:budget')) ?? 'null') });
-    if (url.pathname === '/api/kernel/context') return json(await kernelContext(engine));
-    if (url.pathname === '/api/compute/benchmarks') return json(Object.values(BENCHMARKS).map(b => ({ ...b, match: String(b.match) })));
+    if (req.method === 'GET' && url.pathname === '/api/kernel/incidents') return json(await store.list('kernel_incidents', '1=1', [], 'last_seen DESC LIMIT 100'));
+    if (req.method === 'GET' && url.pathname === '/api/kernel/budget') return json({ limits: LIMITS, never: NEVER, measured: JSON.parse((await store.getSystem('kernel:budget')) ?? 'null') });
+    if (req.method === 'GET' && url.pathname === '/api/kernel/context') return json(await kernelContext(engine));
+    if (req.method === 'GET' && url.pathname === '/api/compute/benchmarks') return json(Object.values(BENCHMARKS).map(b => ({ ...b, match: String(b.match) })));
     if (url.pathname === '/api/compute/queue') return json(await computeQueue(engine));
     if (url.pathname === '/api/experiments/ready') {
       // Approved prototype experiments with their code, for the sandbox runner.

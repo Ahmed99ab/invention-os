@@ -133,3 +133,23 @@ test('chat: an objective becomes a persistent task only after confirmation', asy
   assert.equal(dev.created.kind, 'roadmap item');
   assert.ok((await store.list<any>('audit', "actor='owner' AND action LIKE 'chat:%'")).length === 2);
 });
+
+test('kernel API: the watchdog identity records incidents (POST is not answered by the GET list) and nothing else', async () => {
+  const { default: worker } = await import('../src/worker/index.js');
+  const { DatabaseSync } = await import('node:sqlite');
+  const { scopedToken } = await import('../src/security/auth.js');
+  const { strictD1 } = await import('./fixtures.js');
+  const raw = new DatabaseSync(':memory:'); raw.exec(schema);
+  const env: any = { DB: strictD1(raw as any), ADMIN_TOKEN: 'secret-token-123' };
+  const k = await scopedToken('secret-token-123', 'kernel');
+  const call = (path: string, init: any = {}) => worker.fetch(new Request(`https://x.test${path}`, { ...init, headers: { 'content-type': 'application/json', 'cf-connecting-ip': '198.51.100.9', authorization: `Bearer ${init.bearer ?? k}` } }), env);
+  const post = (path: string, body: unknown) => call(path, { method: 'POST', body: JSON.stringify(body) });
+  const r: any = await (await post('/api/kernel/incidents', { signature: 'drill-target.yml|main|resource.transient|x', source: 'drill-target.yml', category: 'resource.transient', outcome: 'seen' })).json();
+  assert.equal(r.may_repair, true, JSON.stringify(r));
+  const list: any = await (await call('/api/kernel/incidents')).json();
+  assert.equal(list.length, 1);
+  assert.equal(((await (await post('/api/kernel/budget', { minutes_used_estimate: 10, limit: 2000, level: 'normal' })).json()) as any).ok, true);
+  assert.equal(((await (await call('/api/kernel/budget')).json()) as any).measured.minutes_used_estimate, 10);
+  assert.equal((await post('/api/missions', { title: 'x', problem: 'y' })).status, 403, 'the kernel cannot create missions');
+  assert.equal((await post('/api/stop', {})).status, 403, 'the kernel cannot use the emergency controls');
+});

@@ -37,7 +37,11 @@ async function engine(path: string, body?: unknown): Promise<any> {
   return j;
 }
 async function incident(signature: string, source: string, category: string, outcome: string, action?: string, detail?: Record<string, unknown>) {
-  try { return await engine('/api/kernel/incidents', { signature, source, category, outcome, action, detail }); }
+  try {
+    const r = await engine('/api/kernel/incidents', { signature, source, category, outcome, action, detail });
+    if (typeof r?.may_repair !== 'boolean') throw new Error(`unexpected incident reply ${JSON.stringify(r).slice(0, 120)}`);
+    return r;
+  }
   catch (e) { report.errors.push(`incident record failed: ${(e as Error).message}`); return { may_repair: false, status: 'unrecorded' }; }
 }
 
