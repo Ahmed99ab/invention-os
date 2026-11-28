@@ -9,18 +9,23 @@ GitHub Actions or a terminal with the repository's secrets; nothing depends on t
 |---|---|---|
 | Live database | D1 `invention-engine` on the dedicated account | permanent |
 | D1 Time Travel | same database, point in time | recent days (Cloudflare free plan: 7 days) |
-| Daily encrypted backup | Actions → "Daily encrypted backup" artifact | 90 days |
+| Daily encrypted backup (database, repository with every branch, configuration inventory) | Actions → "Daily encrypted backup and restoration test" → artifact `invention-engine-<run>` (`invention-os-backup.tar.enc`, `.sha256`); also `invention-os-backups` repository when `BACKUP_REPO_TOKEN` is set | 90 days (artifact), permanent (repository) |
+| Daily restoration test of that backup | same run → `restore-test` job and artifact `restore-test-<run>` | 90 days |
 | Pre-removal backups of both copies | Actions → "Verify independence…" → artifact `independence-report` (`invention-engine-old.sql.enc`, `invention-engine-new.sql.enc`, `report.md`) | 90 days |
 | Code and configuration | private repo `invention-os`, branch `main` | permanent |
 
-Backups are full SQL dumps (schema and rows), AES-256 encrypted with a key derived from the `ADMIN_TOKEN` secret.
+Daily backups (since 2026-11-28) are a tar of `db.sql` (full SQL dump), `repo.bundle` (the whole repository) and
+`config.json` (deployment inventory, secret names only), AES-256 encrypted with a key derived from the `ADMIN_TOKEN` secret.
 Keep a copy of `ADMIN_TOKEN` in your password manager: without it the backups cannot be decrypted.
 
 ## 1. Decrypt a backup
 
 ```sh
 key=$(printf %s backup-key | openssl dgst -sha256 -hmac "$ADMIN_TOKEN" -hex | sed 's/^.*= //')
-openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in invention-engine-new.sql.enc -out db.sql -pass "pass:$key"
+# daily backup: a tar with db.sql, repo.bundle and config.json
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in invention-os-backup.tar.enc -pass "pass:$key" | tar -xf -
+git clone repo.bundle invention-os     # the code, with every branch and its history
+# older single-file backups (independence report): -in invention-engine-new.sql.enc -out db.sql
 ```
 
 ## 2. Undo a recent mistake (minutes to days ago)
