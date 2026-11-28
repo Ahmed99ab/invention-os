@@ -167,7 +167,11 @@ test('repository automation: only four jobs can write code, and nothing merges o
   assert.deepEqual(writers.sort(), ['autonomy-test.yml', 'kernel-drill.yml', 'kernel.yml', 'security-patches.yml']);
   const at = readFileSync(new URL('autonomy-test.yml', dir), 'utf8');
   assert.match(at, /b="drill\/autonomy-\$GITHUB_RUN_ID"/, 'the autonomy test pushes only its throw-away drill branch');
-  assert.equal((at.match(/git push/g) ?? []).length, 1);
+  // Two pushes only: the throw-away drill branch, and the baseline tag after functional certification (never main).
+  const pushes = at.match(/git push[^\n]*/g) ?? [];
+  assert.equal(pushes.length, 2);
+  assert.ok(pushes.some(p => p.includes('HEAD:refs/heads/$b')) && pushes.some(p => p.includes('"refs/tags/$tag"')), pushes.join(' | '));
+  assert.match(at, /tag="baseline-/);
   const sp = readFileSync(new URL('security-patches.yml', dir), 'utf8');
   assert.match(sp, /pull_request\.user\.login == 'dependabot\[bot\]'/, 'auto-merge only for pull requests Dependabot opened');
   for (const f of ['publish.ts', 'watchdog.ts', 'guard.ts']) {

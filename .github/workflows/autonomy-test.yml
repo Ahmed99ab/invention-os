@@ -11,20 +11,24 @@ name: Autonomy test
 #              normal scheduling.
 # Paces (incremental testing, docs/CONSTITUTION.md): event = functional verification, every independent step at once
 # and each dependent step as soon as what it needs has finished (target 5 to 20 minutes); fast = the timed schedule
-# compressed 4x; standard = the real-time two-hour endurance run, kept for final certification on a frozen version.
+# compressed 4x; standard = a real-time two-hour run, only for a capability accelerated methods or normal operation cannot validate.
 # tests: "all", a list such as "2,3,5", or "auto" (rerun only failed, never-graded or invalidated tests; passes whose
 # dependencies did not change are reused, see scripts/kernel/test-select.mjs and test-deps.json).
 # Steps that need the free AI model are held while the free allocation is used up (never paid).
+# Certification autopilot (runs in the cloud with nobody online): every two hours the cron books a targeted
+# event-paced window for the tests that are not yet validly passed (tests=auto); when every test has a valid pass it
+# books nothing. The engine refuses a window while one is open and allows at most six targeted windows a day.
 on:
+  schedule: [{ cron: '23 */2 * * *' }]
   workflow_dispatch:
     inputs:
       phase: { description: 'schedule, inject, report, status, abort or start_now', required: true, default: 'schedule' }
       start_at: { description: 'schedule only: ISO time (empty: now for event pace, else next 00:10 UTC)', required: false, default: '' }
-      tests: { description: 'all, auto (only failed or invalidated tests) or a list such as 2,3,5', required: false, default: 'all' }
-      pace: { description: 'event (functional, minutes), fast (4x compressed) or standard (two-hour endurance)', required: false, default: 'standard' }
+      tests: { description: 'auto (only failed or invalidated tests), all, or a list such as 2,3,5', required: false, default: 'auto' }
+      pace: { description: 'event (functional, minutes), fast (4x compressed) or standard (real-time, only when needed)', required: false, default: 'event' }
 permissions: { contents: read }
 concurrency:
-  group: autonomy-test-${{ inputs.phase }}
+  group: autonomy-test-${{ inputs.phase || 'schedule' }}
   cancel-in-progress: false
 jobs:
   run:
@@ -36,9 +40,9 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_NEW || secrets.CLOUDFLARE_API_TOKEN }}
       ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
       R: ${{ github.repository }}
-      PHASE: ${{ inputs.phase }}
-      TESTS: ${{ inputs.tests }}
-      PACE: ${{ inputs.pace }}
+      PHASE: ${{ inputs.phase || 'schedule' }}
+      TESTS: ${{ inputs.tests || 'auto' }}
+      PACE: ${{ inputs.pace || 'event' }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - uses: actions/checkout@v4
@@ -48,7 +52,7 @@ jobs:
           { echo "ENGINE_TOKEN=$ENGINE_TOKEN"; echo "CF_ACCESS_CLIENT_ID=${CF_ACCESS_CLIENT_ID:-}"; echo "CF_ACCESS_CLIENT_SECRET=${CF_ACCESS_CLIENT_SECRET:-}"; echo "ENGINE_URL=$ENGINE_URL"; } >> "$GITHUB_ENV"
           echo "ADMIN_TOKEN=" >> "$GITHUB_ENV"
       - name: Book the window
-        if: inputs.phase == 'schedule'
+        if: env.PHASE == 'schedule'
         run: |
           set -euo pipefail
           at="${{ inputs.start_at }}"
@@ -62,30 +66,34 @@ jobs:
           jq -n --arg at "$at" --arg t "$t" --arg p "$PACE" '{start_at: $at, tests: $t, pace: $p}' > body.json
           curl -fsS -X POST "$ENGINE_URL/api/kernel/autonomy-test" -H "authorization: Bearer $ENGINE_TOKEN" -H "content-type: application/json" \
             -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" -d @body.json | tee booked.json
-          jq -e .ok booked.json >/dev/null
+          if ! jq -e .ok booked.json >/dev/null; then
+            # Not an error when the engine declines for a known reason (a window is open, or today's allowance is used).
+            echo "Not booked: $(jq -r .reason booked.json)" >> "$GITHUB_STEP_SUMMARY"
+            jq -r .reason booked.json | grep -qE 'already|six targeted|20 hours' && exit 0 || exit 1
+          fi
           echo "Autonomy test booked for $at (UTC): tests $t, pace $PACE. The engine starts it; nothing else is needed." >> "$GITHUB_STEP_SUMMARY"
           if [ "$PACE" = event ]; then
             curl -fsS -X POST "$ENGINE_URL/api/kernel/autonomy-test" -H "authorization: Bearer $ENGINE_TOKEN" -H "content-type: application/json" \
               -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" -d '{"action":"start_now"}' | jq -c . | cut -c1-2000
           fi
       - name: Status (read only)
-        if: inputs.phase == 'status'
+        if: env.PHASE == 'status'
         run: |
           for p in kernel/autonomy-test ticker; do echo "== $p"; curl -sS "$ENGINE_URL/api/$p" -H "authorization: Bearer $ENGINE_TOKEN" -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" | jq -c . | cut -c1-6000; done
           g() { curl -sS "$ENGINE_URL/api/$1" -H "authorization: Bearer $ENGINE_TOKEN" -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET"; }
           echo "== missions"; g kernel/missions | jq -c '.[]' | cut -c1-8000
       - name: Start now (runs the engine's test step at once instead of waiting for its 15-minute alarm)
-        if: inputs.phase == 'start_now'
+        if: env.PHASE == 'start_now'
         run: |
           curl -fsS -X POST "$ENGINE_URL/api/kernel/autonomy-test" -H "authorization: Bearer $ENGINE_TOKEN" -H "content-type: application/json" \
             -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" -d '{"action":"start_now"}' | jq -c . | cut -c1-3000
       - name: Abort the open window (a fault in the test harness itself; the window is not counted)
-        if: inputs.phase == 'abort'
+        if: env.PHASE == 'abort'
         run: |
           curl -fsS -X POST "$ENGINE_URL/api/kernel/autonomy-test" -H "authorization: Bearer $ENGINE_TOKEN" -H "content-type: application/json" \
             -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" -d '{"action":"abort","reason":"${{ inputs.start_at }}"}' | jq -c .
       - name: Inject the controlled faults
-        if: inputs.phase == 'inject'
+        if: env.PHASE == 'inject'
         run: |
           set -euo pipefail
           bash scripts/kernel/budget-gate.sh
@@ -127,18 +135,34 @@ jobs:
             echo "Kernel started at $(date -u +%H:%M:%S) with mode $mode" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
       - uses: actions/upload-artifact@v4
-        if: inputs.phase == 'inject'
+        if: env.PHASE == 'inject'
         with: { name: autonomy-inject, path: inject.json, retention-days: 90 }
       - name: Grade, report and restore normal scheduling
-        if: inputs.phase == 'report'
+        if: env.PHASE == 'report'
         run: |
           set -euo pipefail
           node scripts/kernel/autonomy-report.mjs > autonomy-report.md || { echo "# FAILED: the grader itself crashed (see the run log)" > autonomy-report.md; }
           cat autonomy-report.md >> "$GITHUB_STEP_SUMMARY"
           gh label create autonomy-test -R "$R" --color 0e8a16 --description "Unattended autonomy test reports" 2>/dev/null || true
           gh issue create -R "$R" --title "Autonomy test $(date -u +%Y-%m-%d): $(head -1 autonomy-report.md | sed 's/^# //')" --label autonomy-test --body-file autonomy-report.md
+      - name: Functional certification and baseline (only when every test has a valid unattended pass)
+        if: env.PHASE == 'report'
+        run: |
+          set -euo pipefail
+          # Certification is by evidence, not by time (docs/CONSTITUTION.md): every one of the seven tests must have a
+          # stored unattended pass whose dependencies did not change since. Then this commit is the verified baseline:
+          # an annotated tag and a fresh encrypted backup with its restore test. Real-time reliability stays PENDING.
+          left=$(node scripts/kernel/test-select.mjs "$GITHUB_SHA")
+          if [ -n "$left" ]; then echo "Not certified yet: tests $left still need a valid pass." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          tag="baseline-$(date -u +%Y%m%d)-${GITHUB_SHA::7}"
+          if git ls-remote --exit-code --tags origin "$tag" >/dev/null 2>&1; then echo "Baseline $tag already exists."; exit 0; fi
+          git -c user.name=invention-os -c user.email=kernel@invention-os.invalid tag -a "$tag" -m "Functional certification: all seven autonomy tests passed unattended (event pace). Report: $RUN_URL. Real-time reliability: pending (passive monitoring)." "$GITHUB_SHA"
+          git push -q origin "refs/tags/$tag"
+          gh api -X POST "repos/$R/actions/workflows/backup.yml/dispatches" -f ref=main
+          gh issue create -R "$R" --title "Verified baseline $tag" --label autonomy-test --body "All seven functional tests have valid unattended passes on ${GITHUB_SHA::7}. Tagged \`$tag\`; an encrypted backup with restore test was started. Real-time reliability stays pending until normal operation has produced enough evidence. Report run: $RUN_URL"
+          echo "Certified: $tag" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
-        if: always() && inputs.phase == 'report'
+        if: always() && env.PHASE == 'report'
         with: { name: autonomy-report, path: 'autonomy-report.md', retention-days: 90, if-no-files-found: ignore }
       - name: Remove this run's service token
         if: always()

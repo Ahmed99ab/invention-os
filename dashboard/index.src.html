@@ -994,11 +994,21 @@ async function addPasskey(name){
 
 /* ---------- Evolution Kernel: chat control, incidents, budget ---------- */
 async function loadKern(){if(!LIVE){ui.kern=ui.kern||{incidents:[],budget:null};if(cur==='kernel')render();return}
- try{const [a,b]=await Promise.all([fetch('api/kernel/incidents',{credentials:'same-origin'}),fetch('api/kernel/budget',{credentials:'same-origin'})]);if(toLogin(a)||toLogin(b))return;ui.kern={incidents:a.ok?await a.json():[],budget:b.ok?await b.json():null};if(cur==='kernel')render()}catch{}}
+ try{const [a,b,c]=await Promise.all([fetch('api/kernel/incidents',{credentials:'same-origin'}),fetch('api/kernel/budget',{credentials:'same-origin'}),fetch('api/kernel/autonomy-test',{credentials:'same-origin'})]);if(toLogin(a)||toLogin(b))return;ui.kern={incidents:a.ok?await a.json():[],budget:b.ok?await b.json():null,auto:c.ok?await c.json():null};if(cur==='kernel')render()}catch{}}
+const TESTN={1:'Recover failed jobs',2:'Diagnose an injected bug',3:'Fix it in a tested pull request',4:'Run a real experiment',5:'Find a weakness, propose a measurable fix',6:'Encrypted backup and verified restore',7:'Recover a missed scheduled job'};
+function certCard(A){
+ if(!A)return `<div class="card c12"><h2>Capability verification</h2>${empty(LIVE?'Loading…':'Available when connected to your engine','Graded results of the seven autonomy tests come from the engine.')}</div>`;
+ const R=A.results||{},w=A.window,ok=[1,2,3,4,5,6,7].filter(n=>R[n]?.pass).length;
+ const rows=[1,2,3,4,5,6,7].map(n=>{const x=R[n];const st=!x?['Not graded','c-amber']:x.assisted?['Assisted','c-amber']:x.pass?['Passed','c-emer']:['Failed','c-coral'];
+  return `<tr><td>${n}</td><td>${esc(TESTN[n])}</td><td><span class="bd ${st[1]}">${st[0]}</span></td><td class="mono small" dir="ltr">${x?esc(x.sha.slice(0,7)):'—'}</td><td>${x?ago(x.at):'—'}</td><td>${x?.url?`<a href="${esc(x.url)}" target="_blank" rel="noopener">report</a>`:''}</td></tr>`}).join('');
+ const win=w&&w.state!=='done'?`<span class="bd c-blue">${esc(w.state)}</span> <span class="mut small">tests ${esc((w.tests||[]).join(', '))}, ${esc(w.pace||'standard')} pace, from ${ago(w.start_at)}</span>`:'<span class="mut small">No test running. The cloud autopilot books the tests that still need a valid pass every two hours.</span>';
+ return `<div class="card c12"><h2>Capability verification <span class="s">graded only from GitHub's and the engine's records; a pass is reused only while nothing it depends on changed</span></h2>
+ <div class="kpis"><div class="kpi"><b>${ok} / 7</b><span>Passed unattended at their latest grading</span></div><div class="kpi"><b>${ok===7?'All seven passed':'Not yet'}</b><span>Functional certification: the baseline is tagged only after a check that no dependency changed since each pass</span></div><div class="kpi"><b>Pending</b><span>Real-time reliability (passive monitoring of normal operation)</span></div></div>
+ <p style="margin:8px 0">${win}</p><div style="overflow-x:auto"><table class="st"><thead><tr><th>#</th><th>Test</th><th>Result</th><th>Commit</th><th>Graded</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></div>`}
 V.kernel=()=>{
  const K=ui.kern||{},inc=K.incidents||[],B=K.budget||{},M=B.measured,L=B.limits||{},chatlog=ui.chat||[];
  const stc={open:'c-amber',repairing:'c-blue',resolved:'c-emer',escalated:'c-coral'};
- return `<div class="grid">
+ return `<div class="grid">${certCard(K.auto)}
  <div class="card c12"><h2>Talk to the lab <span class="s">State an objective or ask a question. Objectives become persistent research, experiment, benchmark or development tasks after you confirm.</span></h2>
  <div id="ch-log" style="display:flex;flex-direction:column;gap:8px;margin-bottom:10px">${chatlog.length?chatlog.map((m,i)=>`<div style="align-self:${m.who==='you'?'flex-end':'flex-start'};max-width:85%" class="${m.who==='you'?'kpi':'kpi'}"><span class="mut small">${m.who==='you'?'<span>You</span>':'Invention OS'}</span><div style="white-space:pre-wrap">${esc(m.text)}</div>${m.plan&&!m.done?`<div class="btns" style="margin-top:8px"><span class="bd c-vio">${esc(m.plan.kind)}</span> <b>${esc(m.plan.title)}</b></div><p class="mut small" style="margin:4px 0">${esc(m.plan.success||'')}</p><div class="btns"><button class="b p" data-chconf="${i}">Create this task</button></div>`:''}${m.done?`<p class="mut small"><span>Created</span>: ${esc(m.done)}</p>`:''}</div>`).join(''):`<p class="mut">${'<span>For example</span>: «ابدأ تجربة تقارن طرق مطابقة صور القطط» · «ما الذي فشل هذا الأسبوع ولماذا؟»'}</p>`}</div>
  <label class="f" for="ch-in">Message</label><textarea class="inp" id="ch-in" rows="3" placeholder="اكتب هدفًا أو سؤالًا"></textarea>

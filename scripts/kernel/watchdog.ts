@@ -246,7 +246,9 @@ try { await engineChecks(); } catch (e) { report.errors.push(`engine: ${(e as Er
 if (report.budget?.level !== 'stop') {
   for (const f of codeFaults.slice(0, 1)) {
     const changed = (f.regression?.changed_files ?? []).filter((p: string) => /^(src|lab|scripts|test)\//.test(p));
-    const evidence = `${f.log}\n\n${f.regression ? `CHANGES SINCE THE LAST PASSING RUN ON MAIN (${f.regression.last_green_run}):\n${f.regression.diff}` : 'No earlier passing run to compare with.'}`;
+    // The diff goes first: when a free model's request limit forces the compact retry, the evidence is cut from the
+    // end, and the change that broke the run is worth more than the rest of the log (targeted run #15, 2026-11-28).
+    const evidence = `${f.regression ? `CHANGES SINCE THE LAST PASSING RUN ON MAIN (${f.regression.last_green_run}):\n${f.regression.diff}` : 'No earlier passing run to compare with.'}\n\nFAILING LOG:\n${f.log}`;
     await requestPatch('repair', `Make the failing "${f.workflow}" run on branch ${f.branch} pass by fixing the cause in the source code. Do not edit or weaken tests.`, `${f.category}: ${f.signature}`, evidence, [...changed, ...f.files], { incident_signature: `${f.workflow}|${f.branch}|${f.category}|${f.signature}`, base: f.branch, failing_run: f.run, sha: f.sha });
   }
   if (MODE.includes('evolve')) await weaknesses();

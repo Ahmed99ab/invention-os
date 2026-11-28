@@ -72,12 +72,14 @@ if (sel.has(2) || sel.has(3)) {
   const patchErrors = kernelRuns.flatMap((k) => (k.report?.errors ?? []).filter((e) => /patch/.test(e)).map((e) => `${e.slice(0, 260)} (${k.run.html_url})`));
   const failing = branch ? (ghTry(`repos/${R}/actions/workflows/test.yml/runs?branch=${encodeURIComponent(branch)}&per_page=1`, {}).workflow_runs ?? [])[0] : null;
   const files = JSON.stringify(pReq?.files ?? []);
-  add(2, 'Diagnose a deliberately introduced bug on an isolated branch', !!(failing?.conclusion === 'failure' && pReq?.ok && /src\/util\.ts/.test(files)),
-    `Regression injected on \`${branch ?? '?'}\` (main untouched); ${link(failing, 'test run on that branch')}: ${failing?.conclusion ?? '?'}. Diagnosis by ${link(fixRun?.run, 'kernel run')}: ${pReq ? `${pReq.ok ? 'patch written' : 'refused'}: ${pReq.summary ?? pReq.reason ?? ''}; files ${files}` : deferred.length ? `deferred: ${JSON.stringify(deferred).slice(0, 300)}` : patchErrors.length ? `patch request failed: ${patchErrors.join('; ')}` : 'no patch request'}.`,
-    fixRun ? lines(runLog(fixRun.run.id), /patch|diagnos|code_fault|regression/i, 8) : []);
-  const pr = branch ? ghTry(`repos/${R}/pulls?state=all&base=${encodeURIComponent(branch)}&per_page=5`, [])[0] : null;
   const ev = fixRun?.evidence ?? '';
   const before = /Before the patch: \*\*(\w+)\*\*/.exec(ev)?.[1], after = /After the patch: \*\*(\w+)\*\*/.exec(ev)?.[1];
+  // A diagnosis counts only when the tests confirm it: the patch targets the right file AND makes the failing tests
+  // pass in the job with no secrets (run #15 wrote a patch to the right file for the wrong cause; that is not a pass).
+  add(2, 'Diagnose a deliberately introduced bug on an isolated branch', !!(failing?.conclusion === 'failure' && pReq?.ok && /src\/util\.ts/.test(files) && before === 'failure' && after === 'success'),
+    `Regression injected on \`${branch ?? '?'}\` (main untouched); ${link(failing, 'test run on that branch')}: ${failing?.conclusion ?? '?'}. Diagnosis by ${link(fixRun?.run, 'kernel run')}: ${pReq ? `${pReq.ok ? 'patch written' : 'refused'}: ${pReq.summary ?? pReq.reason ?? ''}; files ${files}; tests before the patch ${before ?? '?'}, after ${after ?? '?'}` : deferred.length ? `deferred: ${JSON.stringify(deferred).slice(0, 300)}` : patchErrors.length ? `patch request failed: ${patchErrors.join('; ')}` : 'no patch request'}.`,
+    fixRun ? lines(runLog(fixRun.run.id), /patch|diagnos|code_fault|regression/i, 8) : []);
+  const pr = branch ? ghTry(`repos/${R}/pulls?state=all&base=${encodeURIComponent(branch)}&per_page=5`, [])[0] : null;
   const job = (n) => fixRun?.jobs.find((j) => j.name === n);
   add(3, 'Generate, test and submit a code fix as a pull request', !!(pr && before === 'failure' && after === 'success' && job('publish')?.conclusion === 'success' && !pr.merged_at),
     `Jobs in ${link(fixRun?.run, 'kernel run')}: ${(fixRun?.jobs ?? []).map((j) => `${j.name} ${j.conclusion}`).join(', ') || 'none'}. Tests before the patch: ${before ?? '?'}, after: ${after ?? '?'} (in the job with no secrets). Pull request: ${pr ? `[#${pr.number}](${pr.html_url}) by ${pr.user?.login}, ${pr.merged_at ? 'MERGED (not allowed)' : pr.state === 'open' ? 'open, waiting for the owner' : pr.state}` : 'none'}.`);

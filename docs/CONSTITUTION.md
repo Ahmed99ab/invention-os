@@ -59,10 +59,23 @@ first reaction to a failure.
    Only the grader writes results, only for the tests its window ran, and an assisted run is never stored as a pass.
 5. **Fail fast.** The grader stops waiting as soon as a step that others depend on has failed and reports that step's
    error as the root cause of the dependent tests.
-6. **Short end-to-end**: all seven tests at event pace (target 5 to 20 minutes, bounded by the real jobs' own run time).
-7. **Endurance certification**: the two-hour standard-pace run, only after every earlier stage passes, only for final
-   certification or a change that genuinely needs real-time validation, at most once per 20 hours, and with the
-   version frozen: no commit may reach main during it.
+6. **Functional certification**: all seven tests at event pace (target 5 to 10 minutes, bounded by the real jobs' own run time).
+7. **Certification is by evidence, not by time** (owner, 2026-11-28). When all seven functional tests pass
+   independently (unattended, no assistance detected) on one commit, that commit is the verified baseline: it is
+   backed up and tagged, and the next approved development phase may start. No dedicated two-hour waiting period
+   blocks development.
+8. **Real-time reliability is a separate claim**, verified passively from normal operation: the grader's stored
+   results, the daily health report, the heartbeat's overdue checks, kernel incidents and backup restore tests. It
+   stays marked PENDING until enough operational evidence exists, and accelerated or virtual-clock results are never
+   reported as operational endurance. A dedicated real-time run (`pace=standard`) is required only for a capability
+   that neither accelerated methods nor normal operation can validate, at most once per 20 hours, with the version
+   frozen.
+
+**Cloud autopilot.** Nothing in this method needs a person's computer or a live Claude Code session: the engine's
+alarm (Cloudflare) runs the windows, GitHub Actions runs the jobs, and `autonomy-test.yml` books a `tests=auto`
+event window every two hours by cron until every test has a valid pass. The report job then tags the verified
+baseline (`baseline-<date>-<sha>`, the only tag it may push) and starts an encrypted backup with its restore test.
+Results are on the dashboard (Kernel page, Capability verification) and in issues labelled autonomy-test.
 
 Assistance is detected, not declared: a run counts as assisted if any commit reached main during the window, or any
 run in it was started or re-run by a person (a run is the system's own only if GitHub's bot started it or it matches a
