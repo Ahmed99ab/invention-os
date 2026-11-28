@@ -247,6 +247,18 @@ export default {
       const id = url.searchParams.get('mission') ?? (await store.missions())[0]?.id;
       return id ? json(await outputs(store, id)) : json({ error: 'no mission' }, 404);
     }
+    if (req.method === 'GET' && url.pathname === '/api/kernel/missions') {
+      // Light read for the kernel and the test harness: per mission, hypothesis states and the latest decisions.
+      const out = [];
+      for (const mi of await store.missions()) out.push({
+        id: mi.id, title: mi.title, status: mi.status, cycle: mi.cycle,
+        hypotheses: await store.db.all('SELECT status, COUNT(*) n FROM hypotheses WHERE mission_id=? GROUP BY status', [mi.id]),
+        experiments: await store.db.all('SELECT kind, status, COUNT(*) n FROM experiments WHERE mission_id=? GROUP BY kind, status', [mi.id]),
+        decisions: (await store.db.all<any>('SELECT agent, action, rationale, created_at FROM decisions WHERE mission_id=? ORDER BY rowid DESC LIMIT 25', [mi.id])).map(d => ({ ...d, rationale: String(d.rationale ?? '').slice(0, 240) })),
+        pending_events: await store.db.all('SELECT type, status, COUNT(*) n FROM events WHERE mission_id=? AND status != \'done\' GROUP BY type, status', [mi.id]),
+      });
+      return json(out);
+    }
     if (req.method === 'GET' && url.pathname === '/api/kernel/models') return json({ catalog: await catalog(store), routes: await routes(env, store) });
     if (req.method === 'GET' && url.pathname === '/api/kernel/autonomy-test') return json({ window: await autonomyWindow(store), heartbeat: JSON.parse((await store.getSystem('heartbeat:last')) ?? 'null'), last_refusal: JSON.parse((await store.getSystem('heartbeat:last_refusal')) ?? 'null'), audit: await store.list('audit', "action LIKE '%autonomy test%' OR action LIKE 'missed scheduled%'", [], 'created_at DESC LIMIT 50') });
     if (req.method === 'GET' && url.pathname === '/api/kernel/incidents') return json(await store.list('kernel_incidents', '1=1', [], 'last_seen DESC LIMIT 100'));

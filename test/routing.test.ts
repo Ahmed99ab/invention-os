@@ -91,3 +91,20 @@ test('free providers: specs only for configured keys, price 0; benchmark scores 
   const w = await benchmarkModel(wrong, 'groq');
   assert.ok(!w.eligible && w.composite < 0.5);
 });
+
+test('routing: a request too large for a free tier is learned and sent to a model that can take it', async () => {
+  let calls = 0;
+  const { m, sup, store, log } = await setup(l => [
+    { id: 'groq:small-tpm', family: 'groq', tier: 'large', provider: { ...fake('groq', l), async chat(req: any) { calls++; if (req.user.length > 20000) throw new Error('groq 413: {"error":{"message":"Request too large for model on tokens per minute (TPM): Limit 8000, Requested 12583"}}'); return { text: '{}', tokensIn: 1, tokensOut: 1, usd: 0, provider: 'groq', model: 'g' }; } } },
+    { id: 'gem', family: 'gemini', tier: 'large', provider: fake('gemini', l) },
+  ]);
+  const big = 'x'.repeat(30000);
+  await sup.call('engineer', m, { system: 's', user: big }, { dataClass: 'code', critical: true });
+  assert.equal(await store.getSystem('limit:groq:small-tpm'), '8000', 'limit learned from the refusal');
+  assert.ok(log.some(x => x.startsWith('gemini:')), 'served by the next approved model');
+  calls = 0;
+  await sup.call('engineer', m, { system: 's', user: big }, { dataClass: 'code', critical: true });
+  assert.equal(calls, 0, 'the too-small model is skipped without a wasted call');
+  await sup.call('engineer', m, { system: 's', user: 'small' }, { dataClass: 'code', critical: true });
+  assert.equal(calls, 1, 'small requests still use it');
+});

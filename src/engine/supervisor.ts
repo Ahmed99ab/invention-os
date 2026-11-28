@@ -104,6 +104,10 @@ export class Supervisor {
       if (external && !mayReceive(m.family, cls)) { errors.push(`${m.id}: confidential ${cls} data, provider not approved for it`); continue; }
       const full = await this.allowance(m.family, critical, dayStart.toISOString());
       if (full) { errors.push(full); continue; }
+      // Request-size limits learned from earlier refusals (free tiers cap tokens per request or per minute).
+      const need = Math.ceil((req.system.length + req.user.length) / 3.5) + (req.maxTokens ?? 1500);
+      const limit = Number(await this.store.getSystem(`limit:${m.id}`));
+      if (limit && need > limit) { errors.push(`${m.id}: request too large (about ${need} tokens, limit ${limit})`); continue; }
       try {
         const res = await p.chat(external ? { ...req, system: redact(req.system), user: redact(req.user) } : req);
         this.lastModel.set(role, m.id);
@@ -113,6 +117,8 @@ export class Supervisor {
         });
         return res;
       } catch (e) {
+        const lim = /request too large|\b413\b/i.test((e as Error).message) ? Number(/Limit\s*:?\s*(\d{3,})/i.exec((e as Error).message)?.[1]) : NaN;
+        if (Number.isFinite(lim)) await this.store.setSystem(`limit:${m.id}`, String(lim));
         const c = await this.pool.fail(m, e);
         errors.push(`${m.id}: ${c.reason} (${(e as Error).message.slice(0, 120)})`);
         await this.store.decide(mission.id, mission.cycle, 'supervisor', `model fallback (${role})`, `${m.id} ${c.reason}, cooling until ${c.until}`);

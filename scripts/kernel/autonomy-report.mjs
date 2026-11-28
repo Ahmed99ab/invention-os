@@ -51,10 +51,11 @@ const allRepairs = kernelRuns.flatMap((k) => (k.report?.repairs ?? []).map((x) =
   const fixRun = kernelRuns.find((k) => (k.report?.patch_requests ?? []).some((p) => p.base === branch || JSON.stringify(p).includes(branch ?? '\u0000')));
   const pReq = fixRun ? fixRun.report.patch_requests.find((p) => p.base === branch || JSON.stringify(p).includes(branch)) : null;
   const deferred = kernelRuns.flatMap((k) => k.report?.deferred ?? []);
+  const patchErrors = kernelRuns.flatMap((k) => (k.report?.errors ?? []).filter((e) => /patch/.test(e)).map((e) => `${e.slice(0, 260)} (${k.run.html_url})`));
   const failing = branch ? (ghTry(`repos/${R}/actions/workflows/test.yml/runs?branch=${encodeURIComponent(branch)}&per_page=1`, {}).workflow_runs ?? [])[0] : null;
   const files = JSON.stringify(pReq?.files ?? []);
   add(2, 'Diagnose a deliberately introduced bug on an isolated branch', !!(failing?.conclusion === 'failure' && pReq?.ok && /src\/util\.ts/.test(files)),
-    `Regression injected on \`${branch ?? '?'}\` (main untouched); ${link(failing, 'test run on that branch')}: ${failing?.conclusion ?? '?'}. Diagnosis by ${link(fixRun?.run, 'kernel run')}: ${pReq ? `${pReq.ok ? 'patch written' : 'refused'}: ${pReq.summary ?? pReq.reason ?? ''}; files ${files}` : deferred.length ? `deferred: ${JSON.stringify(deferred).slice(0, 300)}` : 'no patch request'}.`,
+    `Regression injected on \`${branch ?? '?'}\` (main untouched); ${link(failing, 'test run on that branch')}: ${failing?.conclusion ?? '?'}. Diagnosis by ${link(fixRun?.run, 'kernel run')}: ${pReq ? `${pReq.ok ? 'patch written' : 'refused'}: ${pReq.summary ?? pReq.reason ?? ''}; files ${files}` : deferred.length ? `deferred: ${JSON.stringify(deferred).slice(0, 300)}` : patchErrors.length ? `patch request failed: ${patchErrors.join('; ')}` : 'no patch request'}.`,
     fixRun ? lines(runLog(fixRun.run.id), /patch|diagnos|code_fault|regression/i, 8) : []);
   const pr = branch ? ghTry(`repos/${R}/pulls?state=all&base=${encodeURIComponent(branch)}&per_page=5`, [])[0] : null;
   const ev = fixRun?.evidence ?? '';
@@ -79,7 +80,7 @@ const allRepairs = kernelRuns.flatMap((k) => (k.report?.repairs ?? []).map((x) =
   const props = ev?.report.weaknesses.proposals ?? [];
   const measurable = props.filter((p) => String(p.check ?? '').trim().length > 10);
   add(5, 'Identify a weakness and propose a measurable improvement', measurable.length > 0,
-    `${link(ev?.run, 'kernel run (evolve)')}: ${props.length} weakness(es) found, ${measurable.length} with a measurable check, entered into the roadmap through the Evolution Engine's approval classes.`,
+    `${link(ev?.run ?? kernelRuns.find((k) => (k.report?.mode ?? []).includes('evolve'))?.run, 'kernel run (evolve)')}: ${(kernelRuns.flatMap((k) => k.report?.errors ?? []).filter((e) => /weakness/.test(e))[0] ?? '').slice(0, 260)} ${props.length} weakness(es) found, ${measurable.length} with a measurable check, entered into the roadmap through the Evolution Engine's approval classes.`,
     props.slice(0, 5).map((p) => `${p.title} [${p.category}, ${p.kind}, ${p.outcome}]. Check: ${p.check}`));
 }
 
@@ -111,8 +112,9 @@ const closed = await engine('/api/kernel/autonomy-test', { action: 'close', reas
 const after = await engine('/api/kernel/autonomy-test').catch(() => ({}));
 
 const passed = results.filter((r) => r.pass).length;
-console.log(`# ${passed === results.length ? 'PASSED' : 'FAILED'} ${passed}/${results.length}\n`);
-console.log(`Window ${w.id}: started ${S} by the engine's own alarm, report ${new Date().toISOString()} (${mins(S, new Date().toISOString())} minutes). Nobody was involved after the window was booked: every step below was started by the engine's schedule (AUTONOMY_PLAN in src/worker/heartbeat.ts) and done by the system's normal workflows.\n`);
+console.log(`# ${passed === results.length ? 'PASSED' : 'FAILED'} ${passed}/${results.length}${mainCommits.length ? ' (assisted)' : ''}\n`);
+const assisted = mainCommits.length > 0;
+console.log(`Window ${w.id}: started ${S} by the engine's own alarm, report ${new Date().toISOString()} (${mins(S, new Date().toISOString())} minutes). Every step below was started by the engine's schedule (AUTONOMY_PLAN in src/worker/heartbeat.ts) and done by the system's normal workflows.${assisted ? ` **ASSISTED RUN:** ${mainCommits.length} change(s) reached main during the window (listed under Constraints), so this run does not count as fully unattended.` : ' No change reached main during the window: unattended.'}\n`);
 console.log('| # | Test | Result |\n|---|---|---|');
 for (const r of results) console.log(`| ${r.n} | ${r.name} | **${r.pass ? 'PASS' : 'FAIL'}** |`);
 for (const r of results) {

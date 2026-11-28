@@ -46,6 +46,8 @@ export function classifyError(err: unknown): { scope: 'model' | 'family'; ms: nu
   const msg = String((err as Error)?.message ?? err).toLowerCase();
   const nextUtcMidnight = () => { const d = new Date(); d.setUTCHours(24, 0, 0, 0); return d.getTime() - Date.now(); };
   if (/daily|neuron|allocation|quota|exceeded your|insufficient|credit|3036/.test(msg)) return { scope: 'family', ms: nextUtcMidnight(), reason: 'quota exhausted' };
+  // Too big for this model's (free-tier) request limit: not a fault of the model; the caller sends it elsewhere or smaller.
+  if (/\b413\b|request too large|context.?length|maximum context|too many tokens/.test(msg)) return { scope: 'model', ms: 0, reason: 'request too large for this model' };
   if (/429|rate.?limit|too many requests/.test(msg)) return { scope: 'family', ms: 60_000, reason: 'rate limited' };
   if (/410|deprecated|retired|5028/.test(msg)) return { scope: 'model', ms: 30 * 24 * 3600_000, reason: 'model retired' };
   if (/404|not found|no such model|unknown model|invalid model|5007/.test(msg)) return { scope: 'model', ms: 24 * 3600_000, reason: 'model unavailable' };

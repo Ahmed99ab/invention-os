@@ -86,9 +86,18 @@ const CONSTITUTION_TEXT = `You work for the Evolution Kernel of Invention OS. Yo
 /** Write a patch: full new contents for at most LIMITS.patchFiles files. Paths are checked here and again,
  *  independently, by the guard job before anything is tested or published. */
 export async function writePatch(engine: Engine, p: { kind?: 'repair' | 'development'; goal: string; diagnosis?: string; evidence?: string; files: { path: string; content: string }[]; tree?: string[] }) {
+  try { return await writePatchSized(engine, p, { evidence: 6000, tree: 400, files: 40000 }); }
+  catch (e) {
+    // Too large for every approved free model: try once more with a compact request.
+    if (!/too large/i.test((e as Error).message)) throw e;
+    return writePatchSized(engine, p, { evidence: 2500, tree: 60, files: 14000 });
+  }
+}
+
+async function writePatchSized(engine: Engine, p: Parameters<typeof writePatch>[1], sz: { evidence: number; tree: number; files: number }) {
   const text = await kernelCall(engine, 'engineer',
     `You are the Engineer of the Evolution Kernel. ${CONSTITUTION_TEXT}`,
-    `GOAL: ${p.goal}\nDIAGNOSIS: ${p.diagnosis ?? 'none yet'}\nEVIDENCE (logs, failing output):\n${String(p.evidence ?? '').slice(-6000)}\n\nREPOSITORY FILES (paths):\n${(p.tree ?? []).slice(0, 400).join('\n')}\n\nCURRENT CONTENTS OF THE RELEVANT FILES:\n${p.files.map(f => `--- ${f.path}\n${f.content}`).join('\n').slice(0, 40000)}\n\nReturn JSON {"summary": string, "root_cause": string, "files": [{"path": string, "content": string}], "test": string} where files hold the COMPLETE new contents (at most ${LIMITS.patchFiles} files) and test names the test that proves the change.${p.kind === 'repair' ? ' This is a REPAIR: fix the cause in the source; never edit, delete or weaken a test (files under test/ are refused).' : ' Add or extend a test under test/ that checks the change.'}`,
+    `GOAL: ${p.goal}\nDIAGNOSIS: ${p.diagnosis ?? 'none yet'}\nEVIDENCE (logs, failing output):\n${String(p.evidence ?? '').slice(-sz.evidence)}\n\nREPOSITORY FILES (paths):\n${(p.tree ?? []).slice(0, sz.tree).join('\n')}\n\nCURRENT CONTENTS OF THE RELEVANT FILES:\n${p.files.map(f => `--- ${f.path}\n${f.content}`).join('\n').slice(0, sz.files)}\n\nReturn JSON {"summary": string, "root_cause": string, "files": [{"path": string, "content": string}], "test": string} where files hold the COMPLETE new contents (at most ${LIMITS.patchFiles} files) and test names the test that proves the change.${p.kind === 'repair' ? ' This is a REPAIR: fix the cause in the source; never edit, delete or weaken a test (files under test/ are refused).' : ' Add or extend a test under test/ that checks the change.'}`,
     6000);
   const r = parseJson<any>(text);
   const files = (Array.isArray(r?.files) ? r.files : []).slice(0, LIMITS.patchFiles).map((f: any) => ({ path: String(f.path ?? '').replace(/^\.?\//, ''), content: String(f.content ?? '') }));
@@ -105,13 +114,23 @@ export async function writePatch(engine: Engine, p: { kind?: 'repair' | 'develop
 /** Weakness finder: the whole system is in scope, including categories nobody listed. Findings become roadmap
  *  items through the existing Evolution Engine, which classifies risk and applies the approval gates. */
 export async function findWeaknesses(engine: Engine, evolution: Evolution, context: Record<string, unknown>) {
-  const text = await kernelCall(engine, 'chief_scientist',
+  let text: string;
+  try { text = await weaknessCall(engine, context, 30000, 3500); }
+  catch (e) { if (!/too large/i.test((e as Error).message)) throw e; text = await weaknessCall(engine, context, 11000, 2000); }
+  return proposeWeaknesses(evolution, text);
+}
+
+function weaknessCall(engine: Engine, context: Record<string, unknown>, evidenceChars: number, maxTokens: number) {
+  return kernelCall(engine, 'chief_scientist',
     `You are the self-assessment of Invention OS, an autonomous research and invention laboratory. ${CONSTITUTION_TEXT}`,
     `Assess the WHOLE system from the evidence below: architecture, code quality, tests, reliability, security posture, UI and UX, intelligence of the research loop, experimental capability, memory, automation, cost, and anything else you notice, including categories not on this list. Compare with the strongest external approaches in the evidence (global benchmarking), citing their URLs. Do not praise. Find the weaknesses that most limit the system's ability to produce new, measured knowledge on its own.
 Return JSON {"weaknesses": [{"category": string, "title": string, "evidence": string, "external_reference": string|null, "impact": 1-5, "effort": 1-5, "measurable_check": string, "change_kind": "method"|"strategy"|"feature"|"architecture", "patchable": boolean, "files": [string]}]} with at most 5 items, most important first. measurable_check must be something a test or a benchmark can decide.
 
 EVIDENCE:
-${JSON.stringify(context).slice(0, 30000)}`, 3500);
+${JSON.stringify(context).slice(0, evidenceChars)}`, maxTokens);
+}
+
+async function proposeWeaknesses(evolution: Evolution, text: string) {
   const r = parseJson<any>(text);
   const items = (Array.isArray(r?.weaknesses) ? r.weaknesses : []).slice(0, 5);
   const out = [];
