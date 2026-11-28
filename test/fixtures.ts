@@ -1,5 +1,6 @@
 // Offline fixtures: a scripted "lab" of agents and fake documentation, so the whole loop
 // can be exercised deterministically without network or model costs.
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { scripted } from '../src/models/provider.js';
 import type { ResearchTools } from '../src/tools/research.js';
 
@@ -158,4 +159,10 @@ export function strictD1(raw: { prepare(sql: string): { all(...p: any[]): unknow
     return typeof v === 'boolean' ? Number(v) : v;
   }) as any[];
   return { prepare: (sql: string) => { let params: unknown[] = []; const st = { bind: (...p: unknown[]) => { params = check(p); return st; }, all: async () => ({ results: raw.prepare(sql).all(...params) }), run: async () => { raw.prepare(sql).run(...params); return {}; } }; return st; } };
+}
+
+/** Every benchmark plug-in manifest in lab/benchmarks/, as the compute runner registers them. */
+export function plugins(): any[] {
+  const root = new URL('../../', import.meta.url);
+  return readdirSync(new URL('lab/benchmarks/', root)).map(d => new URL(`lab/benchmarks/${d}/benchmark.json`, root)).filter(u => existsSync(u)).map(u => JSON.parse(readFileSync(u, 'utf8')));
 }

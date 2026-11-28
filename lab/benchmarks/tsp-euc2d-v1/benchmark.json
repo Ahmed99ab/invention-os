@@ -1,0 +1,45 @@
+{
+ "id": "tsp-euc2d-v1",
+ "title": "Shortest round trips through many stops (symmetric Euclidean TSP)",
+ "match": "\\btsp\\b|travel(l)?ing salesman|route|routing|round trip|delivery|tour|مسار|توصيل|جولة|طرق التوزيع",
+ "task": "Each instance is a list of city coordinates. A method returns the order in which to visit every city once and return to the start. Length uses the TSPLIB EUC_2D rule (Euclidean distance rounded to the nearest integer). Success is a tour close to the published optimum, within the time limit.",
+ "data": "TSPLIB 95 symmetric Euclidean instances with published optimal tour lengths. Development split: 10 instances of 51 to 105 cities, used while improving a method. Test split: a disjoint 10 instances of 130 to 280 cities, used once for the final measurement.",
+ "metrics": [
+  {
+   "id": "gap_mean",
+   "meaning": "mean excess length over the optimum (0 means optimal on every instance)",
+   "better": "lower",
+   "format": "percent"
+  },
+  {
+   "id": "gap_max",
+   "meaning": "worst excess length over the optimum on any instance",
+   "better": "lower",
+   "format": "percent"
+  },
+  {
+   "id": "optimal_share",
+   "meaning": "share of instances solved exactly to the optimum",
+   "better": "higher",
+   "format": "percent"
+  },
+  {
+   "id": "seconds_mean",
+   "meaning": "mean seconds per instance",
+   "better": "lower",
+   "format": "number"
+  }
+ ],
+ "primary": "gap_mean",
+ "entrypoint": "solve",
+ "interface": "A Python 3.11 module that defines solve(points) -> list of int, where points is a numpy.ndarray of shape (n, 2) with city coordinates, and the result is a permutation of range(n): the visiting order of a closed tour. Distance between two cities is round(sqrt(dx*dx + dy*dy)) to the nearest integer (TSPLIB EUC_2D).\nIt runs offline in a sandbox: no network, no environment variables, no optima, 4 CPU cores, 20 seconds per instance (n up to 300), 10 minutes in total.\nInstalled packages: numpy, scipy, scikit-learn (no TSP solver libraries). Do not read or write files.",
+ "baselines": [
+  "nearest_neighbor"
+ ],
+ "limitations": [
+  "Classic TSPLIB instances are public and well studied; a method may reflect knowledge of them. The test instances are larger than the development ones, so tuning on development does not see them.",
+  "Planar Euclidean distances: real delivery routes have road networks, one-way streets, time windows and vehicle capacities.",
+  "Ten test instances: the confidence interval is wide."
+ ],
+ "sandbox_timeout": 600
+}

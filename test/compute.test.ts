@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { Engine } from '../src/engine/engine.js';
 import { loadSeed } from '../src/engine/seed.js';
 import { Supervisor } from '../src/engine/supervisor.js';
@@ -11,13 +11,11 @@ import { computeFinal, computeIteration, computeQueue, planCompute, MAX_ITERATIO
 import { outputs } from '../src/compute/outputs.js';
 import { registerBenchmarks, benchmarkFor, validBenchmark } from '../src/compute/benchmarks.js';
 import { sha256 } from '../src/util.js';
-import { fakeTools } from './fixtures.js';
+import { fakeTools, plugins } from './fixtures.js';
 
 const root = new URL('../../', import.meta.url);
 const schema = readFileSync(new URL('schema.sql', root), 'utf8');
 const seed = () => JSON.parse(readFileSync(new URL('missions/najda-lost-cat-matching.json', root), 'utf8'));
-/** Every plug-in manifest in lab/benchmarks/, as the compute runner registers them. */
-export const plugins = () => readdirSync(new URL('lab/benchmarks/', root)).map(d => new URL(`lab/benchmarks/${d}/benchmark.json`, root)).filter(u => existsSync(u)).map(u => JSON.parse(readFileSync(u, 'utf8')));
 const M = (top1: number) => ({ top1, top5: Math.min(1, top1 + 0.2), mrr: top1 + 0.05, queries: 900, gallery: 150, chance_top1: 1 / 150, ci95: { top1: [top1 - 0.03, top1 + 0.03] as [number, number] } });
 
 async function setup() {

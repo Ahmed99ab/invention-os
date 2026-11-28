@@ -1,0 +1,28 @@
+{
+  "project": {
+    "name": "Routing lab",
+    "description": "Second, unrelated test problem for the domain-independent core: shortest round trips through many stops.",
+    "objectives": ["Find shorter delivery rounds with free compute only"],
+    "sharing": "private",
+    "repos": []
+  },
+  "mission": {
+    "title": "أقصر جولة توصيل · Shortest delivery round trip (TSP)",
+    "problem": "A courier must visit every stop once and return to the depot. Find a method that produces round trips close to the shortest possible. Success: on held-out benchmark instances with published optimal lengths (TSPLIB), the mean excess over the optimum is at most 5%, within 20 seconds per instance on a free CPU runner.",
+    "constraints": [
+      "Budget is 0: free compute only, no paid solvers or APIs.",
+      "No solver libraries copied in; methods are written by the engine and measured by the trusted evaluator."
+    ],
+    "policy": {
+      "forbiddenCapabilities": [],
+      "paidCapabilities": [],
+      "budget": { "usdPerCycle": 0, "usdPerDay": 0, "maxModelCallsPerCycle": 40 },
+      "gatedExperimentKinds": ["live", "prototype"],
+      "fetchAllowlist": ["github.com", "api.github.com", "export.arxiv.org", "arxiv.org"],
+      "hypothesesPerCycle": 4,
+      "debateRounds": 1
+    },
+    "domains": ["construction heuristics", "local search", "metaheuristics"]
+  },
+  "claims": []
+}
