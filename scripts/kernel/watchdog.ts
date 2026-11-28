@@ -247,8 +247,12 @@ if (report.escalations.length) {
   try {
     const body = `The Evolution Kernel stopped repairing these and needs you:\n\n${report.escalations.map((e: any) => `- ${e.workflow ?? e.engine}: ${e.category ?? ''} ${e.signature ?? ''} ${e.reason ?? ''} ${e.run ?? ''}`).join('\n')}\n\nRun: ${process.env.RUN_URL ?? ''}`;
     const open = (await gh(`/issues?state=open&labels=kernel-escalation`)) as any[];
-    if (open.length) await gh(`/issues/${open[0].number}/comments`, { method: 'POST', body: JSON.stringify({ body }) });
-    else await gh('/issues', { method: 'POST', body: JSON.stringify({ title: 'Evolution Kernel needs you', body, labels: ['kernel-escalation'] }) });
+    if (open.length) {
+      // Only what is new: an escalation already reported in the open issue is not repeated every run.
+      const seen = [open[0].body ?? '', ...((await gh(`/issues/${open[0].number}/comments?per_page=100`)) as any[]).map(c => c.body ?? '')].join('\n');
+      const fresh = report.escalations.filter((e: any) => !seen.includes(`${e.workflow ?? e.engine}: ${e.category ?? ''} ${e.signature ?? ''}`));
+      if (fresh.length) await gh(`/issues/${open[0].number}/comments`, { method: 'POST', body: JSON.stringify({ body: `${fresh.map((e: any) => `- ${e.workflow ?? e.engine}: ${e.category ?? ''} ${e.signature ?? ''} ${e.reason ?? ''} ${e.run ?? ''}`).join('\n')}\n\nRun: ${process.env.RUN_URL ?? ''}` }) });
+    } else await gh('/issues', { method: 'POST', body: JSON.stringify({ title: 'Evolution Kernel needs you', body, labels: ['kernel-escalation'] }) });
   } catch (e) { report.errors.push(`escalation issue: ${(e as Error).message}`); }
 }
 report.finished_at = new Date().toISOString();
