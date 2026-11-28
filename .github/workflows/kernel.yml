@@ -16,7 +16,7 @@ on:
     - cron: '47 4 * * *'     # daily: watch plus the whole-system weakness finder and global benchmarking
   workflow_dispatch:
     inputs:
-      mode: { description: 'watch, evolve, drill (comma separated)', required: false, default: 'watch' }
+      mode: { description: 'watch, evolve, drill, models (comma separated)', required: false, default: 'watch' }
 permissions: { contents: read }
 concurrency: { group: kernel, cancel-in-progress: false }
 jobs:
@@ -48,6 +48,16 @@ jobs:
           bash scripts/machine-auth.sh cleanup
           if [ -f patch.json ]; then echo "patch=yes" >> "$GITHUB_OUTPUT"; fi
           exit $s
+      - name: Free AI models - discover and benchmark (daily duty; evolve or models mode)
+        if: always() && (contains(env.KERNEL_MODE, 'evolve') || contains(env.KERNEL_MODE, 'models'))
+        env:
+          ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_NEW || secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          . scripts/machine-auth.sh kernel
+          set +e
+          node scripts/kernel/models.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+          bash scripts/machine-auth.sh cleanup
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: kernel-report, path: 'kernel-report.json', retention-days: 90, if-no-files-found: ignore }

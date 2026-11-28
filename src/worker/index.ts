@@ -20,6 +20,8 @@ import { PLATFORMS } from '../lab/platforms.js';
 import { computeFinal, computeIteration, computeQueue, planCompute } from '../compute/compute.js';
 import { outputs } from '../compute/outputs.js';
 import { benchmarks, registerBenchmarks } from '../compute/benchmarks.js';
+import { catalog, discoverModels, benchmarkOne } from '../kernel/models.js';
+import { mayReceive } from '../security/ai-policy.js';
 import { heartbeat, autonomyWindow, scheduleAutonomy, closeAutonomy } from './heartbeat.js';
 import { chat, drill, findWeaknesses, kernelContext, reportIncident, requeueEvents, writePatch } from '../kernel/kernel.js';
 import { LIMITS, NEVER } from '../kernel/constitution.js';
@@ -29,14 +31,15 @@ const notifierFor = (env: Env) => env.OWNER_TELEGRAM_BOT_TOKEN && env.OWNER_CHAT
 async function engineFor(env: Env, missionAllowlist: string[] = []) {
   const store = new Store(d1Adapter(env.DB));
   const adopted = JSON.parse((await store.getSystem('evolution:models').catch(() => null)) ?? '[]');
-  const sup = new Supervisor(store, poolFromEnv(env, store, adopted));
+  const catalog = JSON.parse((await store.getSystem('models:catalog').catch(() => null)) ?? '[]');
+  const sup = new Supervisor(store, poolFromEnv(env, store, adopted, catalog));
   const tools = cachedTools(webTools({ allowlist: missionAllowlist, githubToken: env.GITHUB_TOKEN, patentsViewKey: env.PATENTSVIEW_API_KEY }), store);
   const notifier = notifierFor(env);
   return { store, engine: new Engine(store, sup, tools, { log: m => console.log(m), notifier }), evolution: new Evolution(store, async msg => { await notifier.notify(msg); }) };
 }
 
 async function routes(env: Env, store: Store) {
-  const pool = poolFromEnv(env, store);
+  const pool = poolFromEnv(env, store, JSON.parse((await store.getSystem('evolution:models')) ?? '[]'), JSON.parse((await store.getSystem('models:catalog')) ?? '[]'));
   const roles = ['chief_scientist', 'explorer', 'protocol_researcher', 'inventor', 'cross_domain', 'engineer', 'experimenter', 'devils_advocate', 'economist', 'memory', 'evolution', 'supervisor'] as const;
   const out: Record<string, string[]> = {};
   for (const r of roles) out[r] = (await pool.candidates(r)).slice(0, 3).map(m => m.id);
@@ -244,6 +247,7 @@ export default {
       const id = url.searchParams.get('mission') ?? (await store.missions())[0]?.id;
       return id ? json(await outputs(store, id)) : json({ error: 'no mission' }, 404);
     }
+    if (req.method === 'GET' && url.pathname === '/api/kernel/models') return json({ catalog: await catalog(store), routes: await routes(env, store) });
     if (req.method === 'GET' && url.pathname === '/api/kernel/autonomy-test') return json({ window: await autonomyWindow(store), heartbeat: JSON.parse((await store.getSystem('heartbeat:last')) ?? 'null'), audit: await store.list('audit', "action LIKE '%autonomy test%' OR action LIKE 'missed scheduled%'", [], 'created_at DESC LIMIT 50') });
     if (req.method === 'GET' && url.pathname === '/api/kernel/incidents') return json(await store.list('kernel_incidents', '1=1', [], 'last_seen DESC LIMIT 100'));
     if (req.method === 'GET' && url.pathname === '/api/kernel/budget') return json({ limits: LIMITS, never: NEVER, measured: JSON.parse((await store.getSystem('kernel:budget')) ?? 'null') });
@@ -471,6 +475,7 @@ export default {
         if (url.pathname === '/api/kernel/incidents') return json(await reportIncident(engine, body as any));
         if (url.pathname === '/api/kernel/requeue') return json(await requeueEvents(engine, Math.min(10, Number(body.limit) || 5)));
         if (url.pathname === '/api/kernel/drill') return json(await drill(engine, String(body.kind ?? '')));
+        if (url.pathname === '/api/kernel/models') return json(body.action === 'benchmark' ? await benchmarkOne(store, env as any, String(body.provider ?? ''), String(body.model ?? '')) : await discoverModels(store, env as any));
         if (url.pathname === '/api/kernel/autonomy-test') return json(body.action === 'close' ? await closeAutonomy(store, String(body.reason ?? 'closed by the report')) : await scheduleAutonomy(store, body.start_at ? String(body.start_at) : undefined));
         if (url.pathname === '/api/kernel/patch') return json(await writePatch(engine, body as any));
         if (url.pathname === '/api/kernel/weaknesses') return json(await findWeaknesses(engine, evolution, { ...(await kernelContext(engine)), ...(body.external ? { external: body.external } : {}), ...(body.code ? { code: body.code } : {}) }));
@@ -515,7 +520,11 @@ async function backgroundWork(env: Env, hourly: boolean) {
   // Regression guard for evolution changes: a newly adopted model that keeps failing is rolled back.
   if (hourly) await evolution.healthCheck().catch(e => console.log(`health check: ${(e as Error).message}`));
   // Every alarm: an open autonomy-test window advances; once an hour: the overdue-workflow check.
-  await heartbeat(store, env.GH_DISPATCH_TOKEN as string | undefined, String(env.GH_REPO ?? 'Ahmed99ab/invention-os'), fetch, hourly).catch(e => console.log(`heartbeat: ${(e as Error).message}`));
+  const aiReady = async () => {   // an approved, not exhausted provider exists for research and for code
+    const cands = await engine.sup.pool.candidates('engineer');
+    return (['research', 'code'] as const).every(c => cands.some(m => mayReceive(m.family, c)));
+  };
+  await heartbeat(store, env.GH_DISPATCH_TOKEN as string | undefined, String(env.GH_REPO ?? 'Ahmed99ab/invention-os'), fetch, hourly, aiReady).catch(e => console.log(`heartbeat: ${(e as Error).message}`));
 }
 
 /**

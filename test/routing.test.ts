@@ -1,0 +1,91 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { loadSeed } from '../src/engine/seed.js';
+import { Supervisor, RESERVE } from '../src/engine/supervisor.js';
+import { nodeSqlite } from '../src/store/node-sqlite.js';
+import { Store } from '../src/store/store.js';
+import { ModelPool, ResourcesExhausted, type ModelSpec } from '../src/models/router.js';
+import { BENCHMARK, benchmarkModel, freeSpecs, FREE_PROVIDERS } from '../src/models/free.js';
+import { mayReceive, PROVIDER_POLICY } from '../src/security/ai-policy.js';
+import type { ModelProvider } from '../src/models/provider.js';
+const root = new URL('../../', import.meta.url);
+const schema = readFileSync(new URL('schema.sql', root), 'utf8');
+const seedJson = () => JSON.parse(readFileSync(new URL('missions/telegram-acquisition.json', root), 'utf8'));
+
+function fake(name: string, log: string[], fail?: () => Error | null): ModelProvider {
+  return { name, model: `${name}-m`, price: [0, 0], async chat(req) { const e = fail?.(); if (e) throw e; log.push(`${name}:${req.user.slice(0, 20)}`); return { text: '{}', tokensIn: 100, tokensOut: 100, usd: 0, provider: name, model: `${name}-m` }; } };
+}
+async function setup(specs: (log: string[]) => ModelSpec[]) {
+  const store = new Store(nodeSqlite()); await store.migrate(schema);
+  const m = await loadSeed(store, seedJson());
+  const log: string[] = [];
+  const sup = new Supervisor(store, new ModelPool(specs(log), store));
+  return { store, m, sup, log };
+}
+
+test('routing: the owner policy decides who sees what; Groq (owner-approved) gets research and code, Gemini and OpenRouter public data only', async () => {
+  assert.ok(mayReceive('workers-ai', 'code') && mayReceive('workers-ai', 'research'));
+  for (const f of ['gemini', 'openrouter']) { assert.deepEqual(PROVIDER_POLICY[f].allowed, ['public']); assert.ok(!mayReceive(f, 'research') && !mayReceive(f, 'code')); }
+  assert.ok(!mayReceive('unknown-provider', 'research'), 'unknown providers: public only');
+  assert.ok(mayReceive('groq', 'research') && mayReceive('groq', 'code') && !!PROVIDER_POLICY.groq.approved_by_owner);
+  let cooling = true;
+  const { m, sup, log } = await setup(l => [
+    { id: 'wai', family: 'workers-ai', tier: 'large', provider: fake('workers-ai', l, () => cooling ? new Error('workers-ai 429: daily free allocation of 10,000 neurons used up') : null) },
+    { id: 'gem', family: 'gemini', tier: 'large', provider: fake('gemini', l) },
+  ]);
+  // Workers AI exhausted: a confidential research call is NOT sent to Gemini; the work is parked, not lost.
+  await assert.rejects(sup.call('inventor', m, { system: 's', user: 'unpublished invention' }), (e: any) => e instanceof ResourcesExhausted && /confidential research data/.test(e.message));
+  assert.ok(!log.some(x => x.startsWith('gemini')));
+  // Public material switches to Gemini automatically.
+  await sup.call('explorer', m, { system: 's', user: 'public benchmark task' }, { dataClass: 'public' });
+  assert.ok(log.some(x => x.startsWith('gemini:public benchmark')));
+});
+
+test('routing: exhausted provider switches to the next approved one; secrets are redacted on the way out', async () => {
+  const { m, sup, log, store } = await setup(l => [
+    { id: 'wai', family: 'workers-ai', tier: 'large', provider: fake('workers-ai', l, () => new Error('workers-ai 429: you have used up your daily free allocation')) },
+    { id: 'gem', family: 'gemini', tier: 'large', provider: fake('gemini', l) },
+  ]);
+  await sup.call('explorer', m, { system: 's', user: 'key ghp_abcdefghijklmnopqrstuvwx' }, { dataClass: 'public', critical: true });
+  assert.ok(log.some(x => x.startsWith('gemini:key [credential]')), 'switched and redacted');
+  assert.ok((await store.getSystem('cooldown:family:workers-ai'))! > new Date().toISOString(), 'Workers AI cools down until its reset');
+});
+
+test(`routing: ordinary work keeps ${RESERVE * 100}% of each free allowance for critical work`, async () => {
+  const { m, sup, store } = await setup(l => [{ id: 'gem', family: 'gemini', tier: 'large', provider: fake('gemini', l) }]);
+  const cap = FREE_PROVIDERS.find(p => p.id === 'gemini')!.dailyRequests;
+  for (let i = 0; i < Math.ceil(cap * (1 - RESERVE)); i++) await store.addCost({ mission_id: null, cycle: null, role: 'explorer', provider: 'gemini', model: 'g', tokens_in: 1, tokens_out: 1, usd: 0 });
+  await assert.rejects(sup.call('explorer', m, { system: 's', user: 'u' }, { dataClass: 'public' }), /kept for critical work/);
+  await sup.call('engineer', m, { system: 's', user: 'u' }, { dataClass: 'public', critical: true });
+});
+
+test('routing: Workers AI neurons are estimated and ordinary work stops before the critical reserve', async () => {
+  const { m, sup, store, log } = await setup(l => [{ id: 'wai', family: 'workers-ai', tier: 'large', provider: fake('workers-ai', l) }]);
+  // 9,000 neurons used on the 70B model (output tokens dominate).
+  await store.addCost({ mission_id: m.id, cycle: 0, role: 'inventor', provider: 'workers-ai', model: '@cf/meta/llama-3.3-70b-instruct-fp8-fast', tokens_in: 0, tokens_out: 44_000, usd: 0 });
+  await assert.rejects(sup.call('inventor', m, { system: 's', user: 'u' }), /kept for critical work/);
+  await sup.call('engineer', m, { system: 's', user: 'kernel repair' }, { critical: true, dataClass: 'code' });
+  assert.ok(log.includes('workers-ai:kernel repair'));
+});
+
+test('free providers: specs only for configured keys, price 0; benchmark scores checkable public tasks', async () => {
+  assert.equal(freeSpecs({}).length, 0);
+  const specs = freeSpecs({ GROQ_API_KEY: 'gsk_x', GEMINI_API_KEY: 'AIza_x' });
+  assert.ok(specs.some(s => s.family === 'groq') && specs.some(s => s.family === 'gemini'));
+  assert.ok(specs.every(s => s.provider.price[0] === 0 && s.provider.price[1] === 0));
+  const fromCatalog = freeSpecs({ GROQ_API_KEY: 'k' }, [
+    { provider: 'groq', model: 'good', tier: 'large', eligible: true, composite: 0.9, scores: {} as any, benchmarked_at: '' },
+    { provider: 'groq', model: 'bad', tier: 'small', eligible: false, composite: 0.2, scores: {} as any, benchmarked_at: '' }]);
+  assert.deepEqual(fromCatalog.map(s => s.id), ['groq:good']);
+  const answers = ['8', 'So 21', 'NO', '13', '^\\d{3}-[a-z]{4}$', '10', '{"city":"Riyadh","items":[2,3,5],"ok":true}'];
+  let i = 0;
+  const perfect: ModelProvider = { name: 'groq', model: 'p', price: [0, 0], async chat() { return { text: answers[i++ % answers.length], tokensIn: 1, tokensOut: 1, usd: 0, provider: 'groq', model: 'p' }; } };
+  const r = await benchmarkModel(perfect, 'groq');
+  assert.equal(BENCHMARK.length, answers.length);
+  assert.equal(r.scores.reasoning, 1); assert.equal(r.scores.coding, 1); assert.equal(r.scores.format, 1);
+  assert.ok(r.eligible && r.tier === 'large', JSON.stringify(r));
+  const wrong: ModelProvider = { ...perfect, async chat() { return { text: '42', tokensIn: 1, tokensOut: 1, usd: 0, provider: 'groq', model: 'w' }; } };
+  const w = await benchmarkModel(wrong, 'groq');
+  assert.ok(!w.eligible && w.composite < 0.5);
+});

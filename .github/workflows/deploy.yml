@@ -22,6 +22,9 @@ jobs:
           ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
           OWNER_EMAIL: ${{ secrets.OWNER_EMAIL }}
           GH_DISPATCH_TOKEN: ${{ secrets.GH_DISPATCH_TOKEN }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'pre-deploy-backup-${{ github.run_id }}', path: backups/pre-deploy.sql.enc, retention-days: 90, if-no-files-found: ignore }

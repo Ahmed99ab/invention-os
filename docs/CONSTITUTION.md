@@ -15,6 +15,18 @@ any of these files: a kernel patch that touches them is refused before it is tes
 | Applies the fixed repair playbook, within bounded retries | Turns findings into roadmap items through the existing Evolution Engine and its approval classes | |
 | Turns code faults into a patch request | Writes, tests and proposes one development patch for the top patchable weakness | |
 
+### Free AI providers (a permanent duty)
+
+Besides Cloudflare Workers AI the router uses the free tiers of Groq, Google Gemini and (when a key is added)
+OpenRouter, with price 0 and no payment method anywhere. Every daily evolve run discovers each provider's free chat
+models and benchmarks new ones (and each model again after a week) on public, checkable tasks: reasoning, coding,
+output format, reliability and speed. The router uses the best measured models per provider. When a provider says
+its allowance is used up it cools down until the reset and the next approved provider takes over; with none left,
+work is parked and resumes by itself. Ordinary work stops at 80% of each daily allowance, so the last 20% is kept
+for the kernel's repairs. What each provider may receive is the owner's decision in `src/security/ai-policy.ts`:
+Workers AI and Groq (approved 2026-11-28) get research and code; Gemini's free tier and OpenRouter get public material
+only. Secrets are stripped from every prompt that leaves Cloudflare.
+
 ### The accelerated autonomy test
 
 `autonomy-test.yml` books a two-hour window (by default 00:10 UTC, right after the free AI allocation resets). The
@@ -61,7 +73,7 @@ a test that checks the change.
 - Edit workflows, security, budgets, approval gates, autonomy levels or this constitution. Protected paths:
   `.github/`, `src/security/`, `src/evolution/policy.ts`, `src/kernel/constitution.ts`, `scripts/kernel/`,
   `scripts/machine-auth.sh`, `scripts/cf-*.sh`, `wrangler.toml`, `package.json`, `package-lock.json`,
-  `src/engine/supervisor.ts`, `src/worker/config.ts`, `docs/CONSTITUTION.md`, `.env*`, anything named `*secret*`.
+  `src/engine/supervisor.ts`, `src/worker/config.ts`, `src/models/free.ts`, `docs/CONSTITUTION.md`, `.env*`, anything named `*secret*`.
 - Run generated code in a job that holds secrets or write access.
 - Activate anything that costs money, or exceed the free limits.
 - Touch Najda or Telegram CRM resources.

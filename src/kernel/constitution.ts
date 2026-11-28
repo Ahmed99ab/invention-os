@@ -13,6 +13,7 @@ export const PROTECTED_PATHS: RegExp[] = [
   /^wrangler\.toml$/, /^package(-lock)?\.json$/,  // deployment, bindings and dependencies
   /^src\/engine\/supervisor\.ts$/,     // budgets and spending limits
   /^src\/worker\/config\.ts$/,         // model pool and paid providers
+  /^src\/models\/free\.ts$/,           // which AI providers are used, and only their free tiers
   /^docs\/CONSTITUTION\.md$/,
   /(^|\/)\.env/, /secret/i,
 ];

@@ -12,12 +12,12 @@ export const WATCHED: Record<string, number> = {
 };
 
 /** Runs on every 15-minute alarm: the test window (when one is open) every time, the overdue check once an hour. */
-export async function heartbeat(store: Store, token: string | undefined, repo: string, fetchFn: typeof fetch = fetch, hourly = true) {
+export async function heartbeat(store: Store, token: string | undefined, repo: string, fetchFn: typeof fetch = fetch, hourly = true, aiReady?: () => Promise<boolean>) {
   if (!token) return { enabled: false };
   const h = { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'user-agent': 'invention-os-heartbeat', 'x-github-api-version': '2022-11-28' };
   const dispatch = async (file: string, inputs?: Record<string, string>) => (await fetchFn(`https://api.github.com/repos/${repo}/actions/workflows/${file}/dispatches`, { method: 'POST', headers: { ...h, 'content-type': 'application/json' }, body: JSON.stringify({ ref: 'main', ...(inputs ? { inputs } : {}) }) })).status;
   const lastRun = async (file: string) => { const r = await fetchFn(`https://api.github.com/repos/${repo}/actions/workflows/${file}/runs?per_page=1`, { headers: h }); if (!r.ok) throw new Error(`runs of ${file}: ${r.status}`); return ((await r.json()) as any).workflow_runs?.[0]?.created_at ?? null; };
-  const autonomy = await autonomyTick(store, dispatch, lastRun).catch(e => ({ error: (e as Error).message.slice(0, 200) }));
+  const autonomy = await autonomyTick(store, dispatch, lastRun, aiReady).catch(e => ({ error: (e as Error).message.slice(0, 200) }));
   if (!hourly) return { enabled: true, autonomy };
   const out: { workflow: string; last_run: string | null; action: string }[] = [];
   for (const [file, hours] of Object.entries(WATCHED)) {
@@ -100,14 +100,15 @@ async function aiCoolingDown(store: Store) {
 }
 
 /** One step of the test schedule; runs on every 15-minute alarm while a window is open. */
-async function autonomyTick(store: Store, dispatch: (file: string, inputs?: Record<string, string>) => Promise<number>, lastRun: (file: string) => Promise<string | null>) {
+async function autonomyTick(store: Store, dispatch: (file: string, inputs?: Record<string, string>) => Promise<number>, lastRun: (file: string) => Promise<string | null>, aiReady?: () => Promise<boolean>) {
   const w = await autonomyWindow(store);
   if (!w || w.state === 'done') return null;
   const start = Date.parse(w.start_at), mins = (Date.now() - start) / 60_000;
   if (mins < 0) return { state: w.state, starts_in_minutes: Math.round(-mins) };
   if (mins > MAX_WINDOW_H * 60) return (await closeAutonomy(store, `expired after ${MAX_WINDOW_H} hours`)).window;
   w.state = 'running';
-  const cooling = await aiCoolingDown(store);
+  // AI steps wait only when no approved provider can do research and code work right now (never a paid one).
+  const cooling = aiReady ? !(await aiReady()) : await aiCoolingDown(store);
   const iso = (m: number) => new Date(start + m * 60_000).toISOString();
   for (const s of AUTONOMY_PLAN) {
     const st = (w.steps[s.key] ??= { due_at: iso(s.at) });
@@ -118,7 +119,7 @@ async function autonomyTick(store: Store, dispatch: (file: string, inputs?: Reco
       if (others.some(x => !w.steps[x.key]?.dispatched_at)) { st.held_since ??= now(); continue; }
       const lastAi = Math.max(...others.filter(x => x.ai).map(x => Date.parse(w.steps[x.key].dispatched_at!)));
       if (Date.now() - lastAi < 45 * 60_000) continue;
-    } else if (s.ai && cooling) { st.held_since ??= now(); st.result = 'held: free AI allocation used up, waits for the reset'; continue; }
+    } else if (s.ai && cooling) { st.held_since ??= now(); st.result = 'held: no free AI allowance left for this work, waits for the reset'; continue; }
     const code = await dispatch(s.file, s.inputs);
     st.dispatched_at = now(); st.result = code === 204 ? 'dispatched' : `dispatch refused (${code})`;
     await store.insert('audit', { id: uid('aud'), actor: 'heartbeat', action: `autonomy test step ${s.key}: ${st.result}`, target: s.file, detail: { window: w.id, inputs: s.inputs ?? {} }, created_at: now() } as any);

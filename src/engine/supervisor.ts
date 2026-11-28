@@ -2,8 +2,10 @@
 // enforces budget and call caps, records every call's cost, and remembers which model served which role
 // in this cycle so critics can be kept on a different model from authors.
 import { isExternal, redact } from '../security/redact.js';
+import { mayReceive, type DataClass } from '../security/ai-policy.js';
+import { FREE_PROVIDERS } from '../models/free.js';
 import type { ChatRequest, ChatResponse, ModelProvider } from '../models/provider.js';
-import { INDEPENDENT_FROM, ModelPool, ResourcesExhausted, type ModelSpec } from '../models/router.js';
+import { INDEPENDENT_FROM, ModelPool, ResourcesExhausted, ROLE_TIERS, type ModelSpec } from '../models/router.js';
 import type { Store } from '../store/store.js';
 import type { Mission } from '../types.js';
 
@@ -48,7 +50,25 @@ export class Supervisor {
     return this.pool.candidates(role, dep ? this.lastModel.get(dep) : undefined);
   }
 
-  async call(role: Role, mission: Mission, req: ChatRequest): Promise<ChatResponse> {
+  /** Today's use of a provider family: calls, and for Workers AI an estimate of the daily neurons. */
+  private async usage(family: string, since: string) {
+    const rows = await this.store.db.all<{ model: string; tin: number; tout: number; n: number }>('SELECT model, SUM(tokens_in) tin, SUM(tokens_out) tout, COUNT(*) n FROM costs WHERE provider=? AND created_at>=? GROUP BY model', [family, since]);
+    let neurons = 0, calls = 0;
+    for (const r of rows) { const f = neuronRate(r.model); neurons += ((r.tin ?? 0) * f[0] + (r.tout ?? 0) * f[1]) / 1e6; calls += r.n; }
+    return { calls, neurons: Math.round(neurons) };
+  }
+
+  /** Free allowance left for this call. Ordinary work stops short of each family's daily limit so the last part
+   *  is always kept for self-healing and other critical calls (RESERVE). */
+  private async allowance(family: string, critical: boolean, since: string): Promise<string | null> {
+    const share = critical ? 1 : 1 - RESERVE;
+    const fp = FREE_PROVIDERS.find(p => p.id === family);
+    if (fp) { const u = await this.usage(family, since); return u.calls >= fp.dailyRequests * share ? `${family}: ${u.calls} of ${fp.dailyRequests} free requests used today${critical ? '' : ' (the rest is kept for critical work)'}` : null; }
+    if (family === 'workers-ai') { const u = await this.usage(family, since); return u.neurons >= WORKERS_AI_NEURONS * share ? `workers-ai: about ${u.neurons} of ${WORKERS_AI_NEURONS} free neurons used today${critical ? '' : ' (the rest is kept for critical work)'}` : null; }
+    return null;
+  }
+
+  async call(role: Role, mission: Mission, req: ChatRequest, opts: { dataClass?: DataClass; critical?: boolean } = {}): Promise<ChatResponse> {
     const { budget } = mission.policy;
     const dayStart = new Date(); dayStart.setUTCHours(0, 0, 0, 0);
     const day = await this.store.spent(dayStart.toISOString(), mission.id);
@@ -69,14 +89,21 @@ export class Supervisor {
     if (all.calls >= global.maxModelCallsPerDay) throw new BudgetExceeded(`global daily call cap ${global.maxModelCallsPerDay} reached`);
     if (global.usdPerDay > 0 && all.usd >= global.usdPerDay) throw new BudgetExceeded(`global daily budget ${global.usdPerDay} USD reached`);
 
-    const cands = await this.candidates(role);
+    // What the prompt contains decides which providers may see it (owner's policy, src/security/ai-policy.ts).
+    const cls: DataClass = opts.dataClass ?? (mission.policy.confidential === false ? 'public' : 'research');
+    const critical = !!opts.critical;
+    let cands = await this.candidates(role);
+    // Ordinary work goes to approved free external providers first, keeping Workers AI for critical work.
+    if (!critical && !this.fixed) cands = [...cands].sort((a, b) => ROLE_RANK(role, a) - ROLE_RANK(role, b) || (a.family === 'workers-ai' ? 1 : 0) - (b.family === 'workers-ai' ? 1 : 0));
     const errors: string[] = [];
     let refusedPaid = 0;
     for (const m of cands) {
       const p = m.provider;
       if ((p.price[0] > 0 || p.price[1] > 0) && (budget.usdPerDay <= 0 || global.usdPerDay <= 0)) { refusedPaid++; errors.push(`${m.id}: paid model, budget 0`); continue; }
       const external = isExternal(p.name);
-      if (external && mission.policy.confidential !== false) { errors.push(`${m.id}: confidential mission, external provider not used`); continue; }
+      if (external && !mayReceive(m.family, cls)) { errors.push(`${m.id}: confidential ${cls} data, provider not approved for it`); continue; }
+      const full = await this.allowance(m.family, critical, dayStart.toISOString());
+      if (full) { errors.push(full); continue; }
       try {
         const res = await p.chat(external ? { ...req, system: redact(req.system), user: redact(req.user) } : req);
         this.lastModel.set(role, m.id);
@@ -101,3 +128,15 @@ export async function globalBudget(store: Store): Promise<{ usdPerDay: number; m
   const raw = await store.getSystem('global_budget');
   return { usdPerDay: 0, maxModelCallsPerDay: 1500, ...(raw ? JSON.parse(raw) : {}) };
 }
+
+/** Share of each free daily allowance kept for critical work (kernel repairs, self-healing). */
+export const RESERVE = 0.2;
+/** Workers AI free allocation per day, in neurons. */
+export const WORKERS_AI_NEURONS = 10_000;
+/** Neurons per million tokens [in, out] (Cloudflare's published rates; unknown models count as the large rate). */
+export function neuronRate(model: string): [number, number] {
+  if (/8b|3b|1b/.test(model)) return [4119, 34868];
+  if (/mistral-small|24b/.test(model)) return [31876, 50488];
+  return [26668, 204805];
+}
+const ROLE_RANK = (role: Role, m: ModelSpec) => { const t = ROLE_TIERS[role].indexOf(m.tier); return t < 0 ? 9 : t; };

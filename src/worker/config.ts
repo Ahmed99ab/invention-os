@@ -3,6 +3,7 @@
 // added with MODEL_POOL. Unknown prices are treated as paid, so the zero budget blocks them.
 import { anthropic, openAICompatible, workersAI, workersAIRest, type ModelProvider } from '../models/provider.js';
 import { ModelPool, type ModelSpec, type Tier } from '../models/router.js';
+import { freeSpecs, type CatalogEntry } from '../models/free.js';
 import type { Store } from '../store/store.js';
 import type { Role } from '../engine/supervisor.js';
 
@@ -42,7 +43,7 @@ export function workersAiList(env: Record<string, unknown>, adopted: { id: strin
   return list;
 }
 
-export function modelSpecsFromEnv(env: Record<string, unknown>, adopted: Parameters<typeof workersAiList>[1] = []): ModelSpec[] {
+export function modelSpecsFromEnv(env: Record<string, unknown>, adopted: Parameters<typeof workersAiList>[1] = [], catalog: CatalogEntry[] = []): ModelSpec[] {
   const specs: ModelSpec[] = [];
   const ai = env.AI as Ai | undefined;
   if (ai) {
@@ -52,6 +53,8 @@ export function modelSpecsFromEnv(env: Record<string, unknown>, adopted: Paramet
     const list = workersAiList(env, adopted);
     for (const w of list) specs.push({ id: w.id, family: 'workers-ai', tier: w.tier, provider: workersAIRest({ accountId: String(env.CLOUDFLARE_ACCOUNT_ID), apiToken: String(env.CLOUDFLARE_API_TOKEN), model: w.model }) });
   }
+  // Free providers (Groq, Gemini, OpenRouter) whose key is set: their benchmarked models, price 0.
+  specs.push(...freeSpecs(env, catalog));
   const extra: any[] = env.MODEL_POOL ? JSON.parse(String(env.MODEL_POOL)) : [];
   for (const x of extra) {
     const key = String(env[x.keyEnv] ?? '');
@@ -74,7 +77,7 @@ export function modelSpecsFromEnv(env: Record<string, unknown>, adopted: Paramet
   return specs;
 }
 
-export function poolFromEnv(env: Record<string, unknown>, store: Store, adopted: Parameters<typeof workersAiList>[1] = []) { return new ModelPool(modelSpecsFromEnv(env, adopted), store); }
+export function poolFromEnv(env: Record<string, unknown>, store: Store, adopted: Parameters<typeof workersAiList>[1] = [], catalog: CatalogEntry[] = []) { return new ModelPool(modelSpecsFromEnv(env, adopted, catalog), store); }
 
 /** Back-compat for scripts: first available model as the default provider. */
 export function providersFromEnv(env: Record<string, unknown>): Partial<Record<Role | 'default', ModelProvider>> {

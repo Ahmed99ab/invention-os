@@ -43,6 +43,9 @@ echo "== Worker (engine + API + dashboard + 15-minute schedule)"
 $W deploy
 printf '%s' "$ADMIN_TOKEN" | $W secret put ADMIN_TOKEN >/dev/null
 if [ -n "${GH_DISPATCH_TOKEN:-}" ]; then printf '%s' "$GH_DISPATCH_TOKEN" | $W secret put GH_DISPATCH_TOKEN >/dev/null; echo "schedule heartbeat: enabled"; else echo "schedule heartbeat: off (no GH_DISPATCH_TOKEN secret)"; fi
+for k in GROQ_API_KEY GEMINI_API_KEY OPENROUTER_API_KEY; do   # free AI providers (price 0; no payment method)
+  if [ -n "${!k:-}" ]; then printf '%s' "${!k}" | $W secret put "$k" >/dev/null; echo "free AI provider key $k: set"; else echo "free AI provider key $k: not set"; fi
+done
 if [ -n "${PATENTSVIEW_API_KEY:-}" ]; then printf '%s' "$PATENTSVIEW_API_KEY" | $W secret put PATENTSVIEW_API_KEY >/dev/null; echo "patent search: enabled"; else echo "patent search: off (no PATENTSVIEW_API_KEY secret)"; fi
 
 echo "== Smoke test against $ENGINE_URL"
