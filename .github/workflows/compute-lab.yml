@@ -27,7 +27,7 @@ jobs:
           sudo python -m venv /opt/venv && sudo chown -R runner /opt/venv
           /opt/venv/bin/pip install -q -r lab/compute/requirements.txt
           /opt/venv/bin/pip freeze > /tmp/pip-freeze.txt
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         id: data
         with: { path: bench/cat-reid-v1, key: "cat-reid-v1-${{ hashFiles('lab/compute/prepare_cat_reid.py') }}" }
       - name: Build the benchmark from the public dataset (only when not cached)
@@ -38,7 +38,9 @@ jobs:
           src=$(KAGGLEHUB_CACHE=/mnt/kh /opt/venv/bin/python -c "import kagglehub;print(kagglehub.dataset_download('timost1234/cat-individuals'))" | tail -1)
           /opt/venv/bin/python lab/compute/prepare_cat_reid.py "$src" bench/cat-reid-v1
           sudo rm -rf /mnt/kh
-      - uses: actions/cache@v4
+      - uses: actions/cache/save@v4
+        if: steps.data.outputs.cache-hit != 'true'
+        with: { path: bench/cat-reid-v1, key: "cat-reid-v1-${{ hashFiles('lab/compute/prepare_cat_reid.py') }}" }      - uses: actions/cache/restore@v4
         id: models
         with: { path: /home/runner/models, key: models-v1-dinov2-small-base-clip-b32 }
       - name: Download pretrained weights (only when not cached)
@@ -49,6 +51,9 @@ jobs:
           for repo, name in [("facebook/dinov2-small","dinov2-small"),("facebook/dinov2-base","dinov2-base"),("openai/clip-vit-base-patch32","clip-vit-base-patch32")]:
               snapshot_download(repo, local_dir=f"/home/runner/models/{name}", allow_patterns=["*.json","*.safetensors","*.txt","merges.txt","vocab.json"])
           PY
+      - uses: actions/cache/save@v4
+        if: steps.models.outputs.cache-hit != 'true'
+        with: { path: /home/runner/models, key: models-v1-dinov2-small-base-clip-b32 }
       - name: Set up the sandbox and prove its isolation
         run: |
           sudo useradd --system --no-create-home --shell /usr/sbin/nologin sbx

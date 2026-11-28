@@ -19,7 +19,7 @@ TIMEOUT = int(os.environ.get("SANDBOX_TIMEOUT", "1200"))
 SBX = "/srv/sbx"   # world-readable inputs and per-run work folders for the sandbox user
 
 def api(method, path, body=None):
-    h = {"authorization": f"Bearer {TOKEN}", "content-type": "application/json"}
+    h = {"authorization": f"Bearer {TOKEN}", "content-type": "application/json", "user-agent": "invention-os-compute-lab/1.0"}  # Cloudflare refuses the default Python agent (error 1010)
     if os.environ.get("CF_ACCESS_CLIENT_ID"):
         h["CF-Access-Client-Id"] = os.environ["CF_ACCESS_CLIENT_ID"]; h["CF-Access-Client-Secret"] = os.environ["CF_ACCESS_CLIENT_SECRET"]
     req = urllib.request.Request(ENGINE + path, method=method, headers=h, data=json.dumps(body).encode() if body is not None else None)
