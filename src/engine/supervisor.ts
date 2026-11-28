@@ -107,9 +107,19 @@ export class Supervisor {
       // Request-size limits learned from earlier refusals (free tiers cap tokens per request or per minute).
       const need = Math.ceil((req.system.length + req.user.length) / 3.5) + (req.maxTokens ?? 1500);
       const limit = Number(await this.store.getSystem(`limit:${m.id}`));
-      if (limit && need > limit) { errors.push(`${m.id}: request too large (about ${need} tokens, limit ${limit})`); continue; }
+      let sent = req;
+      if (limit && need > limit) {
+        // Fit the request to the learned limit instead of stalling (2026-11-28: a research step needed about 8,430
+        // tokens against Groq's 8,000 and the mission sat parked). First a smaller reply budget (never under 800
+        // tokens), then the tail of the material is cut, by at most 40%; beyond that the model is skipped.
+        const over = need - limit + 200, out = req.maxTokens ?? 1500, cutOut = Math.min(over, Math.max(0, out - 800));
+        const cutChars = Math.ceil((over - cutOut) * 3.5);
+        if (cutChars > req.user.length * 0.4) { errors.push(`${m.id}: request too large (about ${need} tokens, limit ${limit})`); continue; }
+        sent = { ...req, maxTokens: out - cutOut, user: cutChars > 0 ? `${req.user.slice(0, req.user.length - cutChars)}\n[material shortened to fit this model's request limit]` : req.user };
+        await this.store.decide(mission.id, mission.cycle, 'supervisor', `request fitted (${role})`, `${m.id}: about ${need} tokens against a limit of ${limit}; reply budget ${out}→${out - cutOut}, material cut by ${cutChars} characters`);
+      }
       try {
-        const res = await p.chat(external ? { ...req, system: redact(req.system), user: redact(req.user) } : req);
+        const res = await p.chat(external ? { ...sent, system: redact(sent.system), user: redact(sent.user) } : sent);
         this.lastModel.set(role, m.id);
         await this.store.addCost({
           mission_id: mission.id, cycle: mission.cycle, role, provider: res.provider, model: res.model,

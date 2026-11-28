@@ -15,7 +15,8 @@ name: Autonomy test
 # tests: "all", a list such as "2,3,5", or "auto" (rerun only failed, never-graded or invalidated tests; passes whose
 # dependencies did not change are reused, see scripts/kernel/test-select.mjs and test-deps.json).
 # Steps that need the free AI model are held while the free allocation is used up (never paid).
-# Certification autopilot (runs in the cloud with nobody online): every two hours the cron books a targeted
+# Certification autopilot (runs in the cloud with nobody online): every two hours the engine's heartbeat (and this
+# cron, as a backup) books a targeted
 # event-paced window for the tests that are not yet validly passed (tests=auto); when every test has a valid pass it
 # books nothing. The engine refuses a window while one is open and allows at most six targeted windows a day.
 on:

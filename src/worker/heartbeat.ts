@@ -40,8 +40,24 @@ export async function heartbeat(store: Store, token: string | undefined, repo: s
       out.push({ workflow: file, last_run: last, action });
     } catch (e) { out.push({ workflow: file, last_run: null, action: `error: ${(e as Error).message.slice(0, 120)}` }); }
   }
-  await store.setSystem('heartbeat:last', JSON.stringify({ at: now(), workflows: out }));
-  return { enabled: true, workflows: out, autonomy };
+  // Certification autopilot, driven from Cloudflare (GitHub's own cron is delayed or dropped under load: the first
+  // 20:23 UTC run of 2026-11-28 never started). Every two hours, when no test window is open, it asks the autonomy
+  // test to book the tests that still need a valid pass (tests=auto); the selector's retry policy decides which.
+  let autopilot = 'not due';
+  try {
+    const w = await autonomyWindow(store), prev = await store.getSystem('heartbeat:autopilot');
+    if (w && w.state !== 'done') autopilot = 'a test window is open';
+    else if (!prev) { await store.setSystem('heartbeat:autopilot', now()); autopilot = 'started: first booking in two hours'; }
+    else if (Date.now() - Date.parse(prev) < 110 * 60_000) autopilot = 'booked less than two hours ago';
+    else {
+      const code = await dispatch('autonomy-test.yml', { phase: 'schedule', tests: 'auto', pace: 'event' });
+      await store.setSystem('heartbeat:autopilot', now());
+      autopilot = code === 204 ? 'dispatched' : `dispatch refused (${code})`;
+      await store.insert('audit', { id: uid('aud'), actor: 'heartbeat', action: `autonomy test autopilot: ${autopilot}`, target: 'autonomy-test.yml', detail: { tests: 'auto', pace: 'event' }, created_at: now() } as any);
+    }
+  } catch (e) { autopilot = `error: ${(e as Error).message.slice(0, 120)}`; }
+  await store.setSystem('heartbeat:last', JSON.stringify({ at: now(), workflows: out, autopilot }));
+  return { enabled: true, workflows: out, autonomy, autopilot };
 }
 
 // ---- Accelerated unattended autonomy test -------------------------------------------------------------------

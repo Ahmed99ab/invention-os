@@ -192,10 +192,13 @@ test('schedule heartbeat: dispatches only overdue workflows, once per period, an
     const last = file === 'backup.yml' ? ago(40) : file === 'kernel.yml' ? ago(1) : null;
     return new Response(JSON.stringify({ workflow_runs: last ? [{ created_at: last }] : [] }), { status: 200 });
   }) as any;
+  await store.setSystem('heartbeat:autopilot', ago(3));   // the autopilot last booked three hours ago
   const r: any = await heartbeat(store, 'token', 'o/r', fake);
   assert.ok(dispatched.includes('backup.yml'), 'overdue backup dispatched');
   assert.ok(!dispatched.includes('kernel.yml'), 'kernel ran an hour ago: left alone');
-  assert.equal(dispatched.length, Object.keys(WATCHED).length - 1);
+  // plus the certification autopilot (once per two hours, never while a window is open)
+  assert.equal(dispatched.filter(f => f !== 'autonomy-test.yml').length, Object.keys(WATCHED).length - 1);
+  assert.equal(dispatched.filter(f => f === 'autonomy-test.yml').length, 1); assert.equal(r.autopilot, 'dispatched');
   dispatched.length = 0;
   await heartbeat(store, 'token', 'o/r', fake);
   assert.equal(dispatched.length, 0, 'no second dispatch within the same period');
