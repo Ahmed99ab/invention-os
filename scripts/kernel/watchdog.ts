@@ -187,11 +187,37 @@ function readFiles(paths: string[], ref?: string) {
   const at = (p: string) => { try { return ref ? execSync(`git show ${ref}:${p}`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 4e6 }) : existsSync(p) ? readFileSync(p, 'utf8') : null; } catch { return null; } };
   return [...new Set(paths)].map(p => ({ path: p, content: at(p) })).filter((f): f is { path: string; content: string } => f.content !== null).slice(0, 6).map(f => ({ ...f, content: f.content.slice(0, 20000) }));
 }
+/** Type-checks a written patch in this checkout without running any of it (tsc only reads the code; the tests run
+ *  later in the job with no secrets). Returns the compiler errors, or '' when it compiles. The original files are
+ *  restored either way. */
+function typecheck(files: { path: string; content: string }[], _ref?: string): string {
+  const orig = files.map((f) => ({ path: f.path, had: existsSync(f.path), content: existsSync(f.path) ? readFileSync(f.path, 'utf8') : '' }));
+  try {
+    for (const f of files) writeFileSync(f.path, f.content);
+    try { execSync('npx tsc --noEmit -p .', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 180_000 }); return ''; }
+    catch (e: any) { return `${e.stdout ?? ''}${e.stderr ?? ''}`.split('\n').filter((l) => /error TS/.test(l)).slice(0, 15).join('\n') || 'type check failed'; }
+  } finally {
+    for (const o of orig) { if (o.had) writeFileSync(o.path, o.content); else { try { execSync(`rm -f -- '${o.path.replace(/'/g, '')}'`); } catch { /* ignore */ } } }
+  }
+}
+
 async function requestPatch(kind: 'repair' | 'development', goal: string, diagnosis: string, evidence: string, files: string[], meta: Record<string, unknown>) {
   if (report.patch_requests.length >= 1) return;   // one patch per run; LIMITS.patchesPerDay is enforced by the schedule and the engine's daily call cap
   try {
-    const p = await engine('/api/kernel/patch', { kind, goal, diagnosis, evidence, files: readFiles(files, meta.sha as string | undefined), tree: tree() });
-    report.patch_requests.push({ kind, goal, ok: p.ok, reason: p.reason, refused: p.refused, summary: p.summary, test: p.test, files: (p.files ?? []).map((f: any) => f.path) });
+    const src = readFiles(files, meta.sha as string | undefined);
+    let p = await engine('/api/kernel/patch', { kind, goal, diagnosis, evidence, files: src, tree: tree() });
+    // Self-check: a patch that does not even compile is sent back once with the compiler's errors (targeted run #16:
+    // the right diagnosis, but the rewritten file had syntax errors). Bounded: one correction per run.
+    const errs = p.ok && (p.files ?? []).some((f: any) => /\.ts$/.test(f.path)) ? typecheck(p.files, meta.sha as string | undefined) : '';
+    if (errs) {
+      log('patch does not compile; asking once for a corrected version', errs);
+      const first = p;
+      p = await engine('/api/kernel/patch', { kind, goal, diagnosis: `${diagnosis}\nYOUR PREVIOUS PATCH DID NOT COMPILE. Keep the diagnosis if it is right, fix the code. Compiler errors:\n${errs}`, evidence: `PREVIOUS PATCH (${first.summary ?? ''}):\n${JSON.stringify(first.files).slice(0, 5000)}\n\n${evidence}`, files: src, tree: tree() });
+      const again = p.ok ? typecheck(p.files, meta.sha as string | undefined) : '';
+      report.patch_self_check = { first_errors: errs, corrected: p.ok && !again, second_errors: again || null };
+      if (again) p = { ...p, ok: false, reason: `the corrected patch still does not compile: ${again.slice(0, 300)}` };
+    }
+    report.patch_requests.push({ kind, goal, ok: p.ok, reason: p.reason, refused: p.refused, summary: p.summary, test: p.test, files: (p.files ?? []).map((f: any) => f.path), self_check: report.patch_self_check ?? null });
     if (p.ok) writeFileSync('patch.json', JSON.stringify({ kind, goal, diagnosis, ...p, ...meta }, null, 1));
   } catch (e) {
     const msg = (e as Error).message;

@@ -22,7 +22,7 @@ import { outputs } from '../compute/outputs.js';
 import { benchmarks, registerBenchmarks } from '../compute/benchmarks.js';
 import { catalog, discoverModels, benchmarkOne } from '../kernel/models.js';
 import { mayReceive } from '../security/ai-policy.js';
-import { heartbeat, autonomyWindow, scheduleAutonomy, closeAutonomy, alarmMinutes, recordAutonomyResults } from './heartbeat.js';
+import { heartbeat, autonomyWindow, scheduleAutonomy, closeAutonomy, alarmMinutes, recordAutonomyResults, recordAutonomyNotice } from './heartbeat.js';
 import { chat, drill, findWeaknesses, kernelContext, reportIncident, requeueEvents, writePatch } from '../kernel/kernel.js';
 import { LIMITS, NEVER } from '../kernel/constitution.js';
 
@@ -260,7 +260,7 @@ export default {
       return json(out);
     }
     if (req.method === 'GET' && url.pathname === '/api/kernel/models') return json({ catalog: await catalog(store), routes: await routes(env, store) });
-    if (req.method === 'GET' && url.pathname === '/api/kernel/autonomy-test') return json({ window: await autonomyWindow(store), results: JSON.parse((await store.getSystem('autonomy:results')) ?? '{}'), heartbeat: JSON.parse((await store.getSystem('heartbeat:last')) ?? 'null'), last_refusal: JSON.parse((await store.getSystem('heartbeat:last_refusal')) ?? 'null'), audit: await store.list('audit', "action LIKE '%autonomy test%' OR action LIKE 'missed scheduled%'", [], 'created_at DESC LIMIT 50') });
+    if (req.method === 'GET' && url.pathname === '/api/kernel/autonomy-test') return json({ window: await autonomyWindow(store), results: JSON.parse((await store.getSystem('autonomy:results')) ?? '{}'), selection: JSON.parse((await store.getSystem('autonomy:selection')) ?? 'null'), certified: JSON.parse((await store.getSystem('autonomy:certified')) ?? 'null'), heartbeat: JSON.parse((await store.getSystem('heartbeat:last')) ?? 'null'), last_refusal: JSON.parse((await store.getSystem('heartbeat:last_refusal')) ?? 'null'), audit: await store.list('audit', "action LIKE '%autonomy test%' OR action LIKE 'missed scheduled%'", [], 'created_at DESC LIMIT 50') });
     if (req.method === 'GET' && url.pathname === '/api/kernel/incidents') return json(await store.list('kernel_incidents', '1=1', [], 'last_seen DESC LIMIT 100'));
     if (req.method === 'GET' && url.pathname === '/api/kernel/budget') return json({ limits: LIMITS, never: NEVER, measured: JSON.parse((await store.getSystem('kernel:budget')) ?? 'null') });
     if (req.method === 'GET' && url.pathname === '/api/kernel/context') return json(await kernelContext(engine));
@@ -492,6 +492,7 @@ export default {
         if (url.pathname === '/api/kernel/autonomy-test') {
           if (body.action === 'close' || body.action === 'abort') return json(await closeAutonomy(store, body.action === 'abort' ? `aborted: ${String(body.reason ?? 'harness fault')}` : String(body.reason ?? 'closed by the report')));
           if (body.action === 'results') return json(await recordAutonomyResults(store, body));
+          if (body.action === 'selection' || body.action === 'certified') return json(await recordAutonomyNotice(store, body));
           const tests = (Array.isArray(body.tests) ? body.tests : String(body.tests ?? '').split(',')).map(Number).filter((n: number) => Number.isInteger(n) && n > 0);
           return json(await scheduleAutonomy(store, body.start_at ? String(body.start_at) : undefined, { tests: tests.length ? tests : undefined, pace: body.pace }));
         }

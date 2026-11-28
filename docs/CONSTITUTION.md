@@ -71,6 +71,14 @@ first reaction to a failure.
    that neither accelerated methods nor normal operation can validate, at most once per 20 hours, with the version
    frozen.
 
+**Bounded retries (owner, 2026-11-28).** The grader classifies every failure: *resource* (a free quota, rate or size
+limit), *capability* (the system did the task wrongly) or *harness* (the test machinery failed). The autopilot never
+repeats an identical failure blindly: resource failures retry with backoff (2, 4, 8, 16 hours) and are escalated
+after 4 in a row; capability and harness failures get one retry after 2 hours (the state a test needs may move on),
+then run again only after a corrective change to a file that test depends on, and are escalated after 3 in a row.
+Escalated tests wait for the owner and are shown on the dashboard banner, as is the functional certification.
+Evidence of every attempt is kept in its report issue and run artifacts (90 days).
+
 **Cloud autopilot.** Nothing in this method needs a person's computer or a live Claude Code session: the engine's
 alarm (Cloudflare) runs the windows, GitHub Actions runs the jobs, and `autonomy-test.yml` books a `tests=auto`
 event window every two hours by cron until every test has a valid pass. The report job then tags the verified

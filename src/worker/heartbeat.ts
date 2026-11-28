@@ -125,17 +125,39 @@ export async function closeAutonomy(store: Store, reason: string) {
 /** Checkpoints: the latest graded result of each test, with the commit it was graded on. The report writes them;
  *  the next targeted run reuses a pass only while none of that test's dependencies changed since (test-deps.json),
  *  and reruns every failed, missing or invalidated test. Only the grader's results are stored, never a claim. */
-export interface TestResult { pass: boolean; at: string; sha: string; window: string; url: string; pace: Pace; assisted: boolean; summary: string }
+/** Failure classes: resource = a free quota, rate or size limit (retried with backoff, no code change needed);
+ *  capability = the system did the task wrongly; harness = the test machinery itself failed. `fails` counts
+ *  consecutive failures; a pass resets it. */
+export type FailureClass = 'resource' | 'capability' | 'harness';
+export interface TestResult { pass: boolean; at: string; sha: string; window: string; url: string; pace: Pace; assisted: boolean; summary: string; class?: FailureClass; fails?: number }
 export async function recordAutonomyResults(store: Store, body: any) {
   const w = await autonomyWindow(store);
   if (!w || body.window !== w.id || !/^[0-9a-f]{40}$/.test(String(body.sha ?? ''))) return { ok: false, reason: 'results must name the current window and a full commit sha' };
   const cur = JSON.parse((await store.getSystem('autonomy:results')) ?? '{}') as Record<string, TestResult>;
   for (const r of (Array.isArray(body.results) ? body.results : []).slice(0, 7)) {
     const n = Number(r.n); if (!(w.tests ?? ALL_TESTS).includes(n)) continue;   // only tests this window actually ran
-    cur[n] = { pass: r.pass === true && body.assisted !== true, at: now(), sha: body.sha, window: w.id, url: String(body.url ?? '').slice(0, 300), pace: w.pace ?? 'standard', assisted: body.assisted === true, summary: String(r.summary ?? '').slice(0, 400) };
+    const pass = r.pass === true && body.assisted !== true, prev = cur[n];
+    const cls: FailureClass | undefined = pass || body.assisted === true ? undefined : (['resource', 'capability', 'harness'] as const).find(c => c === r.class) ?? 'capability';
+    const fails = pass || body.assisted === true ? 0 : (prev && !prev.pass && !prev.assisted ? (prev.fails ?? 1) : 0) + 1;
+    cur[n] = { pass, at: now(), sha: body.sha, window: w.id, url: String(body.url ?? '').slice(0, 300), pace: w.pace ?? 'standard', assisted: body.assisted === true, summary: String(r.summary ?? '').slice(0, 400), class: cls, fails };
   }
   await store.setSystem('autonomy:results', JSON.stringify(cur));
   return { ok: true, results: cur };
+}
+/** What the autopilot decided for each test at its last booking (shown on the dashboard), and the certification. */
+export async function recordAutonomyNotice(store: Store, body: any) {
+  if (body.action === 'selection') {
+    const items = (Array.isArray(body.items) ? body.items : []).slice(0, 7).map((x: any) => ({ n: Number(x.n), run: x.run === true, state: String(x.state ?? '').slice(0, 20), reason: String(x.reason ?? '').slice(0, 300) }));
+    await store.setSystem('autonomy:selection', JSON.stringify({ at: now(), sha: String(body.sha ?? '').slice(0, 40), items }));
+    return { ok: true };
+  }
+  // Certification is accepted only when every test's stored result is an unattended pass on record.
+  const res = JSON.parse((await store.getSystem('autonomy:results')) ?? '{}') as Record<string, TestResult>;
+  if (!ALL_TESTS.every(n => res[n]?.pass && !res[n].assisted)) return { ok: false, reason: 'not every test has an unattended pass on record' };
+  const c = { at: now(), tag: String(body.tag ?? '').slice(0, 80), sha: String(body.sha ?? '').slice(0, 40), url: String(body.url ?? '').slice(0, 300) };
+  await store.setSystem('autonomy:certified', JSON.stringify(c));
+  await store.insert('audit', { id: uid('aud'), actor: 'kernel', action: 'functional certification: all seven tests passed unattended', target: c.tag, detail: c, created_at: now() } as any);
+  return { ok: true, certified: c };
 }
 export const autonomyActive = (w: AutonomyWindow | null) => !!w && w.state !== 'done' && Date.now() >= Date.parse(w.start_at) - 15 * 60_000;
 /** Minutes between alarms: 3 while a fast window is open, otherwise the normal 15 (event pace needs no ticks). */

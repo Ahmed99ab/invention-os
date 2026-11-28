@@ -61,8 +61,10 @@ jobs:
             else at=$(date -u -d "$( [ "$(date -u +%H%M)" -lt 0010 ] && echo today || echo tomorrow ) 00:10" +%Y-%m-%dT%H:%M:%SZ); fi
           fi
           t="$TESTS"; [ "$t" = all ] && t=1,2,3,4,5,6,7
-          if [ "$t" = auto ]; then t=$(node scripts/kernel/test-select.mjs "$GITHUB_SHA"); fi
-          if [ -z "$t" ]; then echo "Every test has a valid pass on this commit: nothing to run." >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          # auto: bounded retries by failure class (resource: backoff; capability: one retry, then only after a
+          # corrective change; escalated: waits for the owner). The decisions are recorded for the dashboard.
+          if [ "$t" = auto ]; then t=$(RECORD_SELECTION=1 node scripts/kernel/test-select.mjs "$GITHUB_SHA"); fi
+          if [ -z "$t" ]; then echo "Nothing to run now: every test either has a valid pass, is in backoff, waits for a corrective change, or is escalated (see the table)." >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
           jq -n --arg at "$at" --arg t "$t" --arg p "$PACE" '{start_at: $at, tests: $t, pace: $p}' > body.json
           curl -fsS -X POST "$ENGINE_URL/api/kernel/autonomy-test" -H "authorization: Bearer $ENGINE_TOKEN" -H "content-type: application/json" \
             -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" -d @body.json | tee booked.json
@@ -152,13 +154,16 @@ jobs:
           # Certification is by evidence, not by time (docs/CONSTITUTION.md): every one of the seven tests must have a
           # stored unattended pass whose dependencies did not change since. Then this commit is the verified baseline:
           # an annotated tag and a fresh encrypted backup with its restore test. Real-time reliability stays PENDING.
-          left=$(node scripts/kernel/test-select.mjs "$GITHUB_SHA")
+          left=$(node scripts/kernel/test-select.mjs "$GITHUB_SHA" --certify)
           if [ -n "$left" ]; then echo "Not certified yet: tests $left still need a valid pass." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
           tag="baseline-$(date -u +%Y%m%d)-${GITHUB_SHA::7}"
           if git ls-remote --exit-code --tags origin "$tag" >/dev/null 2>&1; then echo "Baseline $tag already exists."; exit 0; fi
           git -c user.name=invention-os -c user.email=kernel@invention-os.invalid tag -a "$tag" -m "Functional certification: all seven autonomy tests passed unattended (event pace). Report: $RUN_URL. Real-time reliability: pending (passive monitoring)." "$GITHUB_SHA"
           git push -q origin "refs/tags/$tag"
           gh api -X POST "repos/$R/actions/workflows/backup.yml/dispatches" -f ref=main
+          jq -n --arg tag "$tag" --arg sha "$GITHUB_SHA" --arg url "$RUN_URL" '{action: "certified", tag: $tag, sha: $sha, url: $url}' > cert.json
+          curl -fsS -X POST "$ENGINE_URL/api/kernel/autonomy-test" -H "authorization: Bearer $ENGINE_TOKEN" -H "content-type: application/json" \
+            -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" -d @cert.json | jq -c .
           gh issue create -R "$R" --title "Verified baseline $tag" --label autonomy-test --body "All seven functional tests have valid unattended passes on ${GITHUB_SHA::7}. Tagged \`$tag\`; an encrypted backup with restore test was started. Real-time reliability stays pending until normal operation has produced enough evidence. Report run: $RUN_URL"
           echo "Certified: $tag" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4

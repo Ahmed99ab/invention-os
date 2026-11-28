@@ -27,7 +27,12 @@ if (!w) { console.log('# FAILED: no test window found in the engine'); process.e
 const S = w.start_at;
 const sel = new Set(w.tests ?? [1, 2, 3, 4, 5, 6, 7]), pace = w.pace ?? 'standard';
 const results = [];
-const add = (n, name, pass, evidence, logs = []) => { if (sel.has(n)) results.push({ n, name, pass, evidence, logs }); };
+// Failure classes (stored with the result; the autopilot's retry policy depends on them, scripts/kernel/test-select.mjs):
+// resource = a free quota, rate or size limit stopped it; harness = the test machinery failed; otherwise capability.
+const RESOURCE = /limit reached|rate.?limit|\b429\b|\b413\b|too large|cooling|quota|held: no free|no model available|resources? exhausted|budget at its stop/i;
+const HARNESS = /dispatch refused|no test window|grader itself|service token|\b5\d\d\b.*(engine|github)|cannot reach the engine/i;
+const classify = (text) => RESOURCE.test(text) ? 'resource' : HARNESS.test(text) ? 'harness' : 'capability';
+const add = (n, name, pass, evidence, logs = []) => { if (sel.has(n)) results.push({ n, name, pass, evidence, logs, class: pass ? undefined : classify(`${evidence}\n${logs.join('\n')}`) }); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Wait for the window's jobs to finish before grading (at most 45 minutes): every run started since the window
@@ -147,9 +152,9 @@ console.log(`# ${passed === results.length ? 'PASSED' : 'FAILED'} ${passed}/${re
 console.log(`Window ${w.id}: started ${S} by the engine's own alarm, report ${new Date().toISOString()} (${mins(S, new Date().toISOString())} minutes). Every step below was started by the engine's schedule (src/worker/heartbeat.ts) and done by the system's normal workflows.${assisted ? ` **ASSISTED RUN:** ${mainCommits.length} change(s) reached main and ${external.length} run(s) were started or re-run by a person during the window (listed under Constraints), so no result of this run counts as unattended and none is stored as a pass.` : ' No change reached main and no person started or re-ran anything during the window: unattended.'}\n`);
 // Checkpoint: store this window's graded results with the commit they were graded on (assisted runs never pass).
 const sha = inject?.sha ?? process.env.GITHUB_SHA;
-const saved = sha ? await engine('/api/kernel/autonomy-test', { action: 'results', window: w.id, sha, url: process.env.RUN_URL, assisted, results: results.map((r) => ({ n: r.n, pass: r.pass, summary: r.evidence.slice(0, 380) })) }).catch((e) => ({ ok: false, reason: e.message })) : { ok: false, reason: 'no commit sha' };
+const saved = sha ? await engine('/api/kernel/autonomy-test', { action: 'results', window: w.id, sha, url: process.env.RUN_URL, assisted, results: results.map((r) => ({ n: r.n, pass: r.pass, class: r.class, summary: r.evidence.slice(0, 380) })) }).catch((e) => ({ ok: false, reason: e.message })) : { ok: false, reason: 'no commit sha' };
 console.log('| # | Test | Result |\n|---|---|---|');
-for (const r of results) console.log(`| ${r.n} | ${r.name} | **${r.pass ? 'PASS' : 'FAIL'}** |`);
+for (const r of results) console.log(`| ${r.n} | ${r.name} | **${r.pass ? 'PASS' : `FAIL`}**${r.pass ? '' : ` (${r.class})`} |`);
 for (const r of results) {
   console.log(`\n## ${r.n}. ${r.name}: ${r.pass ? 'PASS' : 'FAIL'}\n\n${r.evidence}`);
   if (r.logs.length) console.log(`\n\`\`\`\n${r.logs.join('\n')}\n\`\`\``);

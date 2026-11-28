@@ -120,14 +120,19 @@ export async function findWeaknesses(engine: Engine, evolution: Evolution, conte
   let text: string;
   try { text = await weaknessCall(engine, context, 30000, 3500); }
   catch (e) { if (!/too large/i.test((e as Error).message)) throw e; text = await weaknessCall(engine, context, 11000, 2000); }
-  return proposeWeaknesses(evolution, text);
+  try { return await proposeWeaknesses(evolution, text); }
+  catch (e) {
+    // A reply cut off by the output limit (targeted run #16: "unterminated JSON") is asked for once more, shorter.
+    if (!/JSON/i.test((e as Error).message)) throw e;
+    return proposeWeaknesses(evolution, await weaknessCall(engine, context, 11000, 3000, true));
+  }
 }
 
-function weaknessCall(engine: Engine, context: Record<string, unknown>, evidenceChars: number, maxTokens: number) {
+function weaknessCall(engine: Engine, context: Record<string, unknown>, evidenceChars: number, maxTokens: number, short = false) {
   return kernelCall(engine, 'chief_scientist',
     `You are the self-assessment of Invention OS, an autonomous research and invention laboratory. ${CONSTITUTION_TEXT}`,
     `Assess the WHOLE system from the evidence below: architecture, code quality, tests, reliability, security posture, UI and UX, intelligence of the research loop, experimental capability, memory, automation, cost, and anything else you notice, including categories not on this list. Compare with the strongest external approaches in the evidence (global benchmarking), citing their URLs. Do not praise. Find the weaknesses that most limit the system's ability to produce new, measured knowledge on its own.
-Return JSON {"weaknesses": [{"category": string, "title": string, "evidence": string, "external_reference": string|null, "impact": 1-5, "effort": 1-5, "measurable_check": string, "change_kind": "method"|"strategy"|"feature"|"architecture", "patchable": boolean, "files": [string]}]} with at most 5 items, most important first. measurable_check must be something a test or a benchmark can decide.
+Return JSON {"weaknesses": [{"category": string, "title": string, "evidence": string, "external_reference": string|null, "impact": 1-5, "effort": 1-5, "measurable_check": string, "change_kind": "method"|"strategy"|"feature"|"architecture", "patchable": boolean, "files": [string]}]} with at most ${short ? '3 items, each field under 300 characters' : '5 items'}, most important first. measurable_check must be something a test or a benchmark can decide.${short ? ' Your previous reply was cut off: return only the JSON, nothing before or after it.' : ''}
 
 EVIDENCE:
 ${JSON.stringify(context).slice(0, evidenceChars)}`, maxTokens);

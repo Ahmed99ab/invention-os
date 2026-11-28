@@ -648,7 +648,7 @@ async function load(mid){
   S=j;LIVE=true;STALE=null;ui.sync=new Date();
   const sl=j.settings?.ui_lang;if((sl==='ar'||sl==='en')&&store.get('lang',null)===null&&sl!==LANG){LANG=sl;applyLang()}
  }catch(e){if(LIVE){STALE=STALE||new Date()}else{S=JSON.parse(JSON.stringify(FIX));LIVE=false}}
- MID=S.mission?.id;derive();render();if(cur==='evolution')loadEvo();if(cur==='projects')loadPj();if(cur==='security')loadSec();if(cur==='lab')loadLab();if(cur==='kernel')loadKern();
+ MID=S.mission?.id;derive();render();loadCert();if(cur==='evolution')loadEvo();if(cur==='projects')loadPj();if(cur==='security')loadSec();if(cur==='lab')loadLab();if(cur==='kernel')loadKern();
 }
 async function act(path,body,demo,msg){
  if(LIVE){try{const r=await fetch(path,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(body||{})});if(toLogin(r))return;if(!r.ok){let m=r.status;try{const j=await r.json();if(j&&j.error)m=j.error}catch{}throw new Error(m)}toast(msg||'Sent to the engine');await load(MID)}catch(e){toast('The engine refused it ('+e.message+')')}}
@@ -682,7 +682,7 @@ function shell(){
  $('mode').className='mode'+(LIVE?' live':'');
  $('modetx').textContent=LIVE?(STALE?'Connection lost':'Live from your engine'):FIX.empty?'Engine unreachable':'Engine unreachable: sample data';
  const stop=S.emergency_stop==='on';$('stop').setAttribute('aria-pressed',stop);$('stop').textContent=stop?'Stopped. Resume':'Emergency stop';
- $('banner').innerHTML=(!LIVE&&FIX.empty?`<div class="banner"><b>Can't reach the engine.</b> <span>Nothing is shown until it answers. Check your connection, then retry.</span> <button class="b" data-retry style="margin-inline-start:8px">Retry</button></div>`:!LIVE?`<div class="banner"><b>Engine unreachable, showing sample data.</b> Everything below comes from a scripted offline cycle bundled with this page, not from your engine. Nothing you press is sent.</div>`:STALE?`<div class="banner"><b>Lost connection to the engine.</b> Showing the last data received, at ${STALE.toLocaleTimeString(RTL()?'ar-u-nu-latn':'en', {hour:'2-digit',minute:'2-digit'})}. Actions will retry.</div>`:'')+(stop?`<div class="banner"><b>Emergency stop is on.</b> No events are processed and no model is called until you resume.</div>`:'');
+ $('banner').innerHTML=(!LIVE&&FIX.empty?`<div class="banner"><b>Can't reach the engine.</b> <span>Nothing is shown until it answers. Check your connection, then retry.</span> <button class="b" data-retry style="margin-inline-start:8px">Retry</button></div>`:!LIVE?`<div class="banner"><b>Engine unreachable, showing sample data.</b> Everything below comes from a scripted offline cycle bundled with this page, not from your engine. Nothing you press is sent.</div>`:STALE?`<div class="banner"><b>Lost connection to the engine.</b> Showing the last data received, at ${STALE.toLocaleTimeString(RTL()?'ar-u-nu-latn':'en', {hour:'2-digit',minute:'2-digit'})}. Actions will retry.</div>`:'')+(stop?`<div class="banner"><b>Emergency stop is on.</b> No events are processed and no model is called until you resume.</div>`:'')+(LIVE?certBanner():'');
  {const m=S.mission,nx=(S.events||[]).find(e=>e.status==='pending')||null,pj=PJ().find(x=>x.id===curProj());const tm=d=>d.toLocaleTimeString(RTL()?'ar-u-nu-latn':'en',{hour:'2-digit',minute:'2-digit'});
   const cells=[['Engine',LIVE?(STALE?'Connection lost':'Live'):'Offline',LIVE&&!STALE?'g':'x'],
    ...(pj?[['Project',esc(pj.name),'']]:[]),
@@ -993,18 +993,24 @@ async function addPasskey(name){
  catch(e){toast(e?.name==='NotAllowedError'?'Passkey creation was cancelled':'The engine refused it ('+(e?.message||e)+')')}}
 
 /* ---------- Evolution Kernel: chat control, incidents, budget ---------- */
+// Capability verification notices for the banner on every page: certification, or a blocker that needs the owner.
+let certAt=0;async function loadCert(){if(!LIVE||Date.now()-certAt<300000)return;certAt=Date.now();try{const r=await fetch('api/kernel/autonomy-test',{credentials:'same-origin'});if(r.ok){ui.cert=await r.json();ui.kern={...(ui.kern||{}),auto:ui.cert};render()}}catch{}}
+function certBanner(){const A=ui.cert;if(!A)return '';const esc8=(A.selection?.items||[]).filter(x=>x.state==='escalated');
+ return (A.certified?`<div class="banner" style="border-color:var(--emer,#2f9e6b)"><b>All seven capabilities verified.</b> <span>Baseline</span> <span class="mono small" dir="ltr">${esc(A.certified.tag)}</span>, ${ago(A.certified.at)}. <span>Real-time reliability is still pending: it is measured from normal operation.</span> <a href="#kernel" data-v="kernel">Details</a></div>`:'')
+ +(esc8.length?`<div class="banner"><b>Needs your decision:</b> <span>the autopilot stopped retrying</span> ${esc8.map(x=>`<span>test</span> ${x.n}`).join(', ')}. ${esc(esc8[0].reason.slice(0,160))} <a href="#kernel" data-v="kernel">Open</a></div>`:'')}
 async function loadKern(){if(!LIVE){ui.kern=ui.kern||{incidents:[],budget:null};if(cur==='kernel')render();return}
  try{const [a,b,c]=await Promise.all([fetch('api/kernel/incidents',{credentials:'same-origin'}),fetch('api/kernel/budget',{credentials:'same-origin'}),fetch('api/kernel/autonomy-test',{credentials:'same-origin'})]);if(toLogin(a)||toLogin(b))return;ui.kern={incidents:a.ok?await a.json():[],budget:b.ok?await b.json():null,auto:c.ok?await c.json():null};if(cur==='kernel')render()}catch{}}
 const TESTN={1:'Recover failed jobs',2:'Diagnose an injected bug',3:'Fix it in a tested pull request',4:'Run a real experiment',5:'Find a weakness, propose a measurable fix',6:'Encrypted backup and verified restore',7:'Recover a missed scheduled job'};
 function certCard(A){
  if(!A)return `<div class="card c12"><h2>Capability verification</h2>${empty(LIVE?'Loading…':'Available when connected to your engine','Graded results of the seven autonomy tests come from the engine.')}</div>`;
  const R=A.results||{},w=A.window,ok=[1,2,3,4,5,6,7].filter(n=>R[n]?.pass).length;
- const rows=[1,2,3,4,5,6,7].map(n=>{const x=R[n];const st=!x?['Not graded','c-amber']:x.assisted?['Assisted','c-amber']:x.pass?['Passed','c-emer']:['Failed','c-coral'];
-  return `<tr><td>${n}</td><td>${esc(TESTN[n])}</td><td><span class="bd ${st[1]}">${st[0]}</span></td><td class="mono small" dir="ltr">${x?esc(x.sha.slice(0,7)):'—'}</td><td>${x?ago(x.at):'—'}</td><td>${x?.url?`<a href="${esc(x.url)}" target="_blank" rel="noopener">report</a>`:''}</td></tr>`}).join('');
+ const SEL=Object.fromEntries((A.selection?.items||[]).map(x=>[x.n,x])),NEXT={run:['Runs next','c-blue'],reuse:['Valid','c-emer'],backoff:['Backoff','c-amber'],needs_change:['Waits for a fix','c-amber'],escalated:['Needs you','c-coral']};
+ const rows=[1,2,3,4,5,6,7].map(n=>{const x=R[n],q=SEL[n];const st=!x?['Not graded','c-amber']:x.assisted?['Assisted','c-amber']:x.pass?['Passed','c-emer']:['Failed'+(x.class?` (${x.class}${x.fails>1?`, ${x.fails}×`:''})`:''),'c-coral'];const nx=q&&NEXT[q.state];
+  return `<tr><td>${n}</td><td>${esc(TESTN[n])}</td><td><span class="bd ${st[1]}">${st[0]}</span></td><td>${nx?`<span class="bd ${nx[1]}" title="${esc(q.reason)}">${nx[0]}</span>`:'—'}</td><td class="mono small" dir="ltr">${x?esc(x.sha.slice(0,7)):'—'}</td><td>${x?ago(x.at):'—'}</td><td>${x?.url?`<a href="${esc(x.url)}" target="_blank" rel="noopener">report</a>`:''}</td></tr>`}).join('');
  const win=w&&w.state!=='done'?`<span class="bd c-blue">${esc(w.state)}</span> <span class="mut small">tests ${esc((w.tests||[]).join(', '))}, ${esc(w.pace||'standard')} pace, from ${ago(w.start_at)}</span>`:'<span class="mut small">No test running. The cloud autopilot books the tests that still need a valid pass every two hours.</span>';
  return `<div class="card c12"><h2>Capability verification <span class="s">graded only from GitHub's and the engine's records; a pass is reused only while nothing it depends on changed</span></h2>
  <div class="kpis"><div class="kpi"><b>${ok} / 7</b><span>Passed unattended at their latest grading</span></div><div class="kpi"><b>${ok===7?'All seven passed':'Not yet'}</b><span>Functional certification: the baseline is tagged only after a check that no dependency changed since each pass</span></div><div class="kpi"><b>Pending</b><span>Real-time reliability (passive monitoring of normal operation)</span></div></div>
- <p style="margin:8px 0">${win}</p><div style="overflow-x:auto"><table class="st"><thead><tr><th>#</th><th>Test</th><th>Result</th><th>Commit</th><th>Graded</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></div>`}
+ <p style="margin:8px 0">${win}</p><div style="overflow-x:auto"><table class="st"><thead><tr><th>#</th><th>Test</th><th>Result</th><th>Autopilot</th><th>Commit</th><th>Graded</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></div>`}
 V.kernel=()=>{
  const K=ui.kern||{},inc=K.incidents||[],B=K.budget||{},M=B.measured,L=B.limits||{},chatlog=ui.chat||[];
  const stc={open:'c-amber',repairing:'c-blue',resolved:'c-emer',escalated:'c-coral'};
