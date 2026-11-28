@@ -40,11 +40,14 @@ jobs:
           PATENTSVIEW_API_KEY: ${{ secrets.PATENTSVIEW_API_KEY }}
           ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
           OWNER_EMAIL: ${{ secrets.OWNER_EMAIL }}
-      - name: Remove the old copy (Worker invention-engine and database invention-engine only)
+      - name: Remove the old copy (Worker invention-engine, database invention-engine and its Access app only)
         if: ${{ inputs.remove_old == 'yes' }}
         run: |
           W="npx --yes wrangler@3.99.0"
           $W delete --name invention-engine --force || $W delete --name invention-engine
           $W d1 delete invention-engine -y
+          . scripts/cf-env.sh >/dev/null
+          app=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/access/apps" | jq -r --arg d "invention-engine.$WORKERS_SUBDOMAIN.workers.dev" '.result[]? | select(.name=="Invention OS" and .domain==$d) | .id')
+          [ -n "$app" ] && curl -fsS -X DELETE -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/access/apps/$app" >/dev/null && echo "Old Access application removed"
           echo "Old copy removed from the shared account." >> "$GITHUB_STEP_SUMMARY"
         env: { CLOUDFLARE_API_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}' }
