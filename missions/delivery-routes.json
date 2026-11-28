@@ -3,7 +3,7 @@
     "name": "Routing lab",
     "description": "Second, unrelated test problem for the domain-independent core: shortest round trips through many stops.",
     "objectives": ["Find shorter delivery rounds with free compute only"],
-    "sharing": "private",
+    "sharing": "isolated",
     "repos": []
   },
   "mission": {
