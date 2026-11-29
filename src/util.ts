@@ -9,7 +9,7 @@ export const uid = (prefix: string) => idCounter !== null
 const STOP = new Set(('a an the of to and or in on for with by via from into is are be can that this using use users user their your '
   + 'في من على الي عن مع هذا هذه ذلك تلك التي الذي الذين ان او ثم كل بعض عند لكن قد لا ما هو هي هم كما بين حتي ايضا غير عبر').split(' '));
 /** Arabic orthographic normalisation: drop diacritics and tatweel, unify alef/ya/ta marbuta forms. */
-export const normArabic = (s: string) => s.replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي');
+export const normArabic = (s: string) => s.replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي');
 /** Strip the Arabic definite article and attached conjunction/prepositions (و، ب، ل، ك + ال) so "والشبكات" matches "شبكات". */
 const arStem = (t: string) => /^[\u0600-\u06FF]/.test(t) && t.length > 4 ? t.replace(/^(?:[وفبلك]?ال|لل)/, '') : t;
 export function tokens(s: string): Set<string> {
