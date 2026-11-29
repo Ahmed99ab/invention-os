@@ -92,4 +92,6 @@ export function scoreTask(t, patch) {
 }
 
 export const wilson = (k, n, z = 1.96) => { if (!n) return [0, 0]; const p = k / n, d = 1 + z * z / n, c = p + z * z / (2 * n), m = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)); return [+((c - m) / d).toFixed(3), +((c + m) / d).toFixed(3)]; };
-export const isResource = (reason) => /limit|quota|429|rate|ResourcesExhausted|cooldown/i.test(String(reason ?? ''));
+// Only genuine free-tier exhaustion is excluded. (The first gate run excluded 4 tasks because /rate/ matched the file
+// name strategy.ts in an ordinary "edit does not match" failure; those were reasoning failures and must count.)
+export const isResource = (reason) => /model-call limit|call cap \d|quota|\b429\b|rate.?limit|too many requests|ResourcesExhausted|cooldown/i.test(String(reason ?? ''));
