@@ -7,7 +7,7 @@ import type { Store } from '../store/store.js';
 import { now, uid } from '../util.js';
 
 /** The unattended self-improvement experiment: 3 trials, the first from this time, at least 12 hours apart. */
-export const IMPROVE_EXPERIMENT = { from: '2026-11-29T06:30:00Z', trials: 3, every_h: 12 };
+export const IMPROVE_EXPERIMENT = { from: '2026-11-29T06:30:00Z', trials: 3, every_h: 6 };
 
 /** Workflow file -> hours after which it is overdue (its schedule plus a margin). */
 export const WATCHED: Record<string, number> = {
