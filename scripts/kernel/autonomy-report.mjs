@@ -10,7 +10,7 @@ const { R } = process.env;
 const gh = (path) => JSON.parse(execFileSync('gh', ['api', path], { encoding: 'utf8', maxBuffer: 64e6 }));
 const ghTry = (path, d = null) => { try { return gh(path); } catch { return d; } };
 const H = { authorization: `Bearer ${process.env.ENGINE_TOKEN}`, 'content-type': 'application/json', ...(process.env.CF_ACCESS_CLIENT_ID ? { 'CF-Access-Client-Id': process.env.CF_ACCESS_CLIENT_ID, 'CF-Access-Client-Secret': process.env.CF_ACCESS_CLIENT_SECRET } : {}) };
-const engine = async (path, body) => { const r = await fetch(`${process.env.ENGINE_URL}${path}`, body ? { method: 'POST', headers: H, body: JSON.stringify(body) } : { headers: H }); return r.json(); };
+const engine = async (path, body) => { const r = await fetch(`${process.env.ENGINE_URL}${path}`, body ? { method: 'POST', headers: H, body: JSON.stringify(body) } : { headers: H }); if (!r.ok) throw new Error(`${path}: HTTP ${r.status} ${(await r.text()).slice(0, 120)}`); return r.json(); };
 const artifact = (run, name, file) => {
   const d = `art/${run}-${name}`; rmSync(d, { recursive: true, force: true }); mkdirSync(d, { recursive: true });
   try { execFileSync('gh', ['run', 'download', String(run), '-R', R, '-n', name, '-D', d], { stdio: 'ignore' }); return readFileSync(`${d}/${file}`, 'utf8'); } catch { return null; }
@@ -21,9 +21,15 @@ const runsSince = (file, since) => (ghTry(`repos/${R}/actions/workflows/${file}/
 const link = (r, label) => r ? `[${label ?? r.name} #${r.run_number}](${r.html_url})` : 'no run';
 const mins = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 60000);
 
-const state = await engine('/api/kernel/autonomy-test').catch(() => ({}));
+// The engine read is retried with backoff (2026-11-28 23:54: one read failed, probably while this run's new
+// Access service token was still propagating, and the report gave up with the window left open).
+let state = {}, readErr = '';
+for (let i = 0; i < 6 && !state.window; i++) {
+  if (i) await new Promise((r) => setTimeout(r, 10_000 * i));
+  state = await engine('/api/kernel/autonomy-test').catch((e) => { readErr = e.message; return {}; });
+}
 const w = state.window;
-if (!w) { console.log('# FAILED: no test window found in the engine'); process.exit(0); }
+if (!w) { console.log(`# FAILED (harness): the engine's test window could not be read (${readErr || 'no window'})`); process.exit(0); }
 const S = w.start_at;
 const sel = new Set(w.tests ?? [1, 2, 3, 4, 5, 6, 7]), pace = w.pace ?? 'standard';
 const results = [];
