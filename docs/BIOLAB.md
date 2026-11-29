@@ -108,22 +108,35 @@ best baseline (`src/compute/tools.ts`, `GET /api/compute/tools`). Installing a n
 | ESMFold | not feasible (needs about 15 GB RAM); use AlphaFold DB structures |
 | BioModels API | refused the runner (403) |
 
-## Capability acquisition (every lab, not only biology)
+## Capability gateway (every lab, not only biology)
 
-When a method needs a tool the lab lacks, the lab acquires it itself (`src/compute/acquire.ts`):
+When a method needs a capability the lab lacks, the lab acquires it itself (`src/compute/acquire.ts`):
 
-1. **Detect.** A method crashes with `ModuleNotFoundError`, or the Engineer names an established package in
-   `needs_package`.
-2. **Discover.** The engine reads the package's public PyPI record.
-3. **Vet, by rules in code.** The package must have an open-source licence, a Linux CPU wheel (so installing runs
-   no package code), a wheel under 400 MB, at least 5 releases over at least a year (a guard against look-alike
-   packages), and a current version that is not yanked.
-4. **Integrate.** The runner installs the exact version: wheels only, an empty environment with no secrets, and
-   constraints that keep every installed version as it is. It then imports the package inside the sandbox and
-   reports what was added.
-5. **Register.** A working package joins the tool registry as `acquired`, is installed on every later run, and is
-   offered to the Engineer. It counts as useful only when a method that imports it passes a held-out test above
-   every baseline.
+1. **Need.** A method crashes with `ModuleNotFoundError`, or the Engineer asks in `needs` for a package, a model, a
+   dataset or a piece of software.
+2. **Discover.** Adapters search the public sources: PyPI (packages), Hugging Face (models and datasets) and
+   GitHub (repositories). Every candidate is vetted and the best one that passes every rule is chosen.
+3. **Vet, by rules in code (never a model):**
+   - **PyPI:** an open licence (non-commercial terms are refused), a Linux CPU wheel so installing runs no package
+     code, under 400 MB, at least 5 releases over a year (a guard against look-alike packages), not yanked.
+   - **Hugging Face:** public and not gated, an open licence, no repository code needed to load it, weights only
+     as safetensors or ONNX (pickle files are left out), pinned to a commit, a SHA-256 for every large file, and
+     2 GB in total at most.
+   - **GitHub:** an open licence, not archived, and a wheel of the same project on PyPI that links back to the
+     repository. Without one, the request waits for the owner, because running repository code is a permission
+     the lab does not have.
+4. **Integrate.** The runner gets the exact version, with no secrets in its environment.
+   - Packages are installed from wheels only, with constraints that keep every installed version unchanged.
+   - Model and data files come from the pinned commit, each checked against its hash.
+   - Each one is then imported or read inside the sandbox, which has no network.
+5. **Register.** A working capability joins the tool registry as `acquired` and is offered to the Engineer. It
+   counts as useful only when a method using it passes a held-out test above every baseline.
+6. **Monitor.**
+   - Three crashes inside an acquired package's own code disable it, and the previous working version is used
+     again.
+   - Newer versions are checked weekly and trialled before they replace the working one.
+   - A reinstall that fails counts as a failure.
 
-Refused and failed attempts are kept with their reasons (`GET /api/compute/acquisitions`). Moving a package into
-`lab/compute/requirements.txt` permanently is still an owner merge.
+Refused, failed and waiting requests are kept with their reasons and every candidate's checks
+(`GET /api/compute/acquisitions`). Moving a capability into `lab/compute/requirements.txt` permanently is still an
+owner merge.

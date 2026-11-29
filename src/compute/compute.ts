@@ -15,7 +15,7 @@ import type { Experiment, Hypothesis, Mission } from '../types.js';
 import { now, sha256, uid } from '../util.js';
 import { benchmarks, benchmarkFor, better, metricDef, templateFor, type Benchmark } from './benchmarks.js';
 import { designStudy, studies, type GeoFetch } from './studies.js';
-import { acquiredModules, missingModule, requestCapability } from './acquire.js';
+import { acquiredModules, missingModule, noteCrash, requestCapability } from './acquire.js';
 import { noteToolUse } from './tools.js';
 
 export const MAX_ITERATIONS = 6;
@@ -135,7 +135,7 @@ export async function notebook(engine: Engine, m: Mission, ex: Experiment, bench
   return { earlier_experiments: entries, best_prior_method: code0 ? { experiment: bestPrior!.ex.id, held_out_value: bestPrior!.value, note: 'measured on another hypothesis or study; reuse what helps, the evaluator judges this one afresh', code: code0.slice(0, 6000) } : null };
 }
 
-const PKG_HINT = `\nOnly the installed packages listed in the interface and in acquired_packages can be imported. If an established open-source Python package that is not installed would clearly serve this hypothesis better, name it in needs_package (its PyPI name and why): the lab vets it by fixed rules and may install it for a LATER version. This version must run without it.`;
+const PKG_HINT = `\nOnly what the interface lists and what acquired_capabilities lists can be used. If an established open-source capability the lab lacks would clearly serve this hypothesis better, ask for it in needs: kind "package" (query = its PyPI name), "model" or "dataset" (query = Hugging Face search words; only safetensors/ONNX weights and plain data files are taken, read offline from the given folder), or "software" (query = GitHub search words; used only if the project publishes a vetted Python package). The lab vets it by fixed rules and may add it for a LATER version. This version must run without it.`;
 
 async function writeMethod(engine: Engine, m: Mission, h: Hypothesis, bench: Benchmark, ex: Experiment, history: ComputeRun[]) {
   const attempts = history.filter(r => r.split === 'dev').map(r => ({
@@ -148,14 +148,15 @@ async function writeMethod(engine: Engine, m: Mission, h: Hypothesis, bench: Ben
   const r = await ask<any>(engine.sup, 'engineer', m,
     history.length
       ? `Improve the method. Study every attempt below: its measured development results, or the exact error it raised. If the last version crashed, fix the cause. If it ran, change ONE idea that should ${direction(prereg(ex)!) === 'lower' ? 'lower' : 'raise'} ${prereg(ex)?.metric ?? bench.primary}, and say why. Never print or invent results: the evaluator measures them.
-Return {"analysis": string, "change": string, "code": string, "needs_package"?: {"name": string, "why": string}} where code is the complete new Python module.${PKG_HINT}`
+Return {"analysis": string, "change": string, "code": string, "needs"?: {"kind": "package"|"model"|"dataset"|"software", "query": string, "why": string}} where code is the complete new Python module.${PKG_HINT}`
       : `Write the first version of a method that tests the hypothesis on this benchmark. Start with the simplest faithful implementation of the hypothesis.
-Return {"notes": string, "code": string, "needs_package"?: {"name": string, "why": string}} where code is the complete Python module.${PKG_HINT}`,
-    { hypothesis: { title: h.title, mechanism: h.mechanism }, interface: bench.interface, task: bench.task, metrics: bench.metrics, preregistered: prereg(ex), baselines_on_dev: base, attempts, last_version_code: prev, lab_notebook: await notebook(engine, m, ex, bench), acquired_packages: await acquiredModules(engine) }, 3500);
-  const need = r?.needs_package;
-  if (need && typeof need.name === 'string') {
-    const a = await requestCapability(engine, { package: need.name, module: need.name, reason: `engineer for ${ex.id}: ${String(need.why ?? '').slice(0, 300)}`, experiment: ex.id, benchmark: bench.id, mission: m.id });
-    if (a) await engine.store.decide(m.id, m.cycle, 'engineer', 'asked for a tool', `${a.package}: ${a.reason}`);
+Return {"notes": string, "code": string, "needs"?: {"kind": "package"|"model"|"dataset"|"software", "query": string, "why": string}} where code is the complete Python module.${PKG_HINT}`,
+    { hypothesis: { title: h.title, mechanism: h.mechanism }, interface: bench.interface, task: bench.task, metrics: bench.metrics, preregistered: prereg(ex), baselines_on_dev: base, attempts, last_version_code: prev, lab_notebook: await notebook(engine, m, ex, bench), acquired_capabilities: await acquiredModules(engine) }, 3500);
+  const need = r?.needs ?? (r?.needs_package ? { kind: 'package', query: r.needs_package.name, why: r.needs_package.why } : null);
+  if (need && typeof need.query === 'string') {
+    const kind = need.kind === 'model' || need.kind === 'dataset' || need.kind === 'software' ? need.kind : 'package';
+    const a = await requestCapability(engine, { kind, query: need.query, ...(kind === 'package' ? { package: need.query, module: String(need.module ?? need.query).replace(/-/g, '_') } : {}), reason: `engineer for ${ex.id}: ${String(need.why ?? '').slice(0, 300)}`, experiment: ex.id, benchmark: bench.id, mission: m.id });
+    if (a) await engine.store.decide(m.id, m.cycle, 'engineer', 'asked for a capability', `${a.need}: ${a.reason}`);
   }
   return { code: extractCode(r), notes: String(r?.change ?? r?.notes ?? '').slice(0, 300), analysis: String(r?.analysis ?? '').slice(0, 600) };
 }
@@ -214,6 +215,10 @@ export async function computeIteration(engine: Engine, exId: string, p: Iteratio
   await record(engine, ex, 'dev', p);
   // A crash on a missing module is a capability gap: the lab vets and may acquire the package for a later run.
   const missing = p.status === 'error' ? missingModule(String(p.error_tail ?? '')) : null;
+  if (p.status === 'error') {
+    const off = await noteCrash(engine, String(p.error_tail ?? ''));
+    if (off.length) await engine.store.decide(m.id, m.cycle, 'compute_lab', 'capability disabled', `${off.join(', ')}: crashed in ${off.length > 1 ? 'their' : 'its'} own code repeatedly; the previous working version, if any, is used again`);
+  }
   if (missing) {
     const a = await requestCapability(engine, { module: missing, reason: `version ${p.iteration} of ${ex.id} (${pr.benchmark}) imports ${missing}, which the sandbox lacks`, experiment: ex.id, benchmark: pr.benchmark, mission: m.id });
     if (a) await engine.store.decide(m.id, m.cycle, 'compute_lab', 'capability gap', `${missing} is not installed; acquisition ${a.id} requested (vetted by fixed rules before any install)`);

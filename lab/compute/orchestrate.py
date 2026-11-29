@@ -10,7 +10,7 @@ The sandbox: a separate Unix user (no access to this process's environment or fi
 with no interfaces (no network at all), an empty environment, a time limit, and inputs without labels. Truth exists
 only in this process's memory.
 Env: ENGINE_URL, ENGINE_TOKEN, CF_ACCESS_CLIENT_ID/SECRET, DATA_ROOT, EVIDENCE_DIR, RUN_URL, SANDBOX_PY."""
-import hashlib, importlib.util, json, os, platform, re, shutil, subprocess, sys, time, urllib.request
+import hashlib, importlib.util, json, os, platform, re, shutil, subprocess, sys, time, urllib.parse, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGINS = os.path.join(os.path.dirname(HERE), "benchmarks")
@@ -133,6 +133,8 @@ def acquire_tools():
     pip = [os.path.join(os.path.dirname(PY), "pip")]
     clean = ["env", "-i", f"PATH={os.path.dirname(PY)}:/usr/bin:/bin", "HOME=/tmp", "PIP_NO_INPUT=1", "PIP_DISABLE_PIP_VERSION_CHECK=1"]
     for a in plan.get("install", []):
+        if a.get("kind", "package") in ("model", "dataset"):
+            fetch_hf(a); continue
         pkg, ver, mod = a["package"], a["version"], a["module"]
         if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,60}", pkg) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+!-]{0,40}", ver) or not re.fullmatch(r"[A-Za-z_]\w{0,60}", mod):
             log(f"  refused malformed plan entry {a}"); continue
@@ -146,9 +148,58 @@ def acquire_tools():
         ok_imp, err = sandbox_import(mod) if p.returncode == 0 else (False, [p.stderr.strip()[-400:]])
         log(f"  {pkg}=={ver}: install {'ok' if p.returncode == 0 else 'FAILED'} in {round(time.time() - t0)}s, added {added[:12]}, sandbox import {'ok' if ok_imp else 'FAILED ' + err[0][:200]}")
         open(os.path.join(EVID, f"acquire-{pkg}.txt"), "w").write(f"{pkg}=={ver}\nexit {p.returncode}\nadded {added}\n{p.stdout[-4000:]}\n{p.stderr[-4000:]}")
-        if a.get("trial"):
+        if a.get("trial") or not ok_imp:
             api("POST", f"/api/compute/acquisitions/{a['id']}/trial", {"ok": p.returncode == 0, "import_ok": ok_imp, "installed": added,
                 "error": None if ok_imp else (err[0] if p.returncode == 0 else p.stderr.strip()[-400:]), "run_url": RUN_URL})
+
+SAFETENSORS_CHECK = """
+import json, os, struct, sys
+root = sys.argv[1]; n = 0
+for dp, _, fs in os.walk(root):
+    for f in fs:
+        p = os.path.join(dp, f)
+        if f.endswith('.safetensors'):
+            with open(p, 'rb') as h:
+                k = struct.unpack('<Q', h.read(8))[0]; head = json.loads(h.read(k))
+            n += len([x for x in head if x != '__metadata__'])
+        else:
+            open(p, 'rb').read(64)
+print('ok', n, 'tensors')
+"""
+
+def fetch_hf(a):
+    """A Hugging Face model or dataset: only the vetted files (safetensors, ONNX, plain data), from the pinned commit,
+    each checked against its published SHA-256 (or size), into /models/hf/<id>; then read inside the sandbox."""
+    rid, sha, kind = a["package"], a["version"], a["kind"]
+    if not re.fullmatch(r"[A-Za-z0-9][\w.-]{0,40}/[A-Za-z0-9][\w.-]{0,80}", rid) or not re.fullmatch(r"[0-9a-f]{40}", sha): log(f"  refused malformed {a}"); return
+    dest = f"/models/hf/{rid.replace('/', '__')}"; ok, err, got = True, None, []
+    subprocess.run(["sudo", "mkdir", "-p", dest]); subprocess.run(["sudo", "chown", "-R", f"{os.getuid()}", dest])
+    t0 = time.time()
+    for f in a.get("files", []):
+        path = f["path"]
+        if path.startswith("/") or ".." in path.split("/") or not re.fullmatch(r"[\w./-]{1,200}", path): ok, err = False, f"unsafe path {path}"; break
+        out = os.path.join(dest, path); os.makedirs(os.path.dirname(out), exist_ok=True)
+        url = f"https://huggingface.co/{'datasets/' if kind == 'dataset' else ''}{rid}/resolve/{sha}/{urllib.parse.quote(path)}"
+        try:
+            h = hashlib.sha256(); size = 0
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "invention-os-lab/1.0"}), timeout=600) as r, open(out, "wb") as w:
+                for b in iter(lambda: r.read(1 << 20), b""): h.update(b); size += len(b); w.write(b)
+            if f.get("sha256") and h.hexdigest() != f["sha256"]: ok, err = False, f"{path}: SHA-256 mismatch"; break
+            if f.get("size") and size != int(f["size"]): ok, err = False, f"{path}: size {size} != {f['size']}"; break
+            got.append(f"{path} sha256:{h.hexdigest()[:16]} {size}")
+        except Exception as e: ok, err = False, f"{path}: {type(e).__name__}: {e}"[:300]; break
+    subprocess.run(["sudo", "chmod", "-R", "a+rX", dest])
+    load = None
+    if ok:
+        open(os.path.join(EVID, "hf_check.py"), "w").write(SAFETENSORS_CHECK)
+        cmd = ["sudo", "unshare", "--net", "--", "sudo", "-u", "sbx", "env", "-i", f"PATH={os.path.dirname(PY)}:/usr/bin:/bin", "HOME=/tmp", "timeout", "300", PY, "-c", SAFETENSORS_CHECK, dest]
+        p = subprocess.run(cmd, capture_output=True, text=True); load = (p.stdout + p.stderr).strip()[-300:]
+        if p.returncode != 0: ok, err = False, f"sandbox could not read the files: {load}"
+    else: subprocess.run(["sudo", "rm", "-rf", dest])
+    log(f"  {kind} {rid}@{sha[:12]}: {'ok' if ok else 'FAILED: ' + str(err)} ({len(got)} file(s), {round(time.time() - t0)}s){' ' + load if load else ''}")
+    open(os.path.join(EVID, f"acquire-{rid.replace('/', '__')}.txt"), "w").write("\n".join(got) + f"\n{err or ''}\n{load or ''}")
+    if a.get("trial") or not ok:
+        api("POST", f"/api/compute/acquisitions/{a['id']}/trial", {"ok": ok, "import_ok": ok, "installed": got, "error": err, "run_url": RUN_URL})
 
 def env_info():
     v = subprocess.run([PY, "-c", "import sys,numpy;import importlib.metadata as m\nprint(sys.version.split()[0],numpy.__version__,*(m.version(p) if p in {d.metadata['Name'].lower() for d in m.distributions()} else '-' for p in ('torch','transformers')))"], capture_output=True, text=True).stdout.split()

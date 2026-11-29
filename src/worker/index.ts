@@ -23,7 +23,7 @@ import { outputs } from '../compute/outputs.js';
 import { benchmarks, registerBenchmarks } from '../compute/benchmarks.js';
 import { registerTools, tools } from '../compute/tools.js';
 import { ledger, studyPrepared, type GeoFetch } from '../compute/studies.js';
-import { acquisitions, installPlan, reportTrial, vetRequests, type PypiFetch } from '../compute/acquire.js';
+import { acquisitions, installPlan, reportTrial, vetRequests, type HttpJson } from '../compute/acquire.js';
 import { catalog, discoverModels, benchmarkOne } from '../kernel/models.js';
 import { mayReceive } from '../security/ai-policy.js';
 import { heartbeat, autonomyWindow, scheduleAutonomy, closeAutonomy, alarmMinutes, recordAutonomyResults, recordAutonomyNotice } from './heartbeat.js';
@@ -63,12 +63,15 @@ const geoFetch: GeoFetch = async (path) => {
   return r.json();
 };
 
-/** PyPI's public JSON API (read-only): package records for capability acquisition. Only this fixed URL shape. */
-const pypiFetch: PypiFetch = async (pkg) => {
-  if (!/^[a-z0-9][a-z0-9._-]{0,60}$/.test(pkg)) throw new Error('bad package name');
-  const r = await fetch(`https://pypi.org/pypi/${pkg}/json`, { headers: { 'user-agent': 'invention-os-lab/1.0' } });
+/** Capability gateway sources (public, read-only JSON APIs): PyPI, Hugging Face Hub, GitHub search. Only these hosts,
+ *  only GET, no credentials sent to any of them. */
+const GATEWAY_HOSTS = new Set(['pypi.org', 'huggingface.co', 'api.github.com']);
+const gatewayJson: HttpJson = async (url) => {
+  const u = new URL(url);
+  if (u.protocol !== 'https:' || !GATEWAY_HOSTS.has(u.hostname)) throw new Error(`host not allowed: ${u.hostname}`);
+  const r = await fetch(u.toString(), { headers: { 'user-agent': 'invention-os-lab/1.0', accept: 'application/json' } });
   if (r.status === 404) return null;
-  if (!r.ok) throw new Error(`PyPI ${r.status}`);
+  if (!r.ok) throw new Error(`${u.hostname} ${r.status}`);
   return r.json();
 };
 
@@ -560,7 +563,7 @@ export default {
       }
       return json(out);
     }
-    if (url.pathname === '/api/compute/acquisitions/plan') return json({ vetted: await vetRequests(engine, pypiFetch), install: await installPlan(engine) });
+    if (url.pathname === '/api/compute/acquisitions/plan') return json({ vetted: await vetRequests(engine, gatewayJson), install: await installPlan(engine) });
     if ((m = url.pathname.match(/^\/api\/compute\/acquisitions\/([\w.-]+)\/trial$/))) return json(await reportTrial(engine, m[1], body as any));
     if ((m = url.pathname.match(/^\/api\/compute\/studies\/([\w-]+)\/prepared$/))) return json(await studyPrepared(engine, m[1], body as any));
     if ((m = url.pathname.match(/^\/api\/compute\/([\w-]+)\/(iteration|final)$/))) {
