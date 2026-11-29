@@ -31,6 +31,44 @@ hypotheses; each one that can be tested becomes a compute experiment on a biolog
 - GSE282885 (keloid vs normal skin) was tried as the test cohort and dropped: mostly epidermis, one control sample
   yielded no fibroblasts.
 
+## How the lab works on its own
+
+Given a long-term mission, the engine runs this loop without instructions for each step:
+
+1. **Hypotheses.** The research cycle proposes competing mechanisms, critiques and scores them (existing engine).
+2. **Benchmark choice.** For each untested hypothesis the Experimenter picks a fixed plug-in (such as
+   `skin-fibrosis-fib-v1`), one of the mission's own studies, or asks for a new study (`src/compute/compute.ts`).
+3. **Data discovery.** For a new study the Experimenter writes GEO search terms. The engine searches NCBI GEO itself
+   (E-utilities, public and free, GET only) and keeps a per-mission catalogue of human single-cell series
+   (`src/compute/studies.ts`).
+4. **Study design.** The Experimenter picks a development series and an independent test series and assigns each
+   sample to case or control from its GEO description. The code checks the design, not a model:
+   - both series were found by the engine's own search and describe single-cell data with per-sample files;
+   - they are different series from different publications;
+   - each group has 3 to 16 samples, every sample belongs to its series, and none is in both groups;
+   - the cell type and area are from the template's fixed lists.
+   The design and its assumptions are logged before any data is read.
+5. **Building the data.** The runner downloads and builds the cohorts with the template plug-in
+   (`lab/benchmarks/scrna-study-v1`, `lab/bio/scrna.py`). It uses the same QC and marker rule for both, at least 50
+   cells per sample, archives up to 6 GB, and at least 5,000 shared genes. A study that cannot be built is marked
+   unusable with the reason, and its hypothesis is free to get another study (at most 3 tries).
+6. **Experiment.** Pre-registration, iterations on development, and one held-out test, judged in code. The rules
+   are the same as for every compute experiment.
+7. **Lab notebook.** Every new method sees the mission's earlier compute experiments (hypothesis, benchmark,
+   verdict, numbers) and the code of the best held-out method on the same benchmark family. This is built from
+   stored runs only, so each method starts from the lab's best rather than from nothing.
+8. **Research map.** `GET /api/biolab/<mission>` shows each hypothesis with its status and evidence class, every
+   study with its cohorts and assumptions, the public series found but not yet used (unexplored data), and the
+   searches made so far.
+
+The template knows no disease. Any case-vs-control question on public human single-cell data (another organ,
+another cell type) runs through the same code: a new mission is enough. A new kind of data, such as spatial data,
+protein structures or simulations, is a new template plug-in.
+
+What it does not do: it does not read labels from anything but GEO's own sample descriptions, and those can be
+wrong. That risk is listed in every study's limitations. It never treats a computational result as experimental
+or clinical evidence.
+
 ## Evidence classes
 
 Every output carries one of four classes (`src/compute/outputs.ts`): `published_evidence` (quoted from a source),

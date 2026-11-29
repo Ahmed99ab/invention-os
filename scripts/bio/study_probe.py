@@ -22,13 +22,13 @@ for term in ["keloid single cell", "fetal skin wound scarless", "systemic sclero
 def series(acc):
     ids = get(f"esearch.fcgi?db=gds&retmode=json&term={acc}[ACCN]+AND+gse[ETYP]")["esearchresult"]["idlist"]
     r = get(f"esummary.fcgi?db=gds&retmode=json&id={ids[0]}")["result"]; return r[r["uids"][0]]
-want = {"dev": ("GSE163973", {"KL1": 1, "KL2": 1, "KL3": 1, "NS1": 0, "NS2": 0, "NS3": 0}),
+want = {"dev": ("GSE163973", {"human_keloid_sample1": 1, "human_keloid_sample2": 1, "human_keloid_sample3": 1, "human_normal_scar_sample1": 0, "human_normal_scar_sample2": 0, "human_normal_scar_sample3": 0}),
         "test": ("GSE299141", {"p1_skin": 1, "p4_skin": 1, "p5_skin": 1, "p7_skin": 1, "p8_skin": 1, "hc6_skin": 0, "hc9_skin": 0, "hc10_skin": 0, "hc11_skin": 0})}
 spec = {"id": "skin-study-probe0001", "cell_type": "fibroblast"}
 for split, (acc, names) in want.items():
     s = series(acc); print(f"\n{acc}: {len(s['samples'])} samples, e.g. {s['samples'][:4]}, supp {s.get('suppfile')}, pubmed {s.get('pubmedids')}")
     def gsm_for(name):
-        hits = [x["accession"] for x in s["samples"] if re.fullmatch(rf"(?i).*\b{re.escape(name)}\b.*", x["title"].replace("-", "_"))]
+        hits = [x["accession"] for x in s["samples"] if x["title"].strip().lower() == name.lower()]
         return hits[0] if len(hits) == 1 else None
     m = {n: gsm_for(n) for n in names}; print("  title -> GSM:", m)
     if None in m.values(): sys.exit(f"could not resolve every sample title of {acc}")

@@ -29,6 +29,9 @@ export interface Study {
 export type GeoFetch = (path: string) => Promise<any>;
 
 export const MIN_SAMPLES = 3, MAX_SAMPLES = 16, MAX_SERIES_SAMPLES = 300;
+/** GEO lists the file types of a series' supplementary files; per-sample 10x formats are what lab/bio/scrna.py reads
+ *  (from the series' RAW archive). Seurat or R objects and plain tables are not read. */
+export const READABLE = /\b(MTX|H5|TAR)\b/i;
 const SINGLE_CELL = /single[- ]?cell|single[- ]nucle|scRNA|snRNA|10x|chromium|droplet/i;
 const catKey = (missionId: string) => `bio:catalogue:${missionId}`;
 const clip = (v: unknown, n: number) => String(v ?? '').slice(0, n);
@@ -73,7 +76,7 @@ export async function validStudy(raw: any, cat: Catalogue, tpl: Benchmark, ctx: 
     const s = cat.series[gse];
     if (!s) return `${split}: ${gse || 'no series'} was not found by the engine's own GEO search`;
     if (!s.single_cell) return `${split}: ${gse} does not describe single-cell data`;
-    if (!/TAR/i.test(s.suppfile)) return `${split}: ${gse} has no RAW archive of per-sample files`;
+    if (!READABLE.test(s.suppfile)) return `${split}: ${gse} has no per-sample 10x files (supplementary types: ${s.suppfile || 'none'})`;
     const own = new Set(s.samples.map(x => x.accession));
     const list = (v: unknown): string[] => [...new Set((Array.isArray(v) ? v : []).map(x => String(x)))];
     const caseS = list(c.case), ctrl = list(c.control);
@@ -109,7 +112,7 @@ Return {"terms": string[]}.`,
     catch (e) { await engine.store.decide(m.id, m.cycle, 'experimenter', 'GEO search failed', `"${term}": ${(e as Error).message.slice(0, 200)}`); }
   }
   await engine.store.setSystem(catKey(m.id), JSON.stringify(cat));
-  const usable = Object.values(cat.series).filter(s => s.single_cell && /TAR/i.test(s.suppfile) && s.n_samples >= 2 * MIN_SAMPLES);
+  const usable = Object.values(cat.series).filter(s => s.single_cell && READABLE.test(s.suppfile) && s.n_samples >= 2 * MIN_SAMPLES);
   if (usable.length < 2) return `fewer than two usable single-cell series found (searched: ${cat.searched.slice(-6).join('; ') || 'nothing'})`;
   const all = await studies(engine);
   const d = await ask<any>(engine.sup, 'experimenter', m,

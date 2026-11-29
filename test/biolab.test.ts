@@ -67,7 +67,7 @@ import { fakeTools } from './fixtures.js';
 const gsm = (base: number, n: number) => Array.from({ length: n }, (_, i) => ({ accession: `GSM${base + i}`, title: i < n / 2 ? `keloid_${i}` : `normal_${i}` }));
 const SERIES: Record<string, any> = {
   '1': { accession: 'GSE100001', title: 'Single-cell RNA-seq of keloid and normal scar dermis', summary: '10x Genomics', n_samples: 6, samples: gsm(5000, 6), suppfile: 'TAR', pubmedids: ['111'] },
-  '2': { accession: 'GSE100002', title: 'scRNA-seq of systemic sclerosis skin', summary: 'single-cell', n_samples: 8, samples: gsm(6000, 8), suppfile: 'TAR, H5', pubmedids: ['222'] },
+  '2': { accession: 'GSE100002', title: 'scRNA-seq of systemic sclerosis skin', summary: 'single-cell', n_samples: 8, samples: gsm(6000, 8), suppfile: 'MTX, TSV', pubmedids: ['222'] },
   '3': { accession: 'GSE100003', title: 'Bulk RNA-seq of keloid', summary: 'bulk tissue', n_samples: 10, samples: gsm(7000, 10), suppfile: 'TXT', pubmedids: ['333'] },
   '4': { accession: 'GSE100004', title: 'Single-cell atlas, same paper as GSE100001', summary: 'scRNA', n_samples: 6, samples: gsm(8000, 6), suppfile: 'TAR', pubmedids: ['111'] },
 };
@@ -96,6 +96,8 @@ test('biology lab: a study design is checked in code (independence, sample count
   assert.match(await refused({ dev: { ...design().dev, gse: 'GSE100003' } }), /single-cell/);
   assert.match(await refused({ dev: { ...design().dev, gse: 'GSE424242' } }), /not found by the engine's own GEO search/);
   assert.match(await refused({ cell_type: 'neuron' }), /cell type/);
+  cat.series.GSE100002 = { ...cat.series.GSE100002, suppfile: 'H5SEURAT, RDATA' };
+  assert.match(await refused({}), /no per-sample 10x files/, 'a Seurat object is not read');
 });
 
 test('biology lab: the engine discovers data, designs a study, plans on it, and frees the hypothesis when the data cannot be built', async () => {
