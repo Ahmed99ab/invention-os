@@ -298,7 +298,14 @@ export class Store {
     await this.insert('events', ev as any);
     return ev;
   }
-  pendingEvents(limit: number) {
-    return this.list<EngineEvent>('events', "status='pending' AND run_after <= ?", [now()], `run_after LIMIT ${Math.floor(limit)}`);
+  /** Due events, shared fairly: one per mission in turn (oldest first within each), so a busy mission's backlog
+   *  cannot starve a newer mission (2026-11-29: a new mission waited 45 minutes behind two older ones). */
+  async pendingEvents(limit: number) {
+    const due = await this.list<EngineEvent>('events', "status='pending' AND run_after <= ?", [now()], `run_after LIMIT ${Math.floor(limit) * 25}`);
+    const by = new Map<string, EngineEvent[]>();
+    for (const e of due) by.set(e.mission_id, [...(by.get(e.mission_id) ?? []), e]);
+    const out: EngineEvent[] = [];
+    while (out.length < limit && [...by.values()].some(q => q.length)) for (const q of by.values()) { const e = q.shift(); if (e) out.push(e); if (out.length >= limit) break; }
+    return out;
   }
 }

@@ -161,3 +161,12 @@ test('lab notebook: a new method sees earlier experiments and the best measured 
   assert.deepEqual(nb.earlier_experiments.map((e: any) => e.verdict).sort(), ['failed', 'passed']);
   assert.ok(nb.best_prior_method); assert.match(nb.best_prior_method.code, /method b/, 'the best held-out method is offered');
 });
+
+test('engine: due events are shared fairly between missions, so a new mission is not starved by an older backlog', async () => {
+  const store = new Store(nodeSqlite()); await store.migrate(schema);
+  for (let i = 0; i < 30; i++) await store.emit('mis_old', 'research');
+  await store.emit('mis_new', 'cycle.start');
+  const ev = await store.pendingEvents(4);
+  assert.equal(ev.length, 4);
+  assert.ok(ev.some(e => e.mission_id === 'mis_new'), 'the new mission gets a turn in the first batch');
+});
