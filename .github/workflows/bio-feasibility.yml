@@ -15,9 +15,10 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
-      - name: Datasets and models
-        run: python scripts/bio/feasibility.py | tee data.txt
+      - name: Fibroblast atlas details
+        run: pip -q install anndata pandas h5py && python scripts/bio/atlas_probe.py
       - name: Tool installs (time and size)
+        if: false
         run: |
           t() { s=$(date +%s); python -m venv /tmp/v-$1 && /tmp/v-$1/bin/pip install -q $2 > /tmp/$1.log 2>&1; r=$?; e=$(( $(date +%s)-s )); sz=$(du -sh /tmp/v-$1 | cut -f1); echo "$1: exit $r, ${e}s, $sz"; tail -3 /tmp/$1.log; }
           t scanpy "scanpy==1.11.* anndata leidenalg igraph" | tee -a tools.txt
@@ -29,6 +30,7 @@ jobs:
           t physiboss "physiboss" | tee -a tools.txt
           s=$(date +%s); git clone -q --depth 1 https://github.com/MathCancer/PhysiCell /tmp/pc && (cd /tmp/pc && make -s template >/dev/null && make -s -j2 >/tmp/pc.log 2>&1); echo "physicell build: exit $?, $(( $(date +%s)-s ))s" | tee -a tools.txt
       - name: Quick runs
+        if: false
         run: |
           /tmp/v-scanpy/bin/python - <<'PY' 2>&1 | tail -5 | tee -a tools.txt
           import time, scanpy as sc; t=time.time(); a=sc.datasets.pbmc3k(); sc.pp.normalize_total(a); sc.pp.log1p(a); sc.pp.highly_variable_genes(a); sc.pp.pca(a); sc.pp.neighbors(a); sc.tl.leiden(a)
