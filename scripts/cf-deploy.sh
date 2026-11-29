@@ -57,6 +57,9 @@ bash scripts/cf-access.sh
 # The smoke test runs as the narrow "ci" machine identity, exactly like the scheduled runners, never as the owner.
 ( . scripts/machine-auth.sh ci
   auth=(-H "authorization: Bearer $ENGINE_TOKEN" -H "content-type: application/json")
+  # A backup's D1 export makes the database answer 500 for about 20 seconds (2026-11-29: a deploy was rolled back
+  # because the daily backup started during its smoke test); every smoke call rides that out.
+  auth+=(--retry 6 --retry-all-errors --retry-delay 10)
   [ -n "${CF_ACCESS_CLIENT_ID:-}" ] && auth+=(-H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET")
   for i in 1 2 3 4 5 6; do curl -fsS "${auth[@]}" "$ENGINE_URL/api/state" -o /tmp/state.json && break || sleep 5; done
   jq -e '.settings' /tmp/state.json >/dev/null

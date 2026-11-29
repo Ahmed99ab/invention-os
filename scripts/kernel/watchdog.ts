@@ -292,6 +292,10 @@ if (report.budget?.level === 'stop') { log('Budget at its stop line: only monito
 try { await workflows(codeFaults); } catch (e) { report.errors.push(`workflows: ${(e as Error).message}`); }
 try { await engineChecks(); } catch (e) { report.errors.push(`engine: ${(e as Error).message}`); }
 if (report.budget?.level !== 'stop') {
+  // One patch per run. In a drill the fault the drill injected comes first: otherwise an unrelated older fault takes
+  // the run's only patch and the drill is never diagnosed (targeted run #24, 2026-11-29: the patch went to a
+  // compute-lab failure and the drill branch got "no patch request"). Outside a drill the order is unchanged.
+  if (MODE.includes('drill')) codeFaults.sort((a, b) => Number(/^drill\//.test(b.branch)) - Number(/^drill\//.test(a.branch)));
   for (const f of codeFaults.slice(0, 1)) {
     const changed = (f.regression?.changed_files ?? []).filter((p: string) => /^(src|lab|scripts|test)\//.test(p));
     // The diff goes first: when a free model's request limit forces the compact retry, the evidence is cut from the
