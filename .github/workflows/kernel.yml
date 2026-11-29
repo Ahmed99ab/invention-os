@@ -58,10 +58,10 @@ jobs:
           set +e
           node scripts/kernel/models.mjs | tee -a "$GITHUB_STEP_SUMMARY"
           bash scripts/machine-auth.sh cleanup
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with: { name: kernel-report, path: 'kernel-report.json', retention-days: 90, if-no-files-found: ignore }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: steps.run.outputs.patch == 'yes'
         with: { name: kernel-patch, path: 'patch.json', retention-days: 30 }
 
@@ -110,7 +110,7 @@ jobs:
             echo; echo "Files changed:"; echo '```'; cat diffstat.txt 2>/dev/null; echo '```'
           } > test-evidence.md
           cat test-evidence.md >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with: { name: kernel-test-evidence, path: 'test-evidence.md', retention-days: 90 }
 

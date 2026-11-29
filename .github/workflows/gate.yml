@@ -63,7 +63,7 @@ jobs:
           [ -f gate-report.md ] || exit 0
           { cat gate-report.md; echo; echo "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"; } > body.md
           gh pr comment "${{ inputs.pr }}" -R "${{ github.repository }}" --body-file body.md
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: gate-report
