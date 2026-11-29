@@ -27,6 +27,15 @@ export async function heartbeat(store: Store, token: string | undefined, repo: s
     return r.status;
   };
   const lastRun = async (file: string) => { const r = await fetchFn(`https://api.github.com/repos/${repo}/actions/workflows/${file}/runs?per_page=1`, { headers: h }); if (!r.ok) throw new Error(`runs of ${file}: ${r.status}`); return ((await r.json()) as any).workflow_runs?.[0]?.created_at ?? null; };
+  // GitHub refuses to start jobs when the account's free Actions minutes are used up (the job fails with no steps).
+  // Trials and research runs are then held, so a trial is not spent on a run that never starts.
+  const actionsBlocked = async () => {
+    const r = await fetchFn(`https://api.github.com/repos/${repo}/actions/runs?per_page=1&status=completed`, { headers: h }); if (!r.ok) return false;
+    const run = ((await r.json()) as any).workflow_runs?.[0]; if (!run || run.conclusion !== 'failure') return false;
+    const j = await fetchFn(`https://api.github.com/repos/${repo}/actions/runs/${run.id}/jobs`, { headers: h }); if (!j.ok) return false;
+    const jobs = ((await j.json()) as any).jobs ?? [];
+    return jobs.length > 0 && jobs.every((x: any) => !(x.steps ?? []).length);
+  };
   const autonomy = await autonomyTick(store, dispatch, lastRun, aiReady).catch(e => ({ error: (e as Error).message.slice(0, 200) }));
   if (!hourly) return { enabled: true, autonomy };
   const out: { workflow: string; last_run: string | null; action: string }[] = [];
@@ -72,6 +81,7 @@ export async function heartbeat(store: Store, token: string | undefined, repo: s
     if (Date.now() < Date.parse(IMPROVE_EXPERIMENT.from)) improve = 'not started';
     else if (trials.length >= IMPROVE_EXPERIMENT.trials) improve = `all ${IMPROVE_EXPERIMENT.trials} trials started`;
     else if (w && w.state !== 'done') improve = 'a test window is open';
+    else if (await actionsBlocked()) improve = 'held: GitHub is not starting jobs (free Actions minutes used up); the trial waits';
     else if (last && Date.now() - Date.parse(last.at) < IMPROVE_EXPERIMENT.every_h * 3600_000) improve = `trial ${last.n} started less than ${IMPROVE_EXPERIMENT.every_h} hours ago`;
     else {
       const n = trials.length + 1;
@@ -90,6 +100,7 @@ export async function heartbeat(store: Store, token: string | undefined, repo: s
     const why = await computeWorkDue(store);
     if (!why) research = 'nothing to run';
     else if (w && w.state !== 'done') research = `${why}; waits: a test window is open`;
+    else if (await actionsBlocked()) research = `${why}; held: GitHub is not starting jobs (free Actions minutes used up)`;
     else if (prev && Date.now() - Date.parse(prev) < COMPUTE_EVERY_H * 3600_000) research = `${why}; started one less than ${COMPUTE_EVERY_H} h ago`;
     else {
       const r = await fetchFn(`https://api.github.com/repos/${repo}/actions/workflows/compute-lab.yml/runs?per_page=1`, { headers: h });

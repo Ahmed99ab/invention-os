@@ -213,12 +213,20 @@ test('self-improvement experiment: the engine starts each trial itself, spaced, 
   const from = IMPROVE_EXPERIMENT.from; IMPROVE_EXPERIMENT.from = '2026-01-01T00:00:00Z';
   const { store } = await setup();
   const sent: { file: string; body: any }[] = [];
+  let billingBlocked = false;
   const fake = (async (url: string, init?: any) => {
+    if (/\/actions\/runs\/\d+\/jobs/.test(url)) return new Response(JSON.stringify({ jobs: [{ steps: [] }] }), { status: 200 });
+    if (/\/actions\/runs\?/.test(url)) return new Response(JSON.stringify({ workflow_runs: [{ id: 1, conclusion: billingBlocked ? 'failure' : 'success', created_at: new Date().toISOString() }] }), { status: 200 });
     const file = /workflows\/([\w.-]+)\//.exec(url)![1];
     if (init?.method === 'POST') { sent.push({ file, body: JSON.parse(init.body) }); return new Response(null, { status: 204 }); }
-    return new Response(JSON.stringify({ workflow_runs: [{ created_at: new Date().toISOString() }] }), { status: 200 });
+    return new Response(JSON.stringify({ workflow_runs: [{ created_at: new Date().toISOString(), status: 'completed' }] }), { status: 200 });
   }) as any;
   await store.setSystem('heartbeat:autopilot', new Date().toISOString());
+  // GitHub not starting jobs (minutes used up): the trial is held, not spent.
+  billingBlocked = true;
+  assert.match(((await heartbeat(store, 'token', 'o/r', fake)) as any).improve, /^held: GitHub is not starting jobs/);
+  assert.equal(sent.filter(x => x.file === 'kernel.yml').length, 0);
+  billingBlocked = false;
   const r1: any = await heartbeat(store, 'token', 'o/r', fake);
   assert.equal(r1.improve, 'trial 1 dispatched');
   assert.deepEqual(sent.filter(x => x.file === 'kernel.yml').map(x => x.body.inputs), [{ mode: 'watch,improve' }]);
