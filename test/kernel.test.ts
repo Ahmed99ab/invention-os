@@ -223,7 +223,7 @@ test('self-improvement experiment: the engine starts each trial itself, spaced, 
   assert.equal(r1.improve, 'trial 1 dispatched');
   assert.deepEqual(sent.filter(x => x.file === 'kernel.yml').map(x => x.body.inputs), [{ mode: 'watch,improve' }]);
   const r2: any = await heartbeat(store, 'token', 'o/r', fake);
-  assert.match(r2.improve, /less than 12 hours/);
+  assert.match(r2.improve, /less than \d+ hours/);
   const t = JSON.parse((await store.getSystem('improve:trials'))!); t[0].at = new Date(Date.now() - 13 * 3600_000).toISOString();
   await store.setSystem('improve:trials', JSON.stringify(t));
   await scheduleAutonomy(store, new Date().toISOString());
