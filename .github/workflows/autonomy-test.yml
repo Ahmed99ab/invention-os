@@ -46,7 +46,7 @@ jobs:
       PACE: ${{ inputs.pace || 'event' }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Engine identity (kernel-runner, service token for this run only)
         run: |
           . scripts/machine-auth.sh kernel
