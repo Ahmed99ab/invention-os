@@ -41,6 +41,15 @@ unauth=$(curl -s -o /dev/null -w '%{http_code}' "$ENGINE_URL/api/state")
     "#### Recent engine decisions",
     (.decisions // [] | .[-8:][] | "- \(.agent): \(.action) — \(.rationale[:160])")
   ' /tmp/state.json
+  # Every other active mission, briefly: where its pipeline is and what the engine last decided.
+  for mid in $(jq -r '.missions[]? | select(.status=="active") | .id' /tmp/state.json | tail -n +2); do
+    curl -fsS "${auth[@]}" "$ENGINE_URL/api/state?mission=$mid" -o /tmp/m.json 2>/dev/null || continue
+    jq -r '
+      "### Mission: \(.mission.title // "-") (\(.mission.id))",
+      "- Cycle \(.mission.cycle // 0) · claims \(.claims | length? // 0) · hypotheses: " + ([.hypotheses[]?.status] | group_by(.) | map("\(.[0]) \(length)") | join(", ")) + " · experiments: " + ([.experiments[]? | "\(.kind)/\(.status)"] | group_by(.) | map("\(.[0]) \(length)") | join(", ")),
+      (.decisions // [] | .[-5:][] | "- \(.agent): \(.action) — \(.rationale[:160])")
+    ' /tmp/m.json
+  done
 } | tee -a "$out"
 if [ -n "$days" ] && [ "$days" -le 3 ] && [ -n "${GH_TOKEN:-}" ]; then
   body="The Cloudflare API token used by deploys and scheduled jobs expires on $exp (in $days days). Renew it:
