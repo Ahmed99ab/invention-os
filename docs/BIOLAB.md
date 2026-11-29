@@ -65,6 +65,16 @@ The template knows no disease. Any case-vs-control question on public human sing
 another cell type) runs through the same code: a new mission is enough. A new kind of data, such as spatial data,
 protein structures or simulations, is a new template plug-in.
 
+Checked on real data (branch run 46284697902, no engine involved):
+- GEO search returns 20 human single-cell series for "keloid single cell" and for "systemic sclerosis skin
+  single cell", with their samples and file types. "fetal skin wound scarless" returns none, so fetal data has to
+  be found with other terms or does not exist on GEO in a usable form.
+- A study written the way the engine writes one (GSM accessions only) was built by the template in 118 s:
+  12,486 keloid and normal-scar fibroblasts for development, and 7,046 systemic sclerosis and healthy fibroblasts
+  for the test. The 50-cell rule refused one patient sample with 35 fibroblasts, so the run used 4 vs 4.
+- Technical baselines on the test cohort: detected genes AUROC 0.556, library size 0.543, random 0.508. Peak
+  memory was 1.5 GB.
+
 What it does not do: it does not read labels from anything but GEO's own sample descriptions, and those can be
 wrong. That risk is listed in every study's limitations. It never treats a computational result as experimental
 or clinical evidence.

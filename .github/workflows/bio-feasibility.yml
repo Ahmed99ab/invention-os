@@ -55,7 +55,7 @@ jobs:
       - name: Summary
         if: always()
         run: |
-          { echo '## Tools'; echo '```'; cat tools.txt 2>/dev/null; echo '```'; echo '## Machine'; echo '```'; free -g; nproc; df -h /; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo '## Tools'; echo '```'; cat tools.txt 2>/dev/null || true; echo '```'; echo '## Machine'; echo '```'; free -g; nproc; df -h /; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: bio-feasibility, path: "bio-feasibility.json\ntools.txt\ndata.txt", retention-days: 30 }
