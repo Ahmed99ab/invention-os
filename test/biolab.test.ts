@@ -179,3 +179,13 @@ test('scheduler: the alarm comes every 5 minutes while an active mission has res
   await store.emit(m.id, 'cycle.start');
   assert.equal(await alarmMinutes(store), 5);
 });
+
+test('research driver: the engine knows when its compute lab has work, without anyone starting a run', async () => {
+  const { computeWorkDue } = await import('../src/compute/compute.js');
+  const store = new Store(nodeSqlite()); await store.migrate(schema);
+  await registerBenchmarks(store, plugins());
+  const m = await loadSeed(store, JSON.parse(readFileSync(new URL('missions/skin-regeneration.json', root), 'utf8')));
+  assert.equal(await computeWorkDue(store), null, 'no hypotheses yet: nothing to run');
+  await store.addHypothesis({ id: 'hyp_x', mission_id: m.id, parent_ids: [], title: 'EN1 lineage marks scar fibroblasts', mechanism: 'm', origin: 't', cross_domain: null, required_capabilities: [], implementation: [], validation: {} as any, niche: 'n', signature: 's', status: 'feasible', status_reason: null, proof: [], scores: {}, generation: 0, visits: 0, value_sum: 0, created_cycle: 1, updated_at: '' } as any);
+  assert.match((await computeWorkDue(store))!, /1 untested hypothesis/);
+});

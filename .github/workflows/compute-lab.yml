@@ -8,6 +8,7 @@ on:
     inputs:
       plan: { description: 'Let the engine plan new compute experiments first (1/0)', default: '1' }
       benchmark: { description: 'Run only experiments on this benchmark plug-in (empty: all)', default: '' }
+      origin: { description: 'Who started it: owner (by hand) or engine (its heartbeat; budgeted like a scheduled run)', default: 'owner' }
 permissions: { contents: read }
 concurrency: { group: compute-lab, cancel-in-progress: false }
 jobs:
@@ -20,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: g
-        env: { GH_TOKEN: '${{ github.token }}' }
+        env: { GH_TOKEN: '${{ github.token }}', ORIGIN: '${{ inputs.origin }}' }
         run: bash scripts/kernel/budget-gate.sh
   lab:
     needs: gate

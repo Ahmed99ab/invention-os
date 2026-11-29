@@ -5,11 +5,14 @@
 // nothing else (it cannot change code, workflows, settings or secrets). Without the token it does nothing.
 import type { Store } from '../store/store.js';
 import { now, uid } from '../util.js';
+import { computeWorkDue } from '../compute/compute.js';
 
 /** The unattended self-improvement experiment: 3 trials, the first from this time, at least 12 hours apart. */
 export const IMPROVE_EXPERIMENT = { from: '2026-11-29T06:30:00Z', trials: 3, every_h: 6 };
 
 /** Workflow file -> hours after which it is overdue (its schedule plus a margin). */
+/** Hours between engine-started compute lab runs (free Actions minutes are shared with everything else). */
+export const COMPUTE_EVERY_H = 2;
 export const WATCHED: Record<string, number> = {
   'kernel.yml': 3.75, 'backup.yml': 26, 'health.yml': 26, 'compute-lab.yml': 26, 'evolution.yml': 26, 'prototypes.yml': 7, 'kernel-drill.yml': 7 * 24 + 6,
 };
@@ -78,8 +81,30 @@ export async function heartbeat(store: Store, token: string | undefined, repo: s
       await store.insert('audit', { id: uid('aud'), actor: 'heartbeat', action: `self-improvement ${improve}`, target: 'kernel.yml', detail: { mode: 'watch,improve', trial: n }, created_at: now() } as any);
     }
   } catch (e) { improve = `error: ${(e as Error).message.slice(0, 120)}`; }
-  await store.setSystem('heartbeat:last', JSON.stringify({ at: now(), workflows: out, autopilot, improve }));
-  return { enabled: true, workflows: out, autonomy, autopilot, improve };
+  // Research driver: the engine starts its own compute lab runner when it has experiments to plan or run, so
+  // research continues with nobody watching. At most once every COMPUTE_EVERY_H hours, never while a test window
+  // is open or a run is still going, and the runner's budget gate treats these runs like scheduled ones.
+  let research = 'not due';
+  try {
+    const w = await autonomyWindow(store), prev = await store.getSystem('heartbeat:compute');
+    const why = await computeWorkDue(store);
+    if (!why) research = 'nothing to run';
+    else if (w && w.state !== 'done') research = `${why}; waits: a test window is open`;
+    else if (prev && Date.now() - Date.parse(prev) < COMPUTE_EVERY_H * 3600_000) research = `${why}; started one less than ${COMPUTE_EVERY_H} h ago`;
+    else {
+      const r = await fetchFn(`https://api.github.com/repos/${repo}/actions/workflows/compute-lab.yml/runs?per_page=1`, { headers: h });
+      const run = r.ok ? ((await r.json()) as any).workflow_runs?.[0] : null;
+      if (run && run.status !== 'completed') research = `${why}; a compute lab run is still going`;
+      else {
+        const code = await dispatch('compute-lab.yml', { plan: '1', benchmark: '', origin: 'engine' });
+        await store.setSystem('heartbeat:compute', now());
+        research = code === 204 ? `dispatched: ${why}` : `dispatch refused (${code})`;
+        await store.insert('audit', { id: uid('aud'), actor: 'heartbeat', action: `compute lab: ${research}`, target: 'compute-lab.yml', detail: { reason: why }, created_at: now() } as any);
+      }
+    }
+  } catch (e) { research = `error: ${(e as Error).message.slice(0, 120)}`; }
+  await store.setSystem('heartbeat:last', JSON.stringify({ at: now(), workflows: out, autopilot, improve, research }));
+  return { enabled: true, workflows: out, autonomy, autopilot, improve, research };
 }
 
 // ---- Accelerated unattended autonomy test -------------------------------------------------------------------

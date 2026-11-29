@@ -300,3 +300,19 @@ export async function computeFinal(engine: Engine, exId: string, p: IterationRep
   await engine.store.emit(m.id, 'cycle.start');
   return { ok: true, passed, measured: true, value, tools_used: toolsUsed };
 }
+
+/** Whether the compute lab has work the engine itself should start a runner for: an experiment ready or running, a
+ *  study whose data is not built yet, or an active mission with untested hypotheses and a benchmark or study
+ *  template that fits it. Read-only; no model calls. */
+export async function computeWorkDue(store: Engine['store']): Promise<string | null> {
+  const open = await store.list<Experiment>('experiments', "kind='compute' AND status IN ('ready','running')");
+  if (open.length) return `${open.length} compute experiment(s) ready or running`;
+  for (const m of (await store.missions()).filter(x => x.status === 'active')) {
+    if (!(await benchmarkFor(store, m)) && !(await templateFor(store, m))) continue;
+    const exps = await store.experiments(m.id);
+    const tested = new Set(exps.filter(e => e.kind === 'compute' && e.status !== 'cancelled').map(e => e.hypothesis_id));
+    const untested = (await store.hypotheses(m.id, "status IN ('proposed','unverified','feasible','testing')")).filter(h => !tested.has(h.id));
+    if (untested.length) return `${untested.length} untested hypothesis(es) in "${m.title.slice(0, 60)}"`;
+  }
+  return null;
+}
