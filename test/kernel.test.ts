@@ -273,8 +273,8 @@ test('event-paced targeted window: independent steps at once, kernel left to the
   assert.equal(r2.results[4].pass, true);
   // an aborted window does not use up the day's allowance of targeted windows
   await closeAutonomy(store, 'aborted: test');
-  for (let i = 0; i < 6; i++) { assert.equal((await scheduleAutonomy(store, undefined, { tests: [6], pace: 'event' })).ok, true, `targeted ${i}`); await closeAutonomy(store, 'done'); }
-  assert.equal((await scheduleAutonomy(store, undefined, { tests: [6], pace: 'event' })).ok, false, 'six targeted windows a day');
+  for (let i = 0; i < 12; i++) { assert.equal((await scheduleAutonomy(store, undefined, { tests: [6], pace: 'event' })).ok, true, `targeted ${i}`); await closeAutonomy(store, 'done'); }
+  assert.equal((await scheduleAutonomy(store, undefined, { tests: [6], pace: 'event' })).ok, false, 'twelve targeted windows a day');
 });
 
 test('kernel daily cap counts its own reasoning calls, not model benchmarking', async () => {

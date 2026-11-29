@@ -18,7 +18,7 @@ name: Autonomy test
 # Certification autopilot (runs in the cloud with nobody online): every two hours the engine's heartbeat (and this
 # cron, as a backup) books a targeted
 # event-paced window for the tests that are not yet validly passed (tests=auto); when every test has a valid pass it
-# books nothing. The engine refuses a window while one is open and allows at most six targeted windows a day.
+# books nothing. The engine refuses a window while one is open and allows at most twelve targeted windows a day.
 on:
   schedule: [{ cron: '23 */2 * * *' }]
   workflow_dispatch:
@@ -72,7 +72,7 @@ jobs:
           if ! jq -e .ok booked.json >/dev/null; then
             # Not an error when the engine declines for a known reason (a window is open, or today's allowance is used).
             echo "Not booked: $(jq -r .reason booked.json)" >> "$GITHUB_STEP_SUMMARY"
-            jq -r .reason booked.json | grep -qE 'already|six targeted|20 hours' && exit 0 || exit 1
+            jq -r .reason booked.json | grep -qE 'already|twelve targeted|20 hours' && exit 0 || exit 1
           fi
           echo "Autonomy test booked for $at (UTC): tests $t, pace $PACE. The engine starts it; nothing else is needed." >> "$GITHUB_STEP_SUMMARY"
           if [ "$PACE" = event ]; then

@@ -87,7 +87,7 @@ Results are on the dashboard (Kernel page, Capability verification) and in issue
 
 Assistance is detected, not declared: a run counts as assisted if any commit reached main during the window, or any
 run in it was started or re-run by a person (a run is the system's own only if GitHub's bot started it or it matches a
-dispatch in the engine's audit trail). Targeted windows: at most six a day; aborted windows (a fault of the harness
+dispatch in the engine's audit trail). Targeted windows: at most twelve a day; aborted windows (a fault of the harness
 itself) are not counted. Everything stays inside the free allowances: 0 SAR.
 
 ### The repair playbook

@@ -108,7 +108,7 @@ export type Pace = 'standard' | 'fast' | 'event';
 const PACES: Pace[] = ['standard', 'fast', 'event'];
 const isFull = (w: AutonomyWindow) => (w.pace ?? 'standard') === 'standard' && (w.tests ?? ALL_TESTS).length === ALL_TESTS.length;
 /** Schedules a window. One open window at a time; a full two-hour endurance window at most once per 20 hours;
- *  targeted or fast windows (the incremental stages before it) at most 6 per day. */
+ *  targeted or fast windows (the incremental stages before it) at most 12 per day (about 10 Actions minutes each, inside the free 2,000 a month). */
 export async function scheduleAutonomy(store: Store, startAt?: string, opts: { tests?: number[]; pace?: Pace } = {}) {
   const cur = await autonomyWindow(store);
   if (cur && cur.state !== 'done') return { ok: false, reason: `a test window is already ${cur.state}`, window: cur };
@@ -118,7 +118,7 @@ export async function scheduleAutonomy(store: Store, startAt?: string, opts: { t
   const w: AutonomyWindow = { id: uid('auto'), start_at: '', state: 'scheduled', created_at: now(), steps: {}, tests, pace, prev_start: cur?.start_at };
   const recent = (JSON.parse((await store.getSystem('autonomy:history')) ?? '[]') as { at: string; full: boolean; aborted?: boolean }[]).filter(h => Date.now() - Date.parse(h.at) < 24 * 3600_000);
   if (isFull(w) && recent.some(h => h.full && !h.aborted && Date.now() - Date.parse(h.at) < 20 * 3600_000)) return { ok: false, reason: 'a full endurance window started less than 20 hours ago', window: cur };
-  if (!isFull(w) && recent.filter(h => !h.full && !h.aborted).length >= 6) return { ok: false, reason: 'six targeted windows already today', window: cur };
+  if (!isFull(w) && recent.filter(h => !h.full && !h.aborted).length >= 12) return { ok: false, reason: 'twelve targeted windows already today', window: cur };
   const t = startAt ? Date.parse(startAt) : Date.now();
   if (!Number.isFinite(t) || t < Date.now() - 5 * 60_000 || t > Date.now() + 48 * 3600_000) return { ok: false, reason: 'start_at must be within the next 48 hours' };
   w.start_at = new Date(t).toISOString();
