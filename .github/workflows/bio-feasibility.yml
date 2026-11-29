@@ -1,0 +1,46 @@
+name: Biology lab feasibility probe
+# Read-only probe for the computational biology lab plan: which public datasets exist and which tools install and
+# run on a free runner. Runs only on gateway-* branches, uses no secrets, writes nothing to the engine.
+on:
+  push:
+    branches: ['gateway-*']
+    paths: ['scripts/bio/**', '.github/workflows/bio-feasibility.yml']
+permissions: { contents: read }
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: Datasets and models
+        run: python scripts/bio/feasibility.py | tee data.txt
+      - name: Tool installs (time and size)
+        run: |
+          t() { s=$(date +%s); python -m venv /tmp/v-$1 && /tmp/v-$1/bin/pip install -q $2 > /tmp/$1.log 2>&1; r=$?; e=$(( $(date +%s)-s )); sz=$(du -sh /tmp/v-$1 | cut -f1); echo "$1: exit $r, ${e}s, $sz"; tail -3 /tmp/$1.log; }
+          t scanpy "scanpy==1.11.* anndata leidenalg igraph" | tee -a tools.txt
+          t scvi "--extra-index-url https://download.pytorch.org/whl/cpu torch==2.9.1+cpu scvi-tools" | tee -a tools.txt
+          t celloracle "celloracle" | tee -a tools.txt
+          t decoupler "decoupler omnipath" | tee -a tools.txt
+          t tellurium "tellurium" | tee -a tools.txt
+          t openmm "openmm" | tee -a tools.txt
+          t physiboss "physiboss" | tee -a tools.txt
+          s=$(date +%s); git clone -q --depth 1 https://github.com/MathCancer/PhysiCell /tmp/pc && (cd /tmp/pc && make -s template >/dev/null && make -s -j2 >/tmp/pc.log 2>&1); echo "physicell build: exit $?, $(( $(date +%s)-s ))s" | tee -a tools.txt
+      - name: Quick runs
+        run: |
+          /tmp/v-scanpy/bin/python - <<'PY' 2>&1 | tail -5 | tee -a tools.txt
+          import time, scanpy as sc; t=time.time(); a=sc.datasets.pbmc3k(); sc.pp.normalize_total(a); sc.pp.log1p(a); sc.pp.highly_variable_genes(a); sc.pp.pca(a); sc.pp.neighbors(a); sc.tl.leiden(a)
+          print("scanpy pbmc3k pipeline ok", a.shape, round(time.time()-t,1), "s")
+          PY
+          /tmp/v-tellurium/bin/python -c "import tellurium as te,time;t=time.time();r=te.loada('S1->S2;k1*S1;k1=0.1;S1=10');r.simulate(0,50,100);print('tellurium ok',round(time.time()-t,1),'s')" 2>&1 | tail -2 | tee -a tools.txt
+          /tmp/v-openmm/bin/python -m openmm.testInstallation 2>&1 | tail -6 | tee -a tools.txt
+          (cd /tmp/pc && timeout 600 ./project config/PhysiCell_settings.xml >/tmp/pcrun.log 2>&1; echo "physicell template run: exit $?"; tail -2 /tmp/pcrun.log) | tee -a tools.txt
+      - name: Summary
+        if: always()
+        run: |
+          { echo '## Tools'; echo '```'; cat tools.txt; echo '```'; echo '## Machine'; echo '```'; free -g; nproc; df -h /; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: bio-feasibility, path: "bio-feasibility.json\ntools.txt\ndata.txt", retention-days: 30 }
