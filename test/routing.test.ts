@@ -28,20 +28,20 @@ test('routing: the owner policy decides who sees what; Groq (owner-approved) get
   assert.ok(mayReceive('workers-ai', 'code') && mayReceive('workers-ai', 'research'));
   assert.deepEqual(PROVIDER_POLICY.openrouter.allowed, ['public']);
   assert.ok(!mayReceive('openrouter', 'research') && !mayReceive('openrouter', 'code'));
-  assert.ok(mayReceive('gemini', 'code') && !mayReceive('gemini', 'research'), 'Gemini: code approved by the owner, never research');
+  assert.ok(mayReceive('gemini', 'code') && mayReceive('gemini', 'research') && /2026-11-29/.test(PROVIDER_POLICY.gemini.approved_by_owner ?? ''), 'Gemini: code and research approved by the owner');
   assert.ok(!mayReceive('unknown-provider', 'research'), 'unknown providers: public only');
   assert.ok(mayReceive('groq', 'research') && mayReceive('groq', 'code') && !!PROVIDER_POLICY.groq.approved_by_owner);
   let cooling = true;
   const { m, sup, log } = await setup(l => [
     { id: 'wai', family: 'workers-ai', tier: 'large', provider: fake('workers-ai', l, () => cooling ? new Error('workers-ai 429: daily free allocation of 10,000 neurons used up') : null) },
-    { id: 'gem', family: 'gemini', tier: 'large', provider: fake('gemini', l) },
+    { id: 'or', family: 'openrouter', tier: 'large', provider: fake('openrouter', l) },
   ]);
-  // Workers AI exhausted: a confidential research call is NOT sent to Gemini; the work is parked, not lost.
+  // Workers AI exhausted: a confidential research call is NOT sent to a public-only provider; the work is parked, not lost.
   await assert.rejects(sup.call('inventor', m, { system: 's', user: 'unpublished invention' }), (e: any) => e instanceof ResourcesExhausted && /confidential research data/.test(e.message));
-  assert.ok(!log.some(x => x.startsWith('gemini')));
-  // Public material switches to Gemini automatically.
+  assert.ok(!log.some(x => x.startsWith('openrouter')));
+  // Public material switches to it automatically.
   await sup.call('explorer', m, { system: 's', user: 'public benchmark task' }, { dataClass: 'public' });
-  assert.ok(log.some(x => x.startsWith('gemini:public benchmark')));
+  assert.ok(log.some(x => x.startsWith('openrouter:public benchmark')));
 });
 
 test('routing: exhausted provider switches to the next approved one; secrets are redacted on the way out', async () => {

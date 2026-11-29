@@ -24,9 +24,9 @@ output format, reliability and speed. The router uses the best measured models p
 its allowance is used up it cools down until the reset and the next approved provider takes over; with none left,
 work is parked and resumes by itself. Ordinary work stops at 80% of each daily allowance, so the last 20% is kept
 for the kernel's repairs. What each provider may receive is the owner's decision in `src/security/ai-policy.ts`:
-Workers AI and Groq (approved 2026-11-28) get research and code; Gemini's free tier gets public material and source
-code (owner-approved 2026-11-28, knowing Google may use and review free-tier content) but never research; OpenRouter
-gets public material only. Secrets are stripped from every prompt that leaves Cloudflare.
+Workers AI and Groq (approved 2026-11-28) get research and code; Gemini's free tier gets public material, source
+code (owner-approved 2026-11-28) and research for all missions (owner-approved 2026-11-29), with the owner knowing
+Google may use and review free-tier content; OpenRouter gets public material only. Secrets are stripped from every prompt that leaves Cloudflare.
 
 ### The accelerated autonomy test
 
