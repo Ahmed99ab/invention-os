@@ -15,8 +15,13 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
-      - name: Diagnose the test cohort
-        run: pip -q install scanpy && python scripts/bio/diag.py
+      - name: Dry run of the skin fibrosis plug-in (real data, trusted baselines only)
+        run: |
+          python -m venv /tmp/venv && /tmp/venv/bin/pip install -q -r lab/compute/requirements.txt
+          s=$(date +%s); bash lab/benchmarks/skin-fibrosis-fib-v1/setup.sh "$PWD/bench" "$PWD/models" /tmp/venv/bin/python; echo "setup: $(( $(date +%s)-s ))s"
+          cat models/decoupler/README.json
+          sudo mkdir -p /models && sudo cp -r models/. /models/
+          /usr/bin/time -v /tmp/venv/bin/python scripts/bio/dryrun.py lab/benchmarks/skin-fibrosis-fib-v1 bench 2>&1 | grep -vE "^\s+(Page|Volun|Invol|Swaps|File|Socket|Signals|Average|Exit|Minor|Major|Percent|System|User|Elapsed \(wall)"
       - name: Tool installs (time and size)
         if: false
         run: |

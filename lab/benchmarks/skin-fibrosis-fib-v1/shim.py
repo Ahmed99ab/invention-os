@@ -1,5 +1,5 @@
 """Runs INSIDE the sandbox (no network, empty environment, no secrets, no labels). Loads the split's fibroblasts,
-imports the candidate method and calls score(adata). Writes one score per cell (higher = more keloid-like).
+imports the candidate method and calls score(adata). Writes one score per cell (higher = more like fibrotic skin).
 Usage: python shim.py METHOD.py CELLS.h5ad OUT.npy"""
 import importlib.util, json, sys, time, traceback
 import numpy as np, anndata as ad

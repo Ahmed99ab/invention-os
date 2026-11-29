@@ -1,7 +1,7 @@
-"""skin-keloid-fib-v1 plug-in for the compute lab core (lab/compute/orchestrate.py).
+"""skin-fibrosis-fib-v1 plug-in for the compute lab core (lab/compute/orchestrate.py).
 stage(): writes the split's fibroblasts (expression only, cells shuffled and renamed, no sample or label) to one
 .h5ad file the sandbox reads; labels and samples stay in the orchestrator's memory.
-evaluate(): scores the sandbox's per-cell scores against the hidden labels: cell-level AUROC (keloid vs not), the
+evaluate(): scores the sandbox's per-cell scores against the hidden labels: cell-level AUROC (fibrotic skin vs control), the
 same AUROC on per-sample mean scores, and a 95% interval from resampling whole samples within each group, because
 cells of one person are not independent."""
 import os, random
@@ -35,6 +35,6 @@ def evaluate(output_path, truth, seed=7):
         ii = np.concatenate([idx[k] for k in pick]); boot.append(auroc(s[ii], y[ii]))
     m["ci95"] = {"auroc": [float(np.percentile(boot, 2.5)), float(np.percentile(boot, 97.5))]}
     m["per_sample_mean_score"] = {k: round(v, 5) for k, v in mean.items()}
-    m["sample"] = f"{len(y)} fibroblasts from {len(pos)} keloid and {len(neg)} control samples"
+    m["sample"] = f"{len(y)} fibroblasts from {len(pos)} fibrotic and {len(neg)} control samples"
     m["chance"] = 0.5
     return m

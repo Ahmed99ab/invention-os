@@ -9,7 +9,7 @@ print(json.dumps({k: {kk: vv for kk, vv in v.items() if kk not in ("labels", "sa
 work = tempfile.mkdtemp()
 for split in ("dev", "test"):
     path, truth = plugin.stage(man, data, split, os.path.join(work, "in"), "dry")
-    for f in sorted(os.listdir(os.path.join(pdir, "baselines"))):
+    for f in sorted(x for x in os.listdir(os.path.join(pdir, "baselines")) if x.endswith(".py")):
         out = os.path.join(work, f"{split}-{f}.npy")
         r = subprocess.run([sys.executable, os.path.join(pdir, "shim.py"), os.path.join(pdir, "baselines", f), path, out], capture_output=True, text=True)
         if r.returncode: print(split, f, "FAILED", r.stderr[-800:]); continue

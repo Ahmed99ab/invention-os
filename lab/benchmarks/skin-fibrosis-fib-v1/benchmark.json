@@ -1,0 +1,38 @@
+{
+ "id": "skin-fibrosis-fib-v1",
+ "title": "Skin fibrosis fibroblast programme: found in keloid, tested on systemic sclerosis (human scRNA-seq)",
+ "match": "keloid|scar|fibro|fibrosis|wound|dermal|regenerat|skin graft|scaffold|EN1|engrailed|YAP|TAZ|TGF|\u0646\u062f\u0628|\u062c\u062f\u0631|\u062a\u0644\u064a\u0641|\u062c\u0644\u062f|\u0627\u0644\u062a\u0626\u0627\u0645|\u062a\u062c\u062f\u062f",
+ "task": "Each cell is a human dermal fibroblast measured by single-cell RNA sequencing. A method gives every cell a score: higher means more like a fibroblast from fibrotic skin. It sees only gene expression, never which sample or group a cell came from. The development cohort is keloid (a pathological scar) against normal scar; the held-out test cohort, from another group, is systemic sclerosis (a different fibrotic skin disease) against healthy skin. Success is a programme (a pathway, a regulator's targets, a cell state) that ranks fibrotic-skin fibroblasts above control fibroblasts in BOTH, the way a shared fibrosis mechanism would.",
+ "data": "Two public GEO cohorts, processed identically (quality control, the same fibroblast marker rule, normalisation to 10,000 counts and log1p, genes measured in both, at most 2,500 fibroblasts per sample). Development split: GSE163973 (Deng et al. 2021, Nature Communications), dermis of 3 keloids vs 3 normal scars. Held-out test split: GSE299141 (an independent group), skin of 5 systemic sclerosis patients vs 4 healthy donors, used once for the final measurement.",
+ "metrics": [
+  {
+   "id": "auroc",
+   "meaning": "probability that a random fibrotic-skin fibroblast scores above a random control fibroblast (0.5 is chance, 1 is perfect)",
+   "better": "higher",
+   "format": "number"
+  },
+  {
+   "id": "sample_auroc",
+   "meaning": "the same on each sample's mean score (few samples per group, so coarse)",
+   "better": "higher",
+   "format": "number"
+  }
+ ],
+ "primary": "auroc",
+ "entrypoint": "score",
+ "interface": "A Python 3.11 module that defines score(adata) -> numpy array of shape (adata.n_obs,), one float per cell, higher = more like fibrotic skin. adata is an anndata.AnnData: adata.X is log1p of counts normalised to 10,000 per cell (scipy sparse, float32), adata.layers['counts'] the raw counts, adata.var_names human gene symbols (about 20,000 genes measured in both cohorts). No sample, donor or label information is given.\nIt runs offline in a sandbox: no network, no environment variables, 2 CPU cores, about 5 GB RAM, 15 minutes.\nInstalled packages: numpy, scipy, pandas, scikit-learn, anndata, scanpy, decoupler, torch (CPU). Prior-knowledge tables exist ONLY at these local files (read with pandas.read_csv):\n- /models/decoupler/progeny_human.csv  (PROGENy pathway footprints: columns source=pathway e.g. TGFb, Hypoxia, NFkB, WNT; target=gene; weight)\n- /models/decoupler/collectri_human.csv (CollecTRI regulons: source=transcription factor e.g. TEAD1, SMAD3, EN1 if present; target; weight = +1 activation or -1 repression)\n- /models/decoupler/hallmark_human.csv (MSigDB hallmark gene sets: source=set name e.g. HALLMARK_TGF_BETA_SIGNALING; target=gene)\nThe column names of each file are listed in /models/decoupler/README.json. decoupler methods (for example decoupler ulm/mlm/aucell) can be run on adata with these tables as the network. Do not read or write any other file.",
+ "baselines": [
+  "random_score",
+  "col1a1",
+  "library_size"
+ ],
+ "limitations": [
+  "3 vs 3 samples in development and 5 vs 4 in the test: sample-level conclusions are weak; the interval resamples whole samples to reflect this.",
+  "Development is keloid vs normal scar, the test is systemic sclerosis vs healthy skin: a programme must hold across two different fibroses and two kinds of control, which is the point, but a keloid-specific programme can fail the test for that reason alone.",
+  "Fibroblasts are selected by a fixed marker rule, not by each study's own annotation.",
+  "Associations in patient tissue, not interventions: a high score shows a programme marks keloid fibroblasts, not that it causes keloids or that targeting it would treat them.",
+  "Computational result only: no clinical validation."
+ ],
+ "sandbox_timeout": 900,
+ "sandbox_check": "python -c \"import anndata,scanpy,decoupler,pandas as pd;[pd.read_csv(f'/models/decoupler/{n}.csv',nrows=3) for n in ('progeny_human','collectri_human','hallmark_human')];print('ok: offline anndata, scanpy, decoupler and every prior-knowledge table')\""
+}
