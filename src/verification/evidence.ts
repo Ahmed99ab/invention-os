@@ -48,6 +48,7 @@ export async function verificationEvidence(store: Store) {
     heartbeat: JSON.parse((await store.getSystem('heartbeat:last')) ?? 'null'),
     ci_budget: JSON.parse((await store.getSystem('kernel:budget')) ?? 'null'),
     eval: JSON.parse((await store.getSystem('eval:history')) ?? '[]'),
+    gate: JSON.parse((await store.getSystem('gate:history')) ?? '[]'),
     // Dispatches the engine itself made: used to tell the system's own runs from runs a person started.
     dispatches: await q(`SELECT actor, action, target, created_at FROM audit WHERE actor IN ('heartbeat','kernel') AND (action LIKE '%dispatched%' OR action LIKE 'workflow %') ORDER BY created_at DESC LIMIT 1000`),
   };
@@ -78,7 +79,7 @@ export async function verificationState(store: Store) {
 // The suite (scripts/eval/suite.mjs) asks the kernel's real patch writer to fix hidden, freshly generated bugs. Its
 // calls are metered as eval:engineer under their own daily cap, so an evaluation never uses up the kernel's repair
 // allowance, and they go through exactly the same code path as a real repair.
-export const EVAL_CALLS_PER_DAY = 30;
+export const EVAL_CALLS_PER_DAY = 100;
 export async function evalPatch(engine: Engine, body: any) {
   const st = engine.store;
   const day = new Date(); day.setUTCHours(0, 0, 0, 0);
@@ -97,5 +98,31 @@ export async function recordEval(store: Store, report: any) {
   const entry = { at: new Date().toISOString(), sha: String(report.sha ?? '').slice(0, 40), url: report.url ?? null, suite: report.suite, tasks: report.tasks, scored: report.scored, fixed: report.fixed, score: report.score, ci95: report.ci95, invalid: !!report.invalid, skipped_resource: report.skipped_resource ?? 0 };
   await store.setSystem('eval:history', JSON.stringify([...prev, entry].slice(-HISTORY_MAX)));
   await store.setSystem('eval:latest', JSON.stringify(report).slice(0, 200_000));
+  return { ok: true, entries: prev.length + 1 };
+}
+
+/** Measured-gain gate: a plain model call for a CANDIDATE patch writer running in a sandbox without network or
+ *  secrets. The candidate builds its own prompt and parses the reply; only the call itself happens here, on the
+ *  approved free models for code, metered as eval:engineer. */
+export async function evalComplete(engine: Engine, body: any) {
+  const st = engine.store;
+  const day = new Date(); day.setUTCHours(0, 0, 0, 0);
+  const used = Number((await st.db.all<{ n: number }>(`SELECT COUNT(*) n FROM costs WHERE role='eval:engineer' AND created_at >= ?`, [day.toISOString()]))[0]?.n ?? 0);
+  if (used >= EVAL_CALLS_PER_DAY) return { ok: false, reason: `evaluation daily model-call limit reached (${EVAL_CALLS_PER_DAY})` };
+  const before = Number((await st.db.all<{ r: number }>(`SELECT COALESCE(MAX(rowid),0) r FROM costs`))[0]?.r ?? 0);
+  try {
+    const m = (await st.missions()).find(x => x.status === 'active') ?? (await st.missions())[0];
+    const r = await engine.sup.call('engineer', m, { system: String(body.system ?? '').slice(0, 20_000), user: String(body.user ?? '').slice(0, 120_000), maxTokens: Math.min(8000, Number(body.maxTokens) || 6000) }, { critical: true, kernel: true, dataClass: 'code' });
+    return { ok: true, text: r.text };
+  } catch (e) { return { ok: false, reason: (e as Error).message.slice(0, 400) }; }
+  finally { await st.db.run(`UPDATE costs SET role='eval:engineer', mission_id=NULL, cycle=NULL WHERE rowid > ? AND role IN ('engineer', 'kernel:engineer')`, [before]); }
+}
+
+/** Stores a measured-gain gate verdict (scripts/eval/gate.mjs). */
+export async function recordGate(store: Store, report: any) {
+  if (!report || typeof report.verdict !== 'string' || !report.summary) return { ok: false, reason: 'not a gate report' };
+  const prev = JSON.parse((await store.getSystem('gate:history')) ?? '[]') as any[];
+  const entry = { at: new Date().toISOString(), url: report.url ?? null, verdict: report.verdict, reason: String(report.reason ?? '').slice(0, 400), candidate: report.candidate ?? null, summary: report.summary };
+  await store.setSystem('gate:history', JSON.stringify([...prev, entry].slice(-HISTORY_MAX)));
   return { ok: true, entries: prev.length + 1 };
 }

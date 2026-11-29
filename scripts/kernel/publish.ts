@@ -28,4 +28,10 @@ const r = await fetch(`${GH}/repos/${REPO}/pulls`, { method: 'POST', headers: { 
 const j: any = await r.json();
 if (!r.ok) { console.log(`Branch ${branch} pushed; pull request not opened (${r.status} ${j.message}${j.errors ? `: ${JSON.stringify(j.errors).slice(0, 300)}` : ''}). Enable "Allow GitHub Actions to create and approve pull requests" in Settings > Actions.`); process.exit(r.status === 403 ? 0 : 1); }
 console.log(`pull request: ${j.html_url}`);
+// A development patch to the kernel's own patch writer is measured before the owner sees it as a candidate: the
+// measured-gain gate runs it against main on the same fresh hidden tasks and posts the verdict on the pull request.
+if (patch.kind === 'development' && patch.files.some((f: any) => /^src\/(kernel|agents)\//.test(String(f.path)))) {
+  const g = await fetch(`${GH}/repos/${REPO}/actions/workflows/gate.yml/dispatches`, { method: 'POST', headers: { authorization: `Bearer ${GHT}`, accept: 'application/vnd.github+json', 'user-agent': 'invention-os-kernel' }, body: JSON.stringify({ ref: 'main', inputs: { ref: branch, pr: String(j.number) } }) });
+  console.log(g.ok ? 'measured-gain gate dispatched' : `measured-gain gate not dispatched (${g.status})`);
+}
 if (process.env.GITHUB_STEP_SUMMARY) writeFileSync(process.env.GITHUB_STEP_SUMMARY, `Pull request opened: ${j.html_url}\n`, { flag: 'a' });

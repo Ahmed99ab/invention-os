@@ -100,3 +100,13 @@ test('verification grader: the scored suite needs enough tasks and two good runs
   assert.equal(st([run(6, 6), run(2, 6)]), 'FAILED');
   assert.equal(st([run(3, 3), run(3, 3)]), 'PARTIAL', 'too few tasks is not evidence');
 });
+
+test('verification grader: a measured gain counts only after the owner merged that exact candidate', async () => {
+  const { g, inv, lock } = await load();
+  const gate = (sha: string, verdict = 'GAIN') => ({ at: 'x', verdict, candidate: { ref: `kernel/dev-${sha}`, sha }, summary: {} });
+  const st = (gs: any[], merged: string[]) => by(g.grade(inv, lock, { at: 'x', engine: { gate: gs }, merged_candidates: merged }), 'improve.measured_gain').status;
+  assert.equal(st([{ ...gate('m'), candidate: { ref: 'main', sha: 'm' }, verdict: 'NO_GAIN' }], []), 'UNTESTED', 'the no-op control is not a candidate');
+  assert.equal(st([gate('a'), gate('b'), gate('c')], []), 'PARTIAL', 'gains nobody merged prove nothing yet');
+  assert.equal(st([gate('a'), gate('b'), gate('c', 'NO_GAIN')], ['a', 'b', 'c']), 'PARTIAL');
+  assert.equal(st([gate('a'), gate('b'), gate('c')], ['a', 'b', 'c']), 'VERIFIED');
+});

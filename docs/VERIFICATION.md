@@ -31,4 +31,11 @@ A run counts as the system's own only if it was a cron run, a dispatch the engin
 - To add or change a criterion: edit `capabilities.json`, regenerate the lock, and say why in the commit. The change is visible in git history, and the history of every capability restarts from its new criterion.
 - Every future improvement is evaluated by this framework. The measured-gain gate (an approved later phase) will require no regressions here.
 
+## Scored suite and measured-gain gate
+
+- **Scored suite** (`scripts/eval/suite.mjs`, `eval-suite.yml`, weekly): fresh hidden bugs from a secret seed, fixed by the kernel's real patch writer, scored by type-check and tests. Capability `repair.unseen_bugs`.
+- **Measured-gain gate** (`scripts/eval/gate.mjs`, `gate.yml`): a candidate change to the patch writer and main's patch writer get the same fresh hidden tasks over 2 rounds. Each arm runs in a sandbox with no network, no secrets and no access to the source tree, and its only way out is a model-call socket. The trusted job scores every patch. **GAIN** requires at least 12 valid pairs, a net gain of at least 3 tasks, a one-sided sign test with p at most 0.05, and no round worse. A GAIN only makes the change eligible: the owner reviews and merges. Capability `improve.measured_gain` counts a gain only once the owner has merged that exact candidate.
+- **Candidate guard:** only non-protected `src/` and `test/` files, at most 12,000 added characters, and no new file, process, network, environment or dynamic-import access. Known limitation: a sandboxed arm can see compiled code of the clean tree; the guard and the owner's review are what stop a candidate that tries to restore files instead of fixing them.
+- **Negative control:** `gate.yml` with `ref=main` (main against itself) must not show a GAIN.
+
 <!-- control window 2026-11-29T04:02:48Z: deliberate commit during an autonomy window; the grader must mark the window assisted -->

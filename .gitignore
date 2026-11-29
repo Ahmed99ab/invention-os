@@ -9,3 +9,5 @@ __pycache__/
 verification-report.*
 verification-evidence.json
 eval-report.json
+gate-report.json
+gate-report.md

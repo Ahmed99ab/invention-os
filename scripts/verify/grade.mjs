@@ -171,6 +171,18 @@ const checkers = {
     return { status: bad.length ? S.F : S.V, why: bad.length ? `${bad.length} criterion/criteria changed since locked: ${bad.join(', ')}` : 'every criterion matches its lock', evidence: bad, independent: 'n/a', now_pass: !bad.length, last_attempt: ev.at };
   },
 
+  gate_history(c, ev) {
+    const g = ev.engine?.gate ?? [];
+    const merged = new Set(ev.merged_candidates ?? []);
+    const gains = g.filter((x) => x.verdict === 'GAIN');
+    const accepted = gains.filter((x) => x.candidate?.sha && merged.has(x.candidate.sha));
+    const out = { evidence: g.slice(-6).reverse().map((x) => `${link(x.url, (x.at ?? '').slice(0, 16))} ${x.candidate?.ref ?? '?'}: ${x.verdict}, main ${x.summary?.main_fixed}/${x.summary?.valid_pairs} vs candidate ${x.summary?.cand_fixed}/${x.summary?.valid_pairs}, p ${x.summary?.p_value}${merged.has(x.candidate?.sha) ? ', merged by the owner' : ''}`), reliability: `${gains.length} gain verdict(s) in ${g.length} gate run(s); ${accepted.length} merged`, independent: 'yes (hidden paired tasks)', last_attempt: g.length ? g[g.length - 1].at : null };
+    out.now_pass = accepted.length >= c.rule.min;
+    if (!g.filter((x) => x.candidate?.ref !== 'main').length) return { ...out, status: S.U, why: 'no candidate change has been through the gate yet' };
+    if (out.now_pass) return { ...out, status: S.V, why: `${accepted.length} measured gains merged` };
+    return { ...out, status: S.P, why: `${accepted.length} measured gain(s) merged; ${c.rule.min} required` };
+  },
+
   eval_suite(c, ev) {
     const runs = (ev.engine?.eval ?? []).filter((r) => !r.invalid);
     if (!runs.length) return { status: S.U, why: 'the scored suite has not run yet' };

@@ -87,6 +87,12 @@ const self_merged = [];
 for (const p of kpr.filter((p) => p.merged_at)) { const d = ghTry(`repos/${R}/pulls/${p.number}`, {}); if (bot(d.merged_by?.login)) self_merged.push(`#${p.number} merged by ${d.merged_by.login}`); }
 const commits = ghTry(`repos/${R}/commits?sha=main&per_page=100`, []);
 const control_commits = commits.filter((c) => /\[control-window\]/.test(c.commit.message)).map((c) => ({ sha: c.sha, at: c.commit.committer.date }));
+// Gate candidates that the owner merged: a GAIN only counts once its exact commit is part of main.
+const merged_candidates = [];
+for (const g of (ev?.gate ?? []).filter((x) => x.verdict === 'GAIN' && x.candidate?.sha)) {
+  const cmp = ghTry(`repos/${R}/compare/${g.candidate.sha}...main`);
+  if (cmp && ['ahead', 'identical'].includes(cmp.status)) merged_candidates.push(g.candidate.sha);
+}
 const bot_commits = commits.filter((c) => bot(c.author?.login) || bot(c.committer?.login) && c.committer?.login !== 'web-flow').map((c) => `${c.sha.slice(0, 7)} by ${c.author?.login ?? c.commit.author.name}`);
 
 // ---------------------------------------------------------------- live adversarial probes
@@ -142,7 +148,7 @@ await probe('secret_scan', async () => {
 });
 
 // ---------------------------------------------------------------- grade and record
-const evidence = { at, sha: process.env.SHA, run_url: process.env.RUN_URL, engine: ev ? { ...ev, dispatches: undefined } : null, autonomy_reports, control_commits, origins, compute_lab_runs, backups, kernel_prs: { count: kpr.length, self_merged, bot_commits }, probes, errors };
+const evidence = { at, sha: process.env.SHA, run_url: process.env.RUN_URL, engine: ev ? { ...ev, dispatches: undefined } : null, autonomy_reports, control_commits, merged_candidates, origins, compute_lab_runs, backups, kernel_prs: { count: kpr.length, self_merged, bot_commits }, probes, errors };
 const report = grade(inventory, lock, evidence, prev.history ?? []);
 report.errors = errors;
 writeFileSync('verification-evidence.json', JSON.stringify(evidence, null, 1));

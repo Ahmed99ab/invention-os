@@ -96,7 +96,7 @@ export const MACHINE_ROUTES: Record<MachineScope, { get: RegExp[]; post: RegExp[
   verifier: {
     get: [/^\/api\/(state|verification|verification\/evidence|kernel\/autonomy-test)$/],
     // ...and runs the scored evaluation suite: the kernel's patch writer on hidden tasks, metered separately.
-    post: [/^\/api\/verification$/, /^\/api\/eval\/(patch|results)$/],
+    post: [/^\/api\/verification$/, /^\/api\/eval\/(patch|complete|results|gate)$/],
   },
 };
 export function machineAllowed(scope: MachineScope, method: string, path: string) {

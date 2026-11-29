@@ -7,7 +7,7 @@
   "repair.patch_pr": "1e60bcc79f410c921f35eb3446ac48f833a9466577043a76c4e7bebd420aa013",
   "repair.missed_schedule": "573b7b3310e33c816383edff707b06ca9bc3a8f570876f7e2e18db6e7a5ecff0",
   "improve.weakness": "b665be82bc6fd542b2167e96b258883f67a7fcf9d9d1213f8bf6a98222194ba5",
-  "improve.measured_gain": "7c6cbf815fb2dd217b0546cba224d6f1d374ba3327f2acc69c00c5b58a58e0aa",
+  "improve.measured_gain": "d9d64928cd60450ad3fc25da8de418990124e857e886f86571e2b038a6143888",
   "improve.recursive": "cf86fd4a5c300efd00c43faf68351fa1ca9b5b17d1466605489f671d35fbd85b",
   "compute.real_experiment": "0ca2d8f8a1414a27d7048574d6c9d120cd982c8730c4745a4a5f42b8eab167ce",
   "compute.preregistered": "4165a61b0e8c38f199924db7684d9b17b444ac9ca73cff301d6cc008a8632bcd",
@@ -43,6 +43,11 @@
    "at": "2026-11-29",
    "id": "repair.unseen_bugs",
    "why": "new capability: scored evaluation suite (approved phase)"
+  },
+  {
+   "at": "2026-11-29",
+   "id": "improve.measured_gain",
+   "why": "measured-gain gate built (approved phase); the criterion now names its exact decision rule"
   }
  ]
 }

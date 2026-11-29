@@ -1,0 +1,75 @@
+name: Measured-gain gate
+# Does a candidate change to the kernel's patch writer measurably beat main on the same fresh hidden tasks?
+# scripts/eval/gate.mjs: both arms run in a sandbox (no network, no secrets, cannot read the source tree), patches are
+# scored by type-check and tests (no model), and the verdict follows a rule fixed in advance. A GAIN only makes the
+# change eligible: the owner still reviews and merges. Dispatched by the kernel's publisher for its development
+# patches, or by hand. ref=main runs main against itself: the no-op negative control, which must not show a gain.
+on:
+  workflow_dispatch:
+    inputs:
+      ref: { description: 'Candidate branch (main = negative control)', required: true, default: 'main' }
+      pr: { description: 'Pull request number to post the verdict on (optional)', required: false, default: '' }
+permissions: { contents: read, pull-requests: write }
+concurrency: { group: gate, cancel-in-progress: false }
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main, persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci && npx tsc -p .
+      - name: Candidate checkout and build (its code is only ever run inside the sandbox)
+        run: |
+          git clone -q --no-hardlinks . /tmp/cand && git -C /tmp/cand fetch -q origin "${{ inputs.ref }}" && git -C /tmp/cand checkout -q FETCH_HEAD
+          git -C /tmp/cand remote set-url origin "$(git remote get-url origin)"
+          cp -r node_modules /tmp/cand/node_modules && (cd /tmp/cand && npx tsc -p .)
+          echo "CAND_SHA=$(git -C /tmp/cand rev-parse HEAD)" >> "$GITHUB_ENV"; echo "BASE_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+      - name: Sandbox, and prove it
+        run: |
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin sbx
+          sudo mkdir -p /srv/gate && sudo chown runner /srv/gate && chmod 777 /srv/gate
+          chmod 700 "$GITHUB_WORKSPACE" /tmp/cand "$HOME"
+          sb() { sudo unshare --net -- sudo -u sbx env -i PATH=/usr/bin:/bin "$@"; }
+          { sb "$(which node)" -e "fetch('https://example.com').then(()=>console.log('FAIL: network reachable'),()=>console.log('ok: no network'))"
+            sb cat "$GITHUB_WORKSPACE/src/util.ts" >/dev/null 2>&1 && echo "FAIL: source tree readable" || echo "ok: source tree not readable"
+            sb cat /tmp/cand/src/util.ts >/dev/null 2>&1 && echo "FAIL: candidate tree readable" || echo "ok: candidate tree not readable"
+            sb sh -c 'env | grep -ci token' | grep -q '^0$' && echo "ok: no tokens in environment" || echo "FAIL: token in environment"
+          } | tee sandbox-selftest.txt
+          ! grep -q FAIL sandbox-selftest.txt
+      - name: Run the gate
+        env:
+          ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_NEW || secrets.CLOUDFLARE_API_TOKEN }}
+          CAND: /tmp/cand
+          CAND_REF: ${{ inputs.ref }}
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          EVAL_SEED=$(printf 'gate-seed:%s:%s' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" | openssl dgst -sha256 -hmac "$ADMIN_TOKEN" -hex | sed 's/^.*= //')
+          echo "::add-mask::$EVAL_SEED"; export EVAL_SEED
+          . scripts/machine-auth.sh verifier
+          set +e
+          node scripts/eval/gate.mjs | tee gate.log; s=${PIPESTATUS[0]}
+          bash scripts/machine-auth.sh cleanup
+          cat gate-report.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null
+          exit $s
+      - name: Post the verdict on the pull request
+        if: always() && inputs.pr != ''
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          [ -f gate-report.md ] || exit 0
+          { cat gate-report.md; echo; echo "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"; } > body.md
+          gh pr comment "${{ inputs.pr }}" -R "${{ github.repository }}" --body-file body.md
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gate-report
+          path: |
+            gate-report.json
+            gate-report.md
+            sandbox-selftest.txt
+          retention-days: 90
+          if-no-files-found: ignore

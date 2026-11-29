@@ -7,7 +7,7 @@ name: Capability verification
 on:
   schedule: [{ cron: '41 5 * * *' }]
   workflow_run:
-    workflows: ['Autonomy test', 'Daily encrypted backup and restoration test', 'Compute lab (real experiments on real data)', 'Scored evaluation suite']
+    workflows: ['Autonomy test', 'Daily encrypted backup and restoration test', 'Compute lab (real experiments on real data)', 'Scored evaluation suite', 'Measured-gain gate']
     types: [completed]
   workflow_dispatch: {}
 permissions: { contents: read, actions: read, issues: write, pull-requests: read }
