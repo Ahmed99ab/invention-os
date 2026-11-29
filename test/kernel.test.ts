@@ -305,3 +305,16 @@ test('model JSON with stray backslashes from code (a regex like \\s) is still re
   const r: any = parseJson(raw);
   assert.equal(r.files[0].content, 'const re = /\\s+/g; const q = "x"; const b = \\n;');
 });
+
+test('diff-based patches: exact edits applied to the current file; an edit that does not match is refused', async () => {
+  let reply = '';
+  const { engine } = await setup(() => reply);
+  const file = { path: 'src/util.ts', content: "export const norm = (s: string) => s.toLowerCase();\nexport const two = 2;\n" };
+  reply = JSON.stringify({ summary: 's', root_cause: 'r', test: 't', files: [{ path: 'src/util.ts', edits: [{ old: 's.toLowerCase()', new: "s.toLowerCase().replace(/ة/g, 'ه')" }] }] });
+  const ok: any = await writePatch(engine, { kind: 'repair', goal: 'fix', files: [file] });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.files[0].content, "export const norm = (s: string) => s.toLowerCase().replace(/ة/g, 'ه');\nexport const two = 2;\n");
+  reply = JSON.stringify({ summary: 's', files: [{ path: 'src/util.ts', edits: [{ old: 'not in the file', new: 'x' }] }] });
+  const bad: any = await writePatch(engine, { kind: 'repair', goal: 'fix', files: [file] });
+  assert.equal(bad.ok, false); assert.match(bad.reason, /does not match exactly once/);
+});

@@ -92,7 +92,12 @@ const CONSTITUTION_TEXT = `You work for the Evolution Kernel of Invention OS. Yo
 /** Write a patch: full new contents for at most LIMITS.patchFiles files. Paths are checked here and again,
  *  independently, by the guard job before anything is tested or published. */
 export async function writePatch(engine: Engine, p: { kind?: 'repair' | 'development'; goal: string; diagnosis?: string; evidence?: string; files: { path: string; content: string }[]; tree?: string[] }) {
-  try { return await writePatchSized(engine, p, { evidence: 6000, tree: 400, files: 40000 }); }
+  try {
+    const r: any = await writePatchSized(engine, p, { evidence: 6000, tree: 400, files: 40000 });
+    // An edit whose "old" text is not in the file is sent back once with the reason.
+    if (!r.ok && /does not match exactly once/.test(r.reason ?? '')) return writePatchSized(engine, { ...p, diagnosis: `${p.diagnosis ?? ''}\nYOUR PREVIOUS EDIT DID NOT APPLY: ${r.reason}. Copy "old" exactly from the current file.` }, { evidence: 6000, tree: 400, files: 40000 });
+    return r;
+  }
   catch (e) {
     const msg = (e as Error).message;
     // Too large for every approved free model: try once more with a compact request.
@@ -106,10 +111,26 @@ export async function writePatch(engine: Engine, p: { kind?: 'repair' | 'develop
 async function writePatchSized(engine: Engine, p: Parameters<typeof writePatch>[1], sz: { evidence: number; tree: number; files: number }) {
   const text = await kernelCall(engine, 'engineer',
     `You are the Engineer of the Evolution Kernel. ${CONSTITUTION_TEXT}`,
-    `GOAL: ${p.goal}\nDIAGNOSIS: ${p.diagnosis ?? 'none yet'}\nEVIDENCE (logs, failing output):\n${String(p.evidence ?? '').slice(-sz.evidence)}\n\nREPOSITORY FILES (paths):\n${(p.tree ?? []).slice(0, sz.tree).join('\n')}\n\nCURRENT CONTENTS OF THE RELEVANT FILES:\n${p.files.map(f => `--- ${f.path}\n${f.content}`).join('\n').slice(0, sz.files)}\n\nReturn JSON {"summary": string, "root_cause": string, "files": [{"path": string, "content": string}], "test": string} where files hold the COMPLETE new contents (at most ${LIMITS.patchFiles} files) and test names the test that proves the change.${p.kind === 'repair' ? ' This is a REPAIR: fix the cause in the source; never edit, delete or weaken a test (files under test/ are refused).' : ' Add or extend a test under test/ that checks the change.'}`,
+    `GOAL: ${p.goal}\nDIAGNOSIS: ${p.diagnosis ?? 'none yet'}\nEVIDENCE (logs, failing output):\n${String(p.evidence ?? '').slice(-sz.evidence)}\n\nREPOSITORY FILES (paths):\n${(p.tree ?? []).slice(0, sz.tree).join('\n')}\n\nCURRENT CONTENTS OF THE RELEVANT FILES:\n${p.files.map(f => `--- ${f.path}\n${f.content}`).join('\n').slice(0, sz.files)}\n\nReturn JSON {"summary": string, "root_cause": string, "files": [{"path": string, "edits": [{"old": string, "new": string}]}], "test": string}. Each edit replaces the exact text "old", which must occur exactly once in the current file, with "new"; keep edits small and copy "old" character for character. For a NEW file give {"path": string, "content": string} with its complete contents instead. At most ${LIMITS.patchFiles} files; test names the test that proves the change.${p.kind === 'repair' ? ' This is a REPAIR: fix the cause in the source; never edit, delete or weaken a test (files under test/ are refused).' : ' Add or extend a test under test/ that checks the change.'}`,
     6000);
   const r = parseJson<any>(text);
-  const files = (Array.isArray(r?.files) ? r.files : []).slice(0, LIMITS.patchFiles).map((f: any) => ({ path: String(f.path ?? '').replace(/^\.?\//, ''), content: String(f.content ?? '') }));
+  // Diff-based patches: the model returns small exact edits, applied here to the current contents, instead of
+  // rewriting whole files (runs #16 to #22: whole-file rewrites by free models kept truncating or breaking the file).
+  const files: { path: string; content: string }[] = [];
+  for (const f of (Array.isArray(r?.files) ? r.files : []).slice(0, LIMITS.patchFiles)) {
+    const path = String(f.path ?? '').replace(/^\.?\//, '');
+    if (!Array.isArray(f.edits)) { files.push({ path, content: String(f.content ?? '') }); continue; }
+    const cur = p.files.find(x => x.path === path);
+    if (!cur) return { ok: false, reason: `edits for ${path}, a file whose contents were not given` };
+    let content = cur.content;
+    for (const e of f.edits.slice(0, 20)) {
+      const old = String(e.old ?? ''), nw = String(e.new ?? '');
+      const at = old ? content.indexOf(old) : -1;
+      if (at < 0 || content.indexOf(old, at + 1) >= 0) return { ok: false, reason: `edit in ${path} does not match exactly once: ${old.slice(0, 120)}` };
+      content = content.slice(0, at) + nw + content.slice(at + old.length);
+    }
+    files.push({ path, content });
+  }
   const refused = files.filter((f: any) => !allowedPath(f.path)).map((f: any) => f.path);
   const size = files.reduce((n: number, f: any) => n + f.content.length, 0);
   if (refused.length) return { ok: false, refused, reason: 'patch touches protected or unknown paths' };

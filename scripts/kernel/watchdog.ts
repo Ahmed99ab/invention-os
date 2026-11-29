@@ -179,7 +179,7 @@ async function engineChecks() {
     const r = await engine('/api/kernel/requeue', { limit: 5, drill_only: true });
     await incident(dSig, 'engine', 'implementation.crash', 'repaired', `requeued ${r.requeued}, processed ${r.processed}`, r);
     if (r.processed >= r.requeued) await incident(dSig, 'engine', 'implementation.crash', 'resolved', 'drill events requeued and processed');
-    report.repairs.push({ engine: `${drillFailed} failed drill events`, action: `requeued ${r.requeued}, processed ${r.processed}`, events: r.events });
+    report.repairs.push({ engine: `${drillFailed} failed events (drill)`, action: `requeued ${r.requeued}, processed ${r.processed}`, events: r.events });
   }
   const failed = failedEv.filter((e: any) => e.type !== 'kernel.drill').reduce((n: number, e: any) => n + e.n, 0);
   const evSig = 'engine|failed-events';
