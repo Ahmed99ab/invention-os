@@ -15,8 +15,14 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
-      - name: GEO series designs
-        run: python scripts/bio/geo_probe.py GSE186527 GSE219158 GSE163973 GSE282885 GSE243716 GSE299141 GSE175650 GSE174598
+      - name: Dry run of the keloid fibroblast plug-in (real data, trusted baselines only)
+        run: |
+          python -m venv /tmp/venv && /tmp/venv/bin/pip install -q -r lab/compute/requirements.txt
+          s=$(date +%s); bash lab/benchmarks/skin-keloid-fib-v1/setup.sh "$PWD/bench" "$PWD/models" /tmp/venv/bin/python; echo "setup: $(( $(date +%s)-s ))s"
+          ls -la bench models/decoupler; cat models/decoupler/README.json
+          sudo mkdir -p /models && sudo cp -r models/. /models/
+          /tmp/venv/bin/python -c "$(jq -r .sandbox_check lab/benchmarks/skin-keloid-fib-v1/benchmark.json | sed 's/^python -c //; s/^\"//; s/\"$//')" || true
+          /usr/bin/time -v /tmp/venv/bin/python scripts/bio/dryrun.py lab/benchmarks/skin-keloid-fib-v1 bench 2>&1 | grep -vE "^\s+(Page|Volun|Invol|Swaps|File|Socket|Signals|Average|Exit|Minor|Major|Percent|System|User|Elapsed \(wall)" 
       - name: Tool installs (time and size)
         if: false
         run: |

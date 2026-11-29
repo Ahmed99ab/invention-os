@@ -8,3 +8,8 @@ scipy>=1.14
 scikit-learn>=1.5
 pillow>=11
 huggingface_hub>=0.34,<1
+# Biology instruments (skin-keloid-fib-v1 and later biology plug-ins)
+anndata>=0.11,<0.13
+scanpy>=1.11,<1.12
+decoupler>=2,<3
+pandas>=2.2
