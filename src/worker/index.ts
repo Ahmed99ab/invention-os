@@ -1,7 +1,7 @@
 // Cloudflare Worker: private dashboard + JSON API (fetch) and the scheduler (cron).
 import { Engine } from '../engine/engine.js';
 import { BudgetExceeded, globalBudget } from '../engine/supervisor.js';
-import { evalComplete, evalPatch, recordEval, recordGate, recordVerification, verificationEvidence, verificationState } from '../verification/evidence.js';
+import { evalComplete, evalPatch, evalProfile, recordEval, recordGate, recordVerification, verificationEvidence, verificationState } from '../verification/evidence.js';
 import { loadSeed, type MissionSeed } from '../engine/seed.js';
 import { Supervisor } from '../engine/supervisor.js';
 import { d1Adapter } from '../store/sql.js';
@@ -266,6 +266,7 @@ export default {
     if (req.method === 'GET' && url.pathname === '/api/kernel/incidents') return json(await store.list('kernel_incidents', '1=1', [], 'last_seen DESC LIMIT 100'));
     if (req.method === 'GET' && url.pathname === '/api/kernel/budget') return json({ limits: LIMITS, never: NEVER, measured: JSON.parse((await store.getSystem('kernel:budget')) ?? 'null') });
     if (req.method === 'GET' && url.pathname === '/api/kernel/context') return json(await kernelContext(engine));
+    if (req.method === 'GET' && url.pathname === '/api/kernel/eval-profile') return json(await evalProfile(store));
     if (req.method === 'GET' && url.pathname === '/api/verification/evidence') return json(await verificationEvidence(store));
     if (req.method === 'GET' && url.pathname === '/api/verification') return json({ ...(await verificationState(store)), eval: JSON.parse((await store.getSystem('eval:history')) ?? '[]'), gate: JSON.parse((await store.getSystem('gate:history')) ?? '[]') });
     if (req.method === 'GET' && url.pathname === '/api/compute/benchmarks') return json(Object.values(await benchmarks(store)));

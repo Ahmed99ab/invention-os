@@ -126,3 +126,22 @@ export async function recordGate(store: Store, report: any) {
   await store.setSystem('gate:history', JSON.stringify([...prev, entry].slice(-HISTORY_MAX)));
   return { ok: true, entries: prev.length + 1 };
 }
+
+/** For the kernel's self-improvement trial: HOW its patch writer failed on the latest hidden evaluation, by category,
+ *  without the tasks (file names and mutations are left out; the tasks are never reused anyway). */
+export async function evalProfile(store: Store) {
+  const latest = JSON.parse((await store.getSystem('eval:latest')) ?? 'null');
+  const hist = JSON.parse((await store.getSystem('eval:history')) ?? '[]') as any[];
+  if (!latest) return { scored: 0 };
+  const cat = (why: string) => /does not match exactly once/.test(why) ? 'an edit\'s "old" text did not match the file exactly once'
+    : /a file whose contents were not given/.test(why) ? 'edited a file whose contents were not given'
+    : /no files in the patch/.test(why) ? 'returned no files' : /does not type-check/.test(why) ? 'the patch did not type-check'
+    : /tests still fail/.test(why) ? 'the patch applied but the tests still failed (wrong fix or wrong file)' : /refused by the guard/.test(why) ? 'refused by the guard'
+    : /JSON/i.test(why) ? 'the reply was not valid JSON' : 'other';
+  const misses = (latest.results ?? []).filter((r: any) => !r.score && !r.resource);
+  const failures: Record<string, number> = {};
+  for (const r of misses) failures[cat(String(r.why))] = (failures[cat(String(r.why))] ?? 0) + 1;
+  const strip = (w: string) => String(w).replace(/src\/[\w./-]+/g, '<file>').replace(/"[^"]{40,}"/g, '"..."').slice(0, 220);
+  return { scored: latest.scored, fixed: latest.fixed, at: latest.at, failures, examples: misses.slice(0, 6).map((r: any) => strip(r.why)),
+    history: hist.slice(-5, -1).map(h => `${h.fixed}/${h.scored}`).join(', ') };
+}

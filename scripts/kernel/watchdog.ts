@@ -285,6 +285,23 @@ async function weaknesses() {
   } catch (e) { report.errors.push(`weakness finder: ${(e as Error).message}`); }
 }
 
+// ---------------------------------------------------------------- self-improvement trial (mode "improve")
+// The unattended self-improvement experiment: the kernel reads how its own patch writer failed on the last hidden
+// evaluation (failure categories only; the tasks themselves are discarded and never reused) and proposes a change
+// to its patch writer. Nobody writes or chooses the change for it. The change goes through the normal test job,
+// the publisher opens a pull request, and the measured-gain gate judges it on fresh hidden tasks.
+async function improve() {
+  const prof = await engine('/api/kernel/eval-profile');
+  report.improve = { profile: prof };
+  if (!prof?.scored) { report.errors.push('self-improvement: no scored evaluation yet to learn from'); return; }
+  const lines = Object.entries(prof.failures ?? {}).map(([k, n]) => `- ${n}x ${k}`).join('\n');
+  const notes = (prof.examples ?? []).map((e: string) => `- ${e}`).join('\n');
+  await requestPatch('development',
+    'Raise the fix rate of the Evolution Kernel\'s own patch writer (writePatch / writePatchSized in src/kernel/kernel.ts, JSON reading in src/agents/roles.ts) on bugs it has never seen.',
+    `Measured on hidden tasks (fresh small bugs that the tests catch; the writer gets the failing test output and two candidate files, one of them a decoy): fixed ${prof.fixed}/${prof.scored} in the latest run${prof.history ? `; earlier runs: ${prof.history}` : ''}. How the misses failed:\n${lines}\nExamples of failure messages:\n${notes}\nChange the patch writer so these failure modes happen less (for example: how edits are requested, matched or retried, how the right file is chosen, how compile errors are avoided). It will be judged by the measured-gain gate on fresh hidden tasks against the current version, so only a real improvement passes. Keep the change small; do not add file, network, process or environment access.`,
+    '', ['src/kernel/kernel.ts', 'src/agents/roles.ts'], { base: 'main', experiment: 'self-improvement', trial: process.env.IMPROVE_TRIAL ?? null });
+}
+
 // ---------------------------------------------------------------- run
 const codeFaults: any[] = [];
 try { await budget(); } catch (e) { report.errors.push(`budget: ${(e as Error).message}`); }
@@ -295,6 +312,8 @@ if (report.budget?.level !== 'stop') {
   // One patch per run. In a drill the fault the drill injected comes first: otherwise an unrelated older fault takes
   // the run's only patch and the drill is never diagnosed (targeted run #24, 2026-11-29: the patch went to a
   // compute-lab failure and the drill branch got "no patch request"). Outside a drill the order is unchanged.
+  // A self-improvement trial takes the run's one patch; failures found in the same run are still recorded and escalated.
+  if (MODE.includes('improve')) { try { await improve(); } catch (e) { report.errors.push(`self-improvement: ${(e as Error).message}`); } codeFaults.length = 0; }
   if (MODE.includes('drill')) codeFaults.sort((a, b) => Number(/^drill\//.test(b.branch)) - Number(/^drill\//.test(a.branch)));
   for (const f of codeFaults.slice(0, 1)) {
     const changed = (f.regression?.changed_files ?? []).filter((p: string) => /^(src|lab|scripts|test)\//.test(p));

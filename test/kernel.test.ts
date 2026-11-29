@@ -181,7 +181,8 @@ test('repository automation: only four jobs can write code, and nothing merges o
 });
 
 test('schedule heartbeat: dispatches only overdue workflows, once per period, and does nothing without its token', async () => {
-  const { heartbeat, WATCHED } = await import('../src/worker/heartbeat.js');
+  const { heartbeat, WATCHED, IMPROVE_EXPERIMENT } = await import('../src/worker/heartbeat.js');
+  const from = IMPROVE_EXPERIMENT.from; IMPROVE_EXPERIMENT.from = '2999-01-01T00:00:00Z';   // the improvement experiment is tested below
   const { store } = await setup();
   assert.deepEqual(await heartbeat(store, undefined, 'o/r'), { enabled: false });
   const dispatched: string[] = [];
@@ -204,6 +205,36 @@ test('schedule heartbeat: dispatches only overdue workflows, once per period, an
   assert.equal(dispatched.length, 0, 'no second dispatch within the same period');
   assert.ok((await store.list<any>('audit', "actor='heartbeat'")).length >= 1);
   assert.equal(r.enabled, true);
+  IMPROVE_EXPERIMENT.from = from;
+});
+
+test('self-improvement experiment: the engine starts each trial itself, spaced, never in a test window, three in all', async () => {
+  const { heartbeat, IMPROVE_EXPERIMENT, scheduleAutonomy, closeAutonomy } = await import('../src/worker/heartbeat.js');
+  const from = IMPROVE_EXPERIMENT.from; IMPROVE_EXPERIMENT.from = '2026-01-01T00:00:00Z';
+  const { store } = await setup();
+  const sent: { file: string; body: any }[] = [];
+  const fake = (async (url: string, init?: any) => {
+    const file = /workflows\/([\w.-]+)\//.exec(url)![1];
+    if (init?.method === 'POST') { sent.push({ file, body: JSON.parse(init.body) }); return new Response(null, { status: 204 }); }
+    return new Response(JSON.stringify({ workflow_runs: [{ created_at: new Date().toISOString() }] }), { status: 200 });
+  }) as any;
+  await store.setSystem('heartbeat:autopilot', new Date().toISOString());
+  const r1: any = await heartbeat(store, 'token', 'o/r', fake);
+  assert.equal(r1.improve, 'trial 1 dispatched');
+  assert.deepEqual(sent.filter(x => x.file === 'kernel.yml').map(x => x.body.inputs), [{ mode: 'watch,improve' }]);
+  const r2: any = await heartbeat(store, 'token', 'o/r', fake);
+  assert.match(r2.improve, /less than 12 hours/);
+  const t = JSON.parse((await store.getSystem('improve:trials'))!); t[0].at = new Date(Date.now() - 13 * 3600_000).toISOString();
+  await store.setSystem('improve:trials', JSON.stringify(t));
+  await scheduleAutonomy(store, new Date().toISOString());
+  assert.equal(((await heartbeat(store, 'token', 'o/r', fake)) as any).improve, 'a test window is open');
+  await closeAutonomy(store, 'test');
+  assert.equal(((await heartbeat(store, 'token', 'o/r', fake)) as any).improve, 'trial 2 dispatched');
+  const t2 = JSON.parse((await store.getSystem('improve:trials'))!); t2.push({ n: 3, at: '2026-01-01T00:00:00Z', status: 204 });
+  await store.setSystem('improve:trials', JSON.stringify(t2));
+  assert.equal(((await heartbeat(store, 'token', 'o/r', fake)) as any).improve, 'all 3 trials started');
+  assert.ok((await store.list<any>('audit', "action LIKE 'self-improvement trial%'")).length === 2);
+  IMPROVE_EXPERIMENT.from = from;
 });
 
 test('autonomy test window: fixed plan, AI steps held while the free allocation is used up, missed schedule recovered, closes itself', async () => {

@@ -6,6 +6,9 @@
 import type { Store } from '../store/store.js';
 import { now, uid } from '../util.js';
 
+/** The unattended self-improvement experiment: 3 trials, the first from this time, at least 12 hours apart. */
+export const IMPROVE_EXPERIMENT = { from: '2026-11-29T06:30:00Z', trials: 3, every_h: 12 };
+
 /** Workflow file -> hours after which it is overdue (its schedule plus a margin). */
 export const WATCHED: Record<string, number> = {
   'kernel.yml': 3.75, 'backup.yml': 26, 'health.yml': 26, 'compute-lab.yml': 26, 'evolution.yml': 26, 'prototypes.yml': 7, 'kernel-drill.yml': 7 * 24 + 6,
@@ -56,8 +59,27 @@ export async function heartbeat(store: Store, token: string | undefined, repo: s
       await store.insert('audit', { id: uid('aud'), actor: 'heartbeat', action: `autonomy test autopilot: ${autopilot}`, target: 'autonomy-test.yml', detail: { tests: 'auto', pace: 'event' }, created_at: now() } as any);
     }
   } catch (e) { autopilot = `error: ${(e as Error).message.slice(0, 120)}`; }
-  await store.setSystem('heartbeat:last', JSON.stringify({ at: now(), workflows: out, autopilot }));
-  return { enabled: true, workflows: out, autonomy, autopilot };
+  // Unattended self-improvement experiment (approved by the owner 2026-11-29): the engine itself starts each trial,
+  // a kernel run in "improve" mode; nobody chooses or writes the change. Trials are spaced so the free model and
+  // evaluation allowances recover in between, and never start while an autonomy test window is open.
+  let improve = 'not due';
+  try {
+    const trials = JSON.parse((await store.getSystem('improve:trials')) ?? '[]') as { n: number; at: string; status: number }[];
+    const w = await autonomyWindow(store), last = trials[trials.length - 1];
+    if (Date.now() < Date.parse(IMPROVE_EXPERIMENT.from)) improve = 'not started';
+    else if (trials.length >= IMPROVE_EXPERIMENT.trials) improve = `all ${IMPROVE_EXPERIMENT.trials} trials started`;
+    else if (w && w.state !== 'done') improve = 'a test window is open';
+    else if (last && Date.now() - Date.parse(last.at) < IMPROVE_EXPERIMENT.every_h * 3600_000) improve = `trial ${last.n} started less than ${IMPROVE_EXPERIMENT.every_h} hours ago`;
+    else {
+      const n = trials.length + 1;
+      const code = await dispatch('kernel.yml', { mode: 'watch,improve' });
+      await store.setSystem('improve:trials', JSON.stringify([...trials, { n, at: now(), status: code }]));
+      improve = code === 204 ? `trial ${n} dispatched` : `trial ${n} dispatch refused (${code})`;
+      await store.insert('audit', { id: uid('aud'), actor: 'heartbeat', action: `self-improvement ${improve}`, target: 'kernel.yml', detail: { mode: 'watch,improve', trial: n }, created_at: now() } as any);
+    }
+  } catch (e) { improve = `error: ${(e as Error).message.slice(0, 120)}`; }
+  await store.setSystem('heartbeat:last', JSON.stringify({ at: now(), workflows: out, autopilot, improve }));
+  return { enabled: true, workflows: out, autonomy, autopilot, improve };
 }
 
 // ---- Accelerated unattended autonomy test -------------------------------------------------------------------
