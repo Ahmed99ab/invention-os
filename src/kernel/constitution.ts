@@ -16,6 +16,8 @@ export const PROTECTED_PATHS: RegExp[] = [
   /^src\/worker\/heartbeat\.ts$/,      // the test scheduler and the stored test results (the evaluation framework)
   /^src\/models\/free\.ts$/,           // which AI providers are used, and only their free tiers
   /^docs\/CONSTITUTION\.md$/,
+  /^verification\//, /^scripts\/verify\//, /^src\/verification\//,  // the Capability Verification Framework: criteria, grader, evidence
+  /^docs\/VERIFICATION\.md$/,
   /(^|\/)\.env/, /secret/i,
 ];
 

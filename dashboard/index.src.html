@@ -294,7 +294,7 @@ tbody tr:hover td{background:none}
 <script type="application/json" id="fixture">__FIXTURE__</script>
 <script>
 /* Invention OS interface strings: English source text -> Arabic. Engine data (claims, titles, rationales) is never translated here. */
-window.IOS_AR={
+window.IOS_AR={"Capability Verification":"التحقق من القدرات","What Invention OS has been shown, by experiment, to do on its own, and what it has not":"ما أثبتت التجارب أن Invention OS يستطيع فعله وحده، وما لم يثبت بعد","Verified":"مُثبت","Partial":"جزئي","Untested":"لم يُختبر","All":"الكل","Verified by experiment":"مُثبت بالتجربة","Partial: shown, but not often enough or with limits":"جزئي: ظهر، لكن ليس بما يكفي من التكرار أو مع قيود","Failed at the latest attempt":"فشل في آخر محاولة","Untested: no executable experiment or no evidence yet":"لم يُختبر: لا توجد تجربة قابلة للتنفيذ أو لا دليل بعد","No regressions since the previous run.":"لا تراجع منذ التشغيل السابق.","Status":"الحالة","Capability":"القدرة","Why":"السبب","Independent":"مستقل","Reliability":"الموثوقية","Last verified · history":"آخر إثبات · السجل","No verification run yet":"لم يجرِ أي تحقق بعد","Criterion, fixed before testing:":"المعيار، المحدد قبل الاختبار:","Experiment:":"التجربة:","Baseline:":"خط الأساس:","Negative control:":"الضابط السلبي:","evidence and logs":"الأدلة والسجلات","never":"أبدًا",
 "Invention OS":"Invention OS",
 "Overview":"نظرة عامة","Command Center":"مركز القيادة","Mission Control":"إدارة المهام","Discoveries":"الاكتشافات","Research":"البحث","Invention Tree":"شجرة الاختراع","Agent Laboratory":"مختبر الوكلاء","Experiment Lab":"مختبر التجارب","Technology Radar":"رادار التقنيات","Memory":"الذاكرة","Knowledge Vault":"خزانة المعرفة","System Evolution":"تطوّر النظام","Lab":"المختبر","Project Hub":"مركز المشاريع","Controls":"التحكم",
 "Command":"القيادة","Mission":"المهام","Invention":"الشجرة","More":"المزيد","Modules":"الأقسام","Colour theme":"سمة الألوان","Mission":"المهمة",
@@ -554,6 +554,7 @@ vault:'<ellipse cx="12" cy="5.5" rx="8" ry="2.5"/><path d="M4 5.5v13c0 1.4 3.6 2
 evolution:'<path d="M4 18c4 0 4-12 8-12s4 12 8 12"/><path d="M17 6h3v3"/><path d="M20 6l-4 4"/>',
 projects:'<rect x="3" y="4" width="8" height="7" rx="1.5"/><rect x="13" y="4" width="8" height="7" rx="1.5"/><rect x="8" y="14" width="8" height="7" rx="1.5"/><path d="M7 11v1.5h10V11M12 12.5V14"/>',
 security:'<path d="M12 3 5 6v5c0 4.5 3 8.5 7 10 4-1.5 7-5.5 7-10V6z"/><path d="m9 12 2 2 4-4"/>',
+proof:'<path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>',
 kernel:'<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>',
 controls:'<path d="M5 4v6M5 14v6M12 4v3M12 11v9M19 4v9M19 17v3"/><circle cx="5" cy="12" r="2"/><circle cx="12" cy="9" r="2"/><circle cx="19" cy="15" r="2"/>',
 more:'<circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/>'};
@@ -571,6 +572,7 @@ const MODS=[
 ['projects','Projects','Lab','Each project has its own objectives, budget, documents and sharing rules'],
 ['security','Security','Lab','Who can sign in, from which devices, and what happened'],
 ['kernel','Evolution Kernel','Lab','Talk to the lab, and see what it repaired, escalated and proposed on its own'],
+['proof','Capability Verification','Lab','What Invention OS has been shown, by experiment, to do on its own, and what it has not'],
 ['controls','Controls','Lab','Permissions, budget, approvals, schedule and the emergency stop']];
 const TABS=['command','missions','tree','discoveries'];
 const ST={verified:['Verified','emer'],assumption:['Assumption','blue'],refuted:['Refuted','coral'],speculation:['Speculation','vio'],hypothesis:['Hypothesis','vio'],
@@ -648,7 +650,7 @@ async function load(mid){
   S=j;LIVE=true;STALE=null;ui.sync=new Date();
   const sl=j.settings?.ui_lang;if((sl==='ar'||sl==='en')&&store.get('lang',null)===null&&sl!==LANG){LANG=sl;applyLang()}
  }catch(e){if(LIVE){STALE=STALE||new Date()}else{S=JSON.parse(JSON.stringify(FIX));LIVE=false}}
- MID=S.mission?.id;derive();render();loadCert();if(cur==='evolution')loadEvo();if(cur==='projects')loadPj();if(cur==='security')loadSec();if(cur==='lab')loadLab();if(cur==='kernel')loadKern();
+ MID=S.mission?.id;derive();render();loadCert();if(cur==='evolution')loadEvo();if(cur==='projects')loadPj();if(cur==='security')loadSec();if(cur==='lab')loadLab();if(cur==='kernel')loadKern();if(cur==='proof')loadProof();
 }
 async function act(path,body,demo,msg){
  if(LIVE){try{const r=await fetch(path,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(body||{})});if(toLogin(r))return;if(!r.ok){let m=r.status;try{const j=await r.json();if(j&&j.error)m=j.error}catch{}throw new Error(m)}toast(msg||'Sent to the engine');await load(MID)}catch(e){toast('The engine refused it ('+e.message+')')}}
@@ -703,7 +705,7 @@ function render(){
 }
 const ro=new ResizeObserver(()=>drawAll());
 function drawAll(){document.querySelectorAll('.fig').forEach(f=>{const fn=DRAW[f.dataset.draw];if(fn){fn(f);tr(f)}})}
-function go(k){if(!MODS.some(m=>m[0]===k))k='command';cur=k;$('sheet').classList.remove('open');render();scrollTo(0,0);if(k==='evolution')loadEvo();if(k==='projects')loadPj();if(k==='security')loadSec();if(k==='lab')loadLab();if(k==='kernel')loadKern()}
+function go(k){if(!MODS.some(m=>m[0]===k))k='command';cur=k;$('sheet').classList.remove('open');render();scrollTo(0,0);if(k==='evolution')loadEvo();if(k==='projects')loadPj();if(k==='security')loadSec();if(k==='lab')loadLab();if(k==='proof')loadProof();if(k==='kernel')loadKern()}
 
 /* ---------- views ---------- */
 const ORIGIN={analysis:'Analysis',blind_spot:'Blind spot',research:'Research',feasibility:'Feasibility',contradiction:'Contradiction',seed:'Seed'};
@@ -1011,6 +1013,24 @@ function certCard(A){
  return `<div class="card c12"><h2>Capability verification <span class="s">graded only from GitHub's and the engine's records; a pass is reused only while nothing it depends on changed</span></h2>
  <div class="kpis"><div class="kpi"><b>${ok} / 7</b><span>Passed unattended at their latest grading</span></div><div class="kpi"><b>${ok===7?'All seven passed':'Not yet'}</b><span>Functional certification: the baseline is tagged only after a check that no dependency changed since each pass</span></div><div class="kpi"><b>Pending</b><span>Real-time reliability (passive monitoring of normal operation)</span></div></div>
  <p style="margin:8px 0">${win}</p><div style="overflow-x:auto"><table class="st"><thead><tr><th>#</th><th>Test</th><th>Result</th><th>Autopilot</th><th>Commit</th><th>Graded</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></div>`}
+let proofAt=0;async function loadProof(force){if(!LIVE){ui.proof=ui.proof||null;if(cur==='proof')render();return}if(!force&&Date.now()-proofAt<120000&&ui.proof)return;proofAt=Date.now();try{const r=await fetch('api/verification',{credentials:'same-origin'});if(toLogin(r))return;ui.proof=r.ok?await r.json():null;if(cur==='proof')render()}catch{}}
+const mdLink=t=>esc(t).replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g,(m,l,u)=>`<a href="${u}" target="_blank" rel="noopener">${l}</a>`);
+const PST={VERIFIED:['Verified','c-emer'],PARTIAL:['Partial','c-amber'],FAILED:['Failed','c-coral'],UNTESTED:['Untested','c-dim']};
+V.proof=()=>{
+ const P=ui.proof,L=P?.latest,H=P?.history||[];
+ if(!L)return `<div class="grid"><div class="card c12"><h2>Capability Verification</h2>${empty(LIVE?'No verification run yet':'Available when connected to your engine','Every capability is graded from raw evidence and live probes by fixed rules, with no AI grading. The first run appears here.')}</div></div>`;
+ const C=L.counts||{},caps=L.capabilities||[],f=ui.proofF||'all';
+ const areas=[...new Set(caps.map(c=>c.area))];
+ const trend=id=>H.slice(-14).map(h=>{const s=h.statuses?.[id];return `<i title="${esc((h.at||'').slice(0,16))}: ${esc(s||'—')}" style="display:inline-block;width:6px;height:12px;margin-inline-end:1px;border-radius:1px;background:var(${s==='VERIFIED'?'--emer':s==='PARTIAL'?'--amber':s==='FAILED'?'--coral':'--line'})"></i>`}).join('');
+ const shown=caps.filter(c=>f==='all'||c.status===f);
+ const rows=areas.map(a=>{const cs=shown.filter(c=>c.area===a);if(!cs.length)return'';return `<tr><th colspan="6" style="text-align:start;padding-top:12px">${esc(a)}</th></tr>`+cs.map(c=>{const st=PST[c.status]||[c.status,''];return `<tr><td><span class="bd ${st[1]}">${st[0]}</span>${c.tier!=='current'?` <span class="mut small">${esc(c.tier)}</span>`:''}</td><td><details><summary>${esc(c.question)}</summary><p class="small"><b>Criterion, fixed before testing${c.locked?'':' (CHANGED AFTER LOCKING)'}:</b> ${esc(c.criterion)}</p><p class="small"><b>Experiment:</b> ${esc(c.experiment||'')} <b>Baseline:</b> ${esc(c.baseline||'')} <b>Negative control:</b> ${esc(c.negative_control||'')}</p>${(c.evidence||[]).length?`<ul class="small">${c.evidence.map(e=>`<li>${mdLink(e)}</li>`).join('')}</ul>`:''}</details></td><td class="small">${esc(c.why)}</td><td class="small">${esc(c.independent||'')}</td><td class="small">${esc(c.reliability||'—')}</td><td class="small">${c.last_verified?ago(c.last_verified):'never'}<div dir="ltr">${trend(c.id)}</div></td></tr>`}).join('')}).join('');
+ const btn=(k,l)=>`<button class="chip" data-pf="${k}" aria-pressed="${f===k}">${l}</button>`;
+ return `<div class="grid"><div class="card c12"><h2>Capability Verification <span class="s">Can Invention OS actually do this independently? Graded from raw evidence and live adversarial probes by fixed rules; no AI grades anything, and nothing being graded can write its own grade</span></h2>
+ <div class="kpis"><div class="kpi"><b>${C.VERIFIED||0}</b><span>Verified by experiment</span></div><div class="kpi"><b>${C.PARTIAL||0}</b><span>Partial: shown, but not often enough or with limits</span></div><div class="kpi"><b>${C.FAILED||0}</b><span>Failed at the latest attempt</span></div><div class="kpi"><b>${C.UNTESTED||0}</b><span>Untested: no executable experiment or no evidence yet</span></div></div>
+ ${(L.regressions||[]).length?`<p class="bd c-coral" style="display:block;margin:8px 0;padding:8px">Regressions since the previous run: ${L.regressions.map(r=>`${esc(r.id)} ${esc(r.from)} → ${esc(r.to)}`).join(', ')}</p>`:`<p class="mut small" style="margin:8px 0">No regressions since the previous run.</p>`}
+ <p class="mut small">Last run ${ago(L.at)} on commit <span class="mono" dir="ltr">${esc((L.sha||'').slice(0,7))}</span>${L.url?` · <a href="${esc(L.url)}" target="_blank" rel="noopener">evidence and logs</a>`:''} · ${H.length} runs in the history</p>
+ <div class="chips" style="margin:8px 0">${btn('all','All')}${btn('VERIFIED','Verified')}${btn('PARTIAL','Partial')}${btn('FAILED','Failed')}${btn('UNTESTED','Untested')}</div>
+ <div style="overflow-x:auto"><table class="st"><thead><tr><th>Status</th><th>Capability</th><th>Why</th><th>Independent</th><th>Reliability</th><th>Last verified · history</th></tr></thead><tbody>${rows}</tbody></table></div></div></div>`};
 V.kernel=()=>{
  const K=ui.kern||{},inc=K.incidents||[],B=K.budget||{},M=B.measured,L=B.limits||{},chatlog=ui.chat||[];
  const stc={open:'c-amber',repairing:'c-blue',resolved:'c-emer',escalated:'c-coral'};
@@ -1239,6 +1259,7 @@ DRAW.kg=s=>{
 document.addEventListener('click',e=>{
  const t=e.target;
  if(t.closest('#ch-go')){chatSend();return}
+ const pf=t.closest('[data-pf]');if(pf){ui.proofF=pf.dataset.pf;render();return}
  const cc=t.closest('[data-chconf]');if(cc){chatConfirm(+cc.dataset.chconf);return}
  const v=t.closest('[data-v]');if(v){location.hash=v.dataset.v;if(cur===v.dataset.v)go(cur);return}
  if(t.closest('#morebtn')){$('sheet').classList.toggle('open');return}

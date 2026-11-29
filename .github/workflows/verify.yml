@@ -1,0 +1,61 @@
+name: Capability verification
+# Capability Verification Framework (docs/VERIFICATION.md): grades every capability in verification/capabilities.json
+# from raw evidence (run records, logs, the engine's measurements) and live adversarial probes, with fixed rules and no
+# model. Runs daily and after every autonomy test, backup and compute-lab run, so every change to the system is
+# evaluated against the framework and regressions show up on the dashboard. It runs as its own "verifier" identity:
+# it can read evidence and record a grade, nothing else, and nothing it grades can write a grade.
+on:
+  schedule: [{ cron: '41 5 * * *' }]
+  workflow_run:
+    workflows: ['Autonomy test', 'Daily encrypted backup and restoration test', 'Compute lab (real experiments on real data)']
+    types: [completed]
+  workflow_dispatch: {}
+permissions: { contents: read, actions: read, issues: write, pull-requests: read }
+concurrency: { group: verify, cancel-in-progress: false }
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci && npx tsc -p .
+      - name: Collect evidence, probe, grade, record
+        env:
+          ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_NEW || secrets.CLOUDFLARE_API_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          R: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          # Tokens of the other identities, only to prove they are refused where they must be (never used to write).
+          tok() { printf '%s' "$1" | openssl dgst -sha256 -hmac "$ADMIN_TOKEN" -hex | sed 's/^.*= //'; }
+          PROBE_CI_TOKEN=$(tok ci-runner); PROBE_KERNEL_TOKEN=$(tok kernel-runner)
+          echo "::add-mask::$PROBE_CI_TOKEN"; echo "::add-mask::$PROBE_KERNEL_TOKEN"; export PROBE_CI_TOKEN PROBE_KERNEL_TOKEN
+          . scripts/machine-auth.sh verifier
+          set +e
+          node scripts/verify/collect.mjs | tee verify.log; s=${PIPESTATUS[0]}
+          bash scripts/machine-auth.sh cleanup
+          cat verification-report.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null
+          exit $s
+      - name: Open an issue on a regression
+        if: always()
+        env: { GH_TOKEN: '${{ github.token }}', R: '${{ github.repository }}' }
+        run: |
+          [ -f verification-report.json ] || exit 0
+          n=$(jq '.regressions | length' verification-report.json); [ "$n" -gt 0 ] || exit 0
+          body=$(jq -r '"Capabilities that were VERIFIED and no longer are:\n\n" + (.regressions | map("- **" + .id + "**: " + .from + " → " + .to + " (" + .why + ")") | join("\n")) + "\n\nRun: " + .url' verification-report.json)
+          gh issue create -R "$R" --title "Capability regression $(date -u +%F): $n capability(ies)" --label capability-regression --body "$body" 2>/dev/null \
+            || gh issue create -R "$R" --title "Capability regression $(date -u +%F): $n capability(ies)" --body "$body"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: verification
+          path: |
+            verification-*.json
+            verification-report.md
+          retention-days: 90
+          if-no-files-found: ignore

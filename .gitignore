@@ -6,3 +6,5 @@ demo-state.json
 .dev.vars
 runs/
 __pycache__/
+verification-report.*
+verification-evidence.json

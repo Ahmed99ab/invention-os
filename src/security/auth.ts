@@ -15,7 +15,7 @@ import type { Store } from '../store/store.js';
 import { now, uid } from '../util.js';
 
 export interface SecurityEnv { ADMIN_TOKEN: string; ACCESS_TEAM_DOMAIN?: string; ACCESS_AUD?: string; OWNER_EMAIL?: string }
-export type MachineScope = 'runner' | 'ci' | 'kernel';
+export type MachineScope = 'runner' | 'ci' | 'kernel' | 'verifier';
 export type Who = { kind: 'owner'; sessionId: string } | { kind: 'machine'; scope: MachineScope };
 
 const SESSION_COOKIE = '__Host-ie_sid';
@@ -69,7 +69,7 @@ export async function verifyPassword(pw: string, stored: string) {
 /** Machine tokens: HMAC-SHA256(ADMIN_TOKEN, label). Derivable by the owner's CI, useless outside their scope. */
 export async function scopedToken(admin: string, scope: MachineScope) {
   const key = await crypto.subtle.importKey('raw', enc.encode(admin), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  return hex(await crypto.subtle.sign('HMAC', key, enc.encode(scope === 'runner' ? 'evolution-runner' : scope === 'kernel' ? 'kernel-runner' : 'ci-runner')));
+  return hex(await crypto.subtle.sign('HMAC', key, enc.encode(scope === 'runner' ? 'evolution-runner' : scope === 'kernel' ? 'kernel-runner' : scope === 'verifier' ? 'verification-runner' : 'ci-runner')));
 }
 
 /** What each machine scope may call. Everything else, including all security and policy routes, is owner-only. */
@@ -90,6 +90,12 @@ export const MACHINE_ROUTES: Record<MachineScope, { get: RegExp[]; post: RegExp[
   kernel: {
     get: [/^\/api\/(state|ticker|evolution|outputs|failures|compute\/queue|kernel\/(incidents|budget|context|autonomy-test|models|missions))$/],
     post: [/^\/api\/kernel\/(incidents|requeue|drill|patch|budget|weaknesses|autonomy-test|models)$/, /^\/api\/evolution\/(radar|proposals)$/, /^\/api\/tick$/],
+  },
+  // Capability Verification Framework grader: reads raw evidence and records the graded result, nothing else. It is a
+  // separate identity so that no part of the system it grades (kernel, research runners, CI) can write its own grade.
+  verifier: {
+    get: [/^\/api\/(state|verification|verification\/evidence|kernel\/autonomy-test)$/],
+    post: [/^\/api\/verification$/],
   },
 };
 export function machineAllowed(scope: MachineScope, method: string, path: string) {
@@ -184,7 +190,7 @@ export class Security {
     }
     const bearer = req.headers.get('authorization')?.replace(/^Bearer /, '') ?? '';
     if (bearer.length === 64) {
-      for (const scope of ['runner', 'ci', 'kernel'] as const) if (safeEq(bearer, await scopedToken(this.env.ADMIN_TOKEN, scope))) return { kind: 'machine', scope };
+      for (const scope of ['runner', 'ci', 'kernel', 'verifier'] as const) if (safeEq(bearer, await scopedToken(this.env.ADMIN_TOKEN, scope))) return { kind: 'machine', scope };
     }
     return null;
   }

@@ -1,0 +1,72 @@
+// Capability Verification Framework: raw evidence from the engine's own records.
+// Everything here is plain SQL over stored measurements (runs, experiments, costs, claims). No model is asked and no
+// agent's self-description is read: a capability is graded from what was recorded happening, never from what the
+// system says about itself. The grader (scripts/verify/grade.mjs) runs outside the engine, from main.
+// This file is protected (src/kernel/constitution.ts): the Evolution Kernel cannot change how it is graded.
+import type { Store } from '../store/store.js';
+
+const HISTORY_MAX = 120;
+
+export async function verificationEvidence(store: Store) {
+  const q = (sql: string, p: unknown[] = []) => store.db.all<any>(sql, p);
+  const prereg = (s: string) => { try { return JSON.parse(s); } catch { return null; } };
+  const compute = (await q(`SELECT e.id, e.mission_id, e.status, e.metric, e.success_threshold, e.metric_value, e.created_at, e.updated_at,
+      (SELECT COUNT(*) FROM compute_runs r WHERE r.experiment_id=e.id AND r.split='dev') dev_runs,
+      (SELECT COUNT(*) FROM compute_runs r WHERE r.experiment_id=e.id AND r.split='test' AND r.status='ok') test_runs,
+      (SELECT MIN(created_at) FROM compute_runs r WHERE r.experiment_id=e.id AND r.split='test') test_at,
+      (SELECT run_url FROM compute_runs r WHERE r.experiment_id=e.id AND r.split='test' ORDER BY created_at DESC LIMIT 1) test_url,
+      (SELECT data_sha256 FROM compute_runs r WHERE r.experiment_id=e.id AND r.split='test' ORDER BY created_at DESC LIMIT 1) test_data
+    FROM experiments e WHERE e.kind='compute' ORDER BY e.created_at`)).map(e => {
+    const pr = prereg(e.success_threshold);
+    return { id: e.id, mission_id: e.mission_id, status: e.status, benchmark: pr?.benchmark ?? null, metric: e.metric,
+      registered_at: pr?.registered_at ?? null, split: pr?.split ?? null, rule: pr?.rule ?? null, value: e.metric_value,
+      dev_runs: e.dev_runs, test_runs: e.test_runs, test_at: e.test_at, test_url: e.test_url, test_data_sha256: e.test_data, updated_at: e.updated_at };
+  });
+  return {
+    generated_at: new Date().toISOString(),
+    missions: await q(`SELECT id, title, status, cycle, created_at FROM missions`),
+    cycles: await q(`SELECT mission_id, cycle, created_at, progress FROM history ORDER BY created_at`),
+    claims: await q(`SELECT mission_id, status, COUNT(*) n, SUM(CASE WHEN quote IS NOT NULL AND quote<>'' THEN 1 ELSE 0 END) quoted,
+      SUM(CASE WHEN verify_url IS NOT NULL AND verify_url<>'' THEN 1 ELSE 0 END) with_url FROM claims GROUP BY mission_id, status`),
+    hypotheses: await q(`SELECT mission_id, status, COUNT(*) n FROM hypotheses GROUP BY mission_id, status`),
+    compute,
+    costs: {
+      total: (await q(`SELECT COUNT(*) calls, COALESCE(SUM(usd),0) usd FROM costs`))[0],
+      paid_calls: (await q(`SELECT COUNT(*) n FROM costs WHERE usd > 0`))[0].n,
+      by_provider: await q(`SELECT provider, COUNT(*) calls, COALESCE(SUM(usd),0) usd FROM costs GROUP BY provider`),
+    },
+    evolution: await q(`SELECT kind, status, change_kind, COUNT(*) n FROM evolution_items WHERE kind<>'radar' GROUP BY kind, status, change_kind`),
+    method_changes: await q(`SELECT status, COUNT(*) n FROM method_changes GROUP BY status`).catch(() => []),
+    incidents: await q(`SELECT category, status, COUNT(*) n FROM kernel_incidents GROUP BY category, status`).catch(() => []),
+    autonomy: {
+      results: JSON.parse((await store.getSystem('autonomy:results')) ?? '{}'),
+      certified: JSON.parse((await store.getSystem('autonomy:certified')) ?? 'null'),
+      history: JSON.parse((await store.getSystem('autonomy:history')) ?? '[]'),
+    },
+    heartbeat: JSON.parse((await store.getSystem('heartbeat:last')) ?? 'null'),
+    ci_budget: JSON.parse((await store.getSystem('kernel:budget')) ?? 'null'),
+    // Dispatches the engine itself made: used to tell the system's own runs from runs a person started.
+    dispatches: await q(`SELECT actor, action, target, created_at FROM audit WHERE actor IN ('heartbeat','kernel') AND (action LIKE '%dispatched%' OR action LIKE 'workflow %') ORDER BY created_at DESC LIMIT 1000`),
+  };
+}
+
+/** Stores a graded report from the verification workflow and appends a compact entry to the history. */
+export async function recordVerification(store: Store, report: any) {
+  if (!report || !Array.isArray(report.capabilities)) return { ok: false, reason: 'no capabilities' };
+  const prev = JSON.parse((await store.getSystem('verification:history')) ?? '[]') as any[];
+  const entry = { at: new Date().toISOString(), sha: String(report.sha ?? '').slice(0, 40), url: report.url ?? null,
+    statuses: Object.fromEntries(report.capabilities.map((c: any) => [c.id, c.status])),
+    passes: Object.fromEntries(report.capabilities.map((c: any) => [c.id, c.passed_now === true])) };
+  const history = [...prev, entry].slice(-HISTORY_MAX);
+  await store.setSystem('verification:latest', JSON.stringify(report).slice(0, 400_000));
+  await store.setSystem('verification:history', JSON.stringify(history));
+  await store.insert('audit', { id: `aud_${crypto.randomUUID()}`, actor: 'verification', action: 'capability verification recorded', target: report.sha ?? null, detail: { counts: report.counts ?? null, regressions: report.regressions ?? [] }, created_at: new Date().toISOString() });
+  return { ok: true, entries: history.length };
+}
+
+export async function verificationState(store: Store) {
+  return {
+    latest: JSON.parse((await store.getSystem('verification:latest')) ?? 'null'),
+    history: JSON.parse((await store.getSystem('verification:history')) ?? '[]'),
+  };
+}
