@@ -31,7 +31,13 @@ async function gh(path: string, init: RequestInit = {}): Promise<any> {
 const engineHeaders = () => ({ authorization: `Bearer ${ET}`, 'content-type': 'application/json', 'user-agent': 'invention-os-kernel',
   ...(process.env.CF_ACCESS_CLIENT_ID ? { 'CF-Access-Client-Id': process.env.CF_ACCESS_CLIENT_ID, 'CF-Access-Client-Secret': process.env.CF_ACCESS_CLIENT_SECRET ?? '' } : {}) });
 async function engine(path: string, body?: unknown): Promise<any> {
-  const r = await fetch(`${ENGINE}${path}`, body === undefined ? { headers: engineHeaders() } : { method: 'POST', headers: engineHeaders(), body: JSON.stringify(body) });
+  // A 5xx is retried twice (10 s, 20 s): a backup's D1 export makes the database unavailable for about 20 seconds.
+  let r!: Response;
+  for (let i = 0; i < 3; i++) {
+    if (i) await new Promise((res) => setTimeout(res, 10_000 * i));
+    r = await fetch(`${ENGINE}${path}`, body === undefined ? { headers: engineHeaders() } : { method: 'POST', headers: engineHeaders(), body: JSON.stringify(body) });
+    if (r.status < 500) break;
+  }
   const j: any = await r.json().catch(() => ({ error: `non-JSON reply ${r.status}` }));
   if (!r.ok || j?.error) throw new Error(`engine ${path}: ${r.status} ${JSON.stringify(j).slice(0, 300)}`);
   return j;

@@ -111,9 +111,11 @@ jobs:
           . scripts/cf-env.sh
           name="invention-engine-restore-$GITHUB_RUN_ID"
           grep -v -E '_cf_|sqlite_sequence|d1_migrations' /tmp/r/db.sql > /tmp/r/restore.sql
+          # D1 refuses any statement over 100 KB; rows that large are split into chunked UPDATEs (identical data)
+          node --no-warnings scripts/d1-chunk.mjs /tmp/r/restore.sql /tmp/r/restore-d1.sql | tee -a restore-report.md
           npx --yes wrangler@3.99.0 d1 create "$name" >/dev/null
           trap 'npx --yes wrangler@3.99.0 d1 delete "$name" -y >/dev/null 2>&1 && echo "temporary database $name deleted"' EXIT
-          npx --yes wrangler@3.99.0 d1 execute "$name" --remote --file /tmp/r/restore.sql -y >/dev/null
+          npx --yes wrangler@3.99.0 d1 execute "$name" --remote --file /tmp/r/restore-d1.sql -y >/dev/null
           got=$(npx --yes wrangler@3.99.0 d1 execute "$name" --remote --json --command "SELECT (SELECT COUNT(*) FROM missions) m, (SELECT COUNT(*) FROM claims) c, (SELECT COUNT(*) FROM experiments) e, (SELECT COUNT(*) FROM compute_runs) r" | jq -c '.[0].results[0]')
           want=$(node --no-warnings -e "const {DatabaseSync}=require('node:sqlite');const d=new DatabaseSync(':memory:');d.exec(require('fs').readFileSync('/tmp/r/restore.sql','utf8'));console.log(JSON.stringify(d.prepare('SELECT (SELECT COUNT(*) FROM missions) m, (SELECT COUNT(*) FROM claims) c, (SELECT COUNT(*) FROM experiments) e, (SELECT COUNT(*) FROM compute_runs) r').get()))")
           echo "Cloudflare restore: $got (backup: $want)" | tee -a restore-report.md

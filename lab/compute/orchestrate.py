@@ -24,11 +24,16 @@ def api(method, path, body=None):
     h = {"authorization": f"Bearer {TOKEN}", "content-type": "application/json", "user-agent": "invention-os-compute-lab/1.0"}  # Cloudflare refuses the default Python agent (error 1010)
     if os.environ.get("CF_ACCESS_CLIENT_ID"):
         h["CF-Access-Client-Id"] = os.environ["CF_ACCESS_CLIENT_ID"]; h["CF-Access-Client-Secret"] = os.environ["CF_ACCESS_CLIENT_SECRET"]
-    req = urllib.request.Request(ENGINE + path, method=method, headers=h, data=json.dumps(body).encode() if body is not None else None)
-    try:
-        with urllib.request.urlopen(req, timeout=300) as r: return json.loads(r.read())
-    except urllib.error.HTTPError as e:
-        return {"error": e.read().decode()[:500], "status": e.code}
+    # A 5xx is retried twice (10 s, 20 s): a backup's D1 export makes the database unavailable for about 20 seconds.
+    for i in range(3):
+        if i: time.sleep(10 * i)
+        req = urllib.request.Request(ENGINE + path, method=method, headers=h, data=json.dumps(body).encode() if body is not None else None)
+        try:
+            with urllib.request.urlopen(req, timeout=300) as r: return json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            err = {"error": e.read().decode()[:500], "status": e.code}
+            if e.code < 500: return err
+    return err
 
 def log(*a):
     print(*a, flush=True)

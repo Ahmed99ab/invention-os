@@ -151,6 +151,10 @@ const external = allRuns.filter((r) => String(r.id) !== process.env.GITHUB_RUN_I
 });
 const held = Object.entries(w.steps ?? {}).filter(([, s]) => s.held_since).map(([k, s]) => `${k} (held from ${s.held_since}, released ${s.dispatched_at ?? 'not yet'})`);
 
+// A failed inject job is a fault of the test harness: the tests that depend on its faults could not be attempted,
+// so they are classed harness (not a capability failure of the system) with the inject job as the root cause.
+const injFailed = runsSince('autonomy-test.yml', S).find((r) => r.status === 'completed' && r.conclusion !== 'success' && String(r.id) !== process.env.GITHUB_RUN_ID);
+if (injFailed && !inject) for (const r of results) if (!r.pass && [1, 2, 3, 5].includes(r.n)) { r.class = 'harness'; r.evidence = `Not attempted: the inject job failed (${injFailed.html_url}), so the faults this test needs were never created. ${r.evidence}`; }
 const passed = results.filter((r) => r.pass).length;
 const assisted = mainCommits.length > 0 || external.length > 0;
 const scope = sel.size === 7 && pace === 'standard' ? 'endurance, all seven tests' : `${sel.size === 7 ? 'all seven tests' : `targeted: tests ${[...sel].join(', ')}`}, ${pace} pace`;

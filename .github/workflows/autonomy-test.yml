@@ -107,8 +107,14 @@ jobs:
           if has 1; then
             # 1. transient CI failure (a workflow made for this; fails once with ECONNRESET) and a failed engine event
             gh api -X POST "repos/$R/actions/workflows/drill-target.yml/dispatches" -f ref=main
-            curl -fsS -X POST "$ENGINE_URL/api/kernel/drill" -H "authorization: Bearer $ENGINE_TOKEN" -H "content-type: application/json" \
-              -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" -d '{"kind":"failed_event"}' > event.json
+            # retried with backoff; on failure the engine's own error is printed (2026-11-29 00:26: a bare HTTP 500)
+            for i in 1 2 3 4; do
+              code=$(curl -sS -o event.json -w '%{http_code}' -X POST "$ENGINE_URL/api/kernel/drill" -H "authorization: Bearer $ENGINE_TOKEN" -H "content-type: application/json" \
+                -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" -d '{"kind":"failed_event"}' || echo 000)
+              [ "$code" = 200 ] && break
+              echo "drill event attempt $i: HTTP $code $(head -c 400 event.json 2>/dev/null)"; sleep $((i*10))
+            done
+            [ "$code" = 200 ] || { echo "::error::engine refused the drill event: HTTP $code $(head -c 400 event.json)"; exit 1; }
           fi
           if has 2 || has 3; then
             # 2. code regression on a throw-away branch (main and production untouched)
