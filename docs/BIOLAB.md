@@ -107,3 +107,23 @@ best baseline (`src/compute/tools.ts`, `GET /api/compute/tools`). Installing a n
 | CellOracle | not yet confirmed |
 | ESMFold | not feasible (needs about 15 GB RAM); use AlphaFold DB structures |
 | BioModels API | refused the runner (403) |
+
+## Capability acquisition (every lab, not only biology)
+
+When a method needs a tool the lab lacks, the lab acquires it itself (`src/compute/acquire.ts`):
+
+1. **Detect.** A method crashes with `ModuleNotFoundError`, or the Engineer names an established package in
+   `needs_package`.
+2. **Discover.** The engine reads the package's public PyPI record.
+3. **Vet, by rules in code.** The package must have an open-source licence, a Linux CPU wheel (so installing runs
+   no package code), a wheel under 400 MB, at least 5 releases over at least a year (a guard against look-alike
+   packages), and a current version that is not yanked.
+4. **Integrate.** The runner installs the exact version: wheels only, an empty environment with no secrets, and
+   constraints that keep every installed version as it is. It then imports the package inside the sandbox and
+   reports what was added.
+5. **Register.** A working package joins the tool registry as `acquired`, is installed on every later run, and is
+   offered to the Engineer. It counts as useful only when a method that imports it passes a held-out test above
+   every baseline.
+
+Refused and failed attempts are kept with their reasons (`GET /api/compute/acquisitions`). Moving a package into
+`lab/compute/requirements.txt` permanently is still an owner merge.

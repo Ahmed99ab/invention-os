@@ -28,6 +28,8 @@ export async function registerTools(store: Store, list: unknown, available: Reco
       checked_at: imp && t.id in available ? now() : old.get(t.id)?.checked_at, uses: old.get(t.id)?.uses ?? [],
     };
   });
+  // Tools the lab acquired by itself (src/compute/acquire.ts) are not in the repository's list; they stay.
+  for (const t of old.values()) if (t.field === 'acquired' && !out.some(o => o.id === t.id)) out.push(t);
   await store.setSystem(KEY, JSON.stringify(out));
   return { registered: out.length, available: Object.values(available).filter(Boolean).length };
 }

@@ -117,6 +117,39 @@ def tool_registry():
         avail[t["id"]] = subprocess.run(cmd, capture_output=True, text=True).returncode == 0
     return reg, avail
 
+def sandbox_import(mod):
+    cmd = ["sudo", "unshare", "--net", "--", "sudo", "-u", "sbx", "env", "-i", f"PATH={os.path.dirname(PY)}:/usr/bin:/bin", "HOME=/tmp", "HF_HUB_OFFLINE=1",
+           "timeout", "120", PY, "-c", f"import {mod}"]
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    return p.returncode == 0, (p.stderr or "").strip().splitlines()[-1:] or [""]
+
+def acquire_tools():
+    """Capability acquisition (src/compute/acquire.ts): installs the engine's vetted packages at exact versions, wheels
+    only (no package code runs at install), with an empty environment (no secrets), constrained to the versions
+    already installed (nothing else changes), then imports each inside the sandbox and reports the result."""
+    plan = api("POST", "/api/compute/acquisitions/plan", {})
+    if not isinstance(plan, dict) or plan.get("error"): log("acquisition plan unavailable:", plan); return
+    log("capability acquisition:", json.dumps(plan)[:1500])
+    pip = [os.path.join(os.path.dirname(PY), "pip")]
+    clean = ["env", "-i", f"PATH={os.path.dirname(PY)}:/usr/bin:/bin", "HOME=/tmp", "PIP_NO_INPUT=1", "PIP_DISABLE_PIP_VERSION_CHECK=1"]
+    for a in plan.get("install", []):
+        pkg, ver, mod = a["package"], a["version"], a["module"]
+        if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,60}", pkg) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+!-]{0,40}", ver) or not re.fullmatch(r"[A-Za-z_]\w{0,60}", mod):
+            log(f"  refused malformed plan entry {a}"); continue
+        before = set(subprocess.run(clean + pip + ["freeze"], capture_output=True, text=True).stdout.split())
+        cons = os.path.join(EVID, "constraints.txt"); open(cons, "w").write("\n".join(sorted(x for x in before if "==" in x)))
+        t0 = time.time()
+        p = subprocess.run(clean + pip + ["install", "-q", "--only-binary=:all:", "--no-cache-dir", "-c", cons, f"{pkg}=={ver}"], capture_output=True, text=True, timeout=900)
+        after = set(subprocess.run(clean + pip + ["freeze"], capture_output=True, text=True).stdout.split())
+        added = sorted(after - before)
+        subprocess.run(["sudo", "chmod", "-R", "a+rX", os.path.dirname(os.path.dirname(PY))])
+        ok_imp, err = sandbox_import(mod) if p.returncode == 0 else (False, [p.stderr.strip()[-400:]])
+        log(f"  {pkg}=={ver}: install {'ok' if p.returncode == 0 else 'FAILED'} in {round(time.time() - t0)}s, added {added[:12]}, sandbox import {'ok' if ok_imp else 'FAILED ' + err[0][:200]}")
+        open(os.path.join(EVID, f"acquire-{pkg}.txt"), "w").write(f"{pkg}=={ver}\nexit {p.returncode}\nadded {added}\n{p.stdout[-4000:]}\n{p.stderr[-4000:]}")
+        if a.get("trial"):
+            api("POST", f"/api/compute/acquisitions/{a['id']}/trial", {"ok": p.returncode == 0, "import_ok": ok_imp, "installed": added,
+                "error": None if ok_imp else (err[0] if p.returncode == 0 else p.stderr.strip()[-400:]), "run_url": RUN_URL})
+
 def env_info():
     v = subprocess.run([PY, "-c", "import sys,numpy;import importlib.metadata as m\nprint(sys.version.split()[0],numpy.__version__,*(m.version(p) if p in {d.metadata['Name'].lower() for d in m.distributions()} else '-' for p in ('torch','transformers')))"], capture_output=True, text=True).stdout.split()
     return {"python": v[0] if v else None, "numpy": v[1] if len(v) > 1 else None, "torch": v[2] if len(v) > 2 else None, "transformers": v[3] if len(v) > 3 else None,
@@ -184,6 +217,7 @@ def run_job(job):
 def main():
     global ENV
     os.makedirs(EVID, exist_ok=True)
+    acquire_tools()
     tools, avail = tool_registry()
     log("tools importable in the sandbox:", json.dumps(avail))
     reg = api("POST", "/api/compute/benchmarks", {"benchmarks": manifests(), "tools": tools, "tools_available": avail})
