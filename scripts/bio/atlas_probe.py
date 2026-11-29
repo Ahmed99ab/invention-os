@@ -32,6 +32,10 @@ for d in human[:1]:
             t = obs.groupby([grp, "disease"], observed=True).size().reset_index(name="cells")
             t = t[t.cells > 0]; print(f"\n{grp} x disease ({t[grp].nunique()} groups):\n", t.groupby("disease", observed=True).agg(groups=(grp, "nunique"), cells=("cells", "sum")).to_string())
             print(t.head(60).to_string())
+    t = obs.groupby(["Author", "disease", "Condition", "Sample location"], observed=True).agg(donors=("donor_id", "nunique"), cells=("donor_id", "size")).reset_index()
+    print("\nAuthor x disease x condition x location:\n", t[t.cells > 0].to_string())
+    print("\nCondition (other):", obs["Condition (other)"].value_counts().head(20).to_dict())
+    print("\nX sample", A.X[:3, :8] if not hasattr(A.X, "toarray") else A.X[:3].toarray()[:, :8]); print("var head", A.var.head(3).to_string())
     extra = [c for c in obs.columns if obs[c].dtype.name == "category" and obs[c].nunique() < 40 and c not in ("disease",)]
     for c in extra[:12]: print(f"\n{c}:", obs[c].value_counts().head(12).to_dict())
     print("var columns", list(A.var.columns)[:10], "X", type(A.X), "raw", A.raw is not None)
