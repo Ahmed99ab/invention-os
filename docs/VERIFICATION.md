@@ -30,3 +30,5 @@ A run counts as the system's own only if it was a cron run, a dispatch the engin
 - Only the owner changes the inventory, the lock, the grader and the evidence code. All are protected paths (`src/kernel/constitution.ts`), so the Evolution Kernel cannot change how it is graded.
 - To add or change a criterion: edit `capabilities.json`, regenerate the lock, and say why in the commit. The change is visible in git history, and the history of every capability restarts from its new criterion.
 - Every future improvement is evaluated by this framework. The measured-gain gate (an approved later phase) will require no regressions here.
+
+<!-- control window 2026-11-29T04:02:48Z: deliberate commit during an autonomy window; the grader must mark the window assisted -->
