@@ -1,6 +1,6 @@
 // Cloudflare Worker: private dashboard + JSON API (fetch) and the scheduler (cron).
 import { Engine } from '../engine/engine.js';
-import { globalBudget } from '../engine/supervisor.js';
+import { BudgetExceeded, globalBudget } from '../engine/supervisor.js';
 import { loadSeed, type MissionSeed } from '../engine/seed.js';
 import { Supervisor } from '../engine/supervisor.js';
 import { d1Adapter } from '../store/sql.js';
@@ -36,7 +36,7 @@ async function engineFor(env: Env, missionAllowlist: string[] = []) {
   sup.shortWaitMs = 65_000;   // wait out a per-minute free-tier limit rather than park a stage
   const tools = cachedTools(webTools({ allowlist: missionAllowlist, githubToken: env.GITHUB_TOKEN, patentsViewKey: env.PATENTSVIEW_API_KEY }), store);
   const notifier = notifierFor(env);
-  return { store, engine: new Engine(store, sup, tools, { log: m => console.log(m), notifier }), evolution: new Evolution(store, async msg => { await notifier.notify(msg); }) };
+  return { store, engine: new Engine(store, sup, tools, { log: m => console.log(m), notifier, rollCycleOnCap: true }), evolution: new Evolution(store, async msg => { await notifier.notify(msg); }) };
 }
 
 async function routes(env: Env, store: Store) {
@@ -512,7 +512,13 @@ export default {
       const ms = body.mission ? [await store.mission(String(body.mission))].filter(Boolean) : (await store.missions()).filter((x: any) => x.status === 'active');
       const out = [];
       for (const mi of ms as any[]) {
-        try { out.push({ mission: mi.id, ...(await planCompute(engine, mi, Math.min(3, Number(body.limit) || 2))) }); }
+        const lim = Math.min(3, Number(body.limit) || 2);
+        try {
+          let r;
+          try { r = await planCompute(engine, mi, lim); }
+          catch (e) { if (!(engine.opts.rollCycleOnCap && e instanceof BudgetExceeded && /^cycle call cap/.test(e.message) && await engine.rollCycle(mi, e.message))) throw e; r = await planCompute(engine, mi, lim); }
+          out.push({ mission: mi.id, ...r });
+        }
         catch (e) { out.push({ mission: mi.id, error: `${(e as Error).name}: ${(e as Error).message}`.slice(0, 500) }); await store.decide(mi.id, mi.cycle, 'compute_lab', 'planning failed', (e as Error).message); }
       }
       return json(out);

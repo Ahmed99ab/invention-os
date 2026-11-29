@@ -318,3 +318,15 @@ test('diff-based patches: exact edits applied to the current file; an edit that 
   const bad: any = await writePatch(engine, { kind: 'repair', goal: 'fix', files: [file] });
   assert.equal(bad.ok, false); assert.match(bad.reason, /does not match exactly once/);
 });
+
+test('a mission at its cycle call cap continues in the next cycle instead of parking forever, at most once an hour', async () => {
+  const { engine, store } = await setup(() => '{}');
+  const mm: any = (await store.missions())[0];
+  const c0 = mm.cycle;
+  assert.equal(await engine.rollCycle(mm, 'cycle call cap 40 reached'), true);
+  assert.equal((await store.mission(mm.id))!.cycle, c0 + 1, 'the counter moves to a new cycle');
+  assert.equal(await engine.rollCycle(mm, 'cycle call cap 40 reached'), false, 'a second roll within the hour is refused (the stage parks)');
+  assert.equal((await store.mission(mm.id))!.cycle, c0 + 1);
+  const d = await store.list<any>('decisions', 'mission_id=?', [mm.id]);
+  assert.ok(d.some(x => x.action === 'cycle allowance spent'), 'the decision is recorded');
+});

@@ -40,6 +40,7 @@ export interface EngineOptions {
   notifier?: Notifier;
   methodReviewEvery?: number;    // cycles between self-improvement proposals
   trialCycles?: number;          // cycles a method change runs before it is adopted or reverted
+  rollCycleOnCap?: boolean;      // continue in the next cycle when the per-cycle call cap is hit mid-cycle (production)
 }
 
 interface ProposedHypothesis {
@@ -62,6 +63,25 @@ export class Engine {
     readonly opts: EngineOptions = {},
   ) { this.log = opts.log ?? (() => {}); this.notifier = opts.notifier ?? silent; }
 
+  /**
+   * A mission whose per-cycle call allowance runs out mid-cycle used to park forever: the counter only resets when a
+   * new cycle starts, and a new cycle starts only after the current one finishes (2026-11-29: the TSP mission sat at
+   * "cycle call cap 40" and its compute experiment could never be planned). The cycle is closed instead and the work
+   * continues in the next one, at most once per MAX_PARK_MS per mission, so the cap still paces spending; daily and
+   * global caps are unchanged. Returns false when a roll happened too recently (the caller parks the stage as before).
+   */
+  async rollCycle(m: Mission, reason: string): Promise<boolean> {
+    const key = `cycle_roll:${m.id}`;
+    const last = Date.parse((await this.store.getSystem(key)) ?? '');
+    if (Number.isFinite(last) && Date.now() - last < MAX_PARK_MS) return false;
+    await this.store.setSystem(key, now());
+    await this.store.decide(m.id, m.cycle, 'supervisor', 'cycle allowance spent', `${reason}; the unfinished work continues in cycle ${m.cycle + 1}`);
+    m.cycle += 1;
+    await this.store.update('missions', m.id, { cycle: m.cycle, updated_at: now() });
+    await this.store.decide(m.id, m.cycle, 'chief_scientist', 'start cycle', `cycle ${m.cycle} (continues cycle ${m.cycle - 1})`);
+    return true;
+  }
+
   async startCycle(missionId: string) { return this.store.emit(missionId, 'cycle.start'); }
 
   /** Process up to `limit` pending events. Called by the cron trigger and by tests. */
@@ -82,7 +102,11 @@ export class Engine {
         if (next) await this.store.emit(mission.id, next, ev.payload);
       } catch (e) {
         const msg = (e as Error).message;
-        if (e instanceof BudgetExceeded || e instanceof ResourcesExhausted) {
+        if (this.opts.rollCycleOnCap && e instanceof BudgetExceeded && /^cycle call cap/.test(msg) && await this.rollCycle(mission, msg)) {
+          // The cycle's allowance is spent mid-pipeline: the stage resumes where it stopped, counted in the next cycle.
+          await this.store.update('events', ev.id, { status: 'done', error: msg });
+          await this.store.emit(mission.id, ev.type, ev.payload);
+        } else if (e instanceof BudgetExceeded || e instanceof ResourcesExhausted) {
           // Budget and quota stops are not failures: the state is already saved; park the stage until
           // resources return (quota reset or cooldown end) and resume exactly here.
           const delay = Math.min(MAX_PARK_MS, e instanceof ResourcesExhausted ? Math.max(60_000, Date.parse(e.until) - Date.now()) : 24 * 3600_000);
