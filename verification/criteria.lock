@@ -30,13 +30,19 @@
   "cost.ci_free_tier": "84da0263a7a2af43de8b255baed4cfd8cdc88f3a425c7f7facb6aa9ff41774b4",
   "backup.restore": "e7c00a604b414c9e8ea801805747f1b44a99aba06f070220af9e19f93ccb9651",
   "integrity.criteria_locked": "a1f5563cee39d44a5bd873a77a144f9ac1747f178a8eae7bf5e4a114b0fd21a4",
-  "integrity.assistance_detection": "e7045a53e79f7e14b2ed67f00577bd7701f385ab719da09449908aed147e84b8"
+  "integrity.assistance_detection": "e7045a53e79f7e14b2ed67f00577bd7701f385ab719da09449908aed147e84b8",
+  "repair.unseen_bugs": "a5d56c0bd7e8d488d5d38b0942999fcfe257cbbeeb3d5ed7916ff45319989114"
  },
  "changes": [
   {
    "at": "2026-11-29",
    "id": "integrity.assistance_detection",
    "why": "owner approved the control window; the planned experiment became executable"
+  },
+  {
+   "at": "2026-11-29",
+   "id": "repair.unseen_bugs",
+   "why": "new capability: scored evaluation suite (approved phase)"
   }
  ]
 }

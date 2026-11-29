@@ -171,6 +171,19 @@ const checkers = {
     return { status: bad.length ? S.F : S.V, why: bad.length ? `${bad.length} criterion/criteria changed since locked: ${bad.join(', ')}` : 'every criterion matches its lock', evidence: bad, independent: 'n/a', now_pass: !bad.length, last_attempt: ev.at };
   },
 
+  eval_suite(c, ev) {
+    const runs = (ev.engine?.eval ?? []).filter((r) => !r.invalid);
+    if (!runs.length) return { status: S.U, why: 'the scored suite has not run yet' };
+    const ok = (r) => r.scored >= c.rule.min_tasks && r.score >= c.rule.min_score;
+    const last = runs.slice(-c.rule.reps);
+    const out = { evidence: runs.slice(-5).reverse().map((r) => `${link(r.url, (r.at ?? '').slice(0, 16))}: fixed ${r.fixed}/${r.scored} (95% CI ${(r.ci95 ?? []).join('-')})${r.skipped_resource ? `, ${r.skipped_resource} skipped for free-model limits` : ''}`), reliability: `${runs.filter(ok).length}/${runs.length} runs met the bar`, last_attempt: runs[runs.length - 1].at, independent: 'yes (hidden tasks)', now_pass: ok(runs[runs.length - 1]) };
+    const lr = runs[runs.length - 1];
+    if (lr.scored < c.rule.min_tasks) return { ...out, status: S.P, why: `latest run scored only ${lr.scored} task(s); ${c.rule.min_tasks} needed` };
+    if (!ok(lr)) return { ...out, status: S.F, why: `latest run fixed ${lr.fixed}/${lr.scored}` };
+    if (last.length >= c.rule.reps && last.every(ok)) return { ...out, status: S.V, why: `the last ${c.rule.reps} runs fixed at least ${c.rule.min_score * 100}%` };
+    return { ...out, status: S.P, why: `${last.filter(ok).length} run(s) met the bar; ${c.rule.reps} in a row required` };
+  },
+
   assistance_control(c, ev) {
     const ctl = ev.control_commits ?? [];
     const wins = (ev.autonomy_reports ?? []).filter((r) => r.window_start && ctl.some((k) => k.at >= r.window_start && k.at <= r.created_at));

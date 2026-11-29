@@ -89,3 +89,14 @@ test('verification grader: a control window with a commit to main must be graded
   assert.equal(by(g.grade(inv, lock, { at: 'x', autonomy_reports: win(false), control_commits: ctl }), 'integrity.assistance_detection').status, 'FAILED');
   assert.equal(by(g.grade(inv, lock, { at: 'x', autonomy_reports: win(false), control_commits: [] }), 'integrity.assistance_detection').status, 'UNTESTED');
 });
+
+test('verification grader: the scored suite needs enough tasks and two good runs in a row', async () => {
+  const { g, inv, lock } = await load();
+  const run = (fixed: number, scored: number) => ({ at: 'x', fixed, scored, score: fixed / scored, ci95: [0, 1] });
+  const st = (e: any[]) => by(g.grade(inv, lock, { at: 'x', engine: { eval: e } }), 'repair.unseen_bugs').status;
+  assert.equal(st([]), 'UNTESTED');
+  assert.equal(st([run(6, 6)]), 'PARTIAL');
+  assert.equal(st([run(6, 6), run(4, 6)]), 'VERIFIED');
+  assert.equal(st([run(6, 6), run(2, 6)]), 'FAILED');
+  assert.equal(st([run(3, 3), run(3, 3)]), 'PARTIAL', 'too few tasks is not evidence');
+});

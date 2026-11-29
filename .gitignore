@@ -8,3 +8,4 @@ runs/
 __pycache__/
 verification-report.*
 verification-evidence.json
+eval-report.json

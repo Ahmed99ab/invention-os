@@ -95,7 +95,8 @@ export const MACHINE_ROUTES: Record<MachineScope, { get: RegExp[]; post: RegExp[
   // separate identity so that no part of the system it grades (kernel, research runners, CI) can write its own grade.
   verifier: {
     get: [/^\/api\/(state|verification|verification\/evidence|kernel\/autonomy-test)$/],
-    post: [/^\/api\/verification$/],
+    // ...and runs the scored evaluation suite: the kernel's patch writer on hidden tasks, metered separately.
+    post: [/^\/api\/verification$/, /^\/api\/eval\/(patch|results)$/],
   },
 };
 export function machineAllowed(scope: MachineScope, method: string, path: string) {

@@ -1,0 +1,43 @@
+name: Scored evaluation suite
+# Can the Evolution Kernel fix bugs it has never seen? Fresh hidden tasks every run (scripts/eval/suite.mjs), scored
+# by type-check and the test suite, no model grading. The task seed is derived from ADMIN_TOKEN and the run id inside
+# this job and never stored, so neither the repository nor the kernel can know the tasks in advance.
+# Weekly (Sunday 06:23 UTC) and on demand. Model calls are metered as eval:engineer (own daily cap, free tiers only).
+on:
+  schedule: [{ cron: '23 6 * * 0' }]
+  workflow_dispatch:
+    inputs:
+      tasks: { description: 'Number of tasks (1-12)', required: false, default: '6' }
+permissions: { contents: read }
+concurrency: { group: eval-suite, cancel-in-progress: false }
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci && npx tsc -p .
+      - name: Harness self-test (oracle patches must fix every task; no model calls)
+        run: EVAL_SEED="oracle-${{ github.run_id }}-selftest" EVAL_ORACLE=1 TASKS=3 node scripts/eval/suite.mjs
+      - name: Hidden tasks, kernel fixes, scoring
+        env:
+          ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_NEW || secrets.CLOUDFLARE_API_TOKEN }}
+          TASKS: ${{ inputs.tasks || '6' }}
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          EVAL_SEED=$(printf 'eval-seed:%s:%s' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" | openssl dgst -sha256 -hmac "$ADMIN_TOKEN" -hex | sed 's/^.*= //')
+          echo "::add-mask::$EVAL_SEED"; export EVAL_SEED
+          . scripts/machine-auth.sh verifier
+          set +e
+          node scripts/eval/suite.mjs | tee eval.log; s=${PIPESTATUS[0]}
+          bash scripts/machine-auth.sh cleanup
+          { echo '## Scored evaluation suite'; echo '```'; grep -E '^(FIXED|MISSED|SCORE|[0-9]+ task)' eval.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $s
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: eval-report, path: eval-report.json, retention-days: 90, if-no-files-found: ignore }

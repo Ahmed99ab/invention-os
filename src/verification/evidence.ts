@@ -4,6 +4,8 @@
 // system says about itself. The grader (scripts/verify/grade.mjs) runs outside the engine, from main.
 // This file is protected (src/kernel/constitution.ts): the Evolution Kernel cannot change how it is graded.
 import type { Store } from '../store/store.js';
+import type { Engine } from '../engine/engine.js';
+import { writePatch } from '../kernel/kernel.js';
 
 const HISTORY_MAX = 120;
 
@@ -45,6 +47,7 @@ export async function verificationEvidence(store: Store) {
     },
     heartbeat: JSON.parse((await store.getSystem('heartbeat:last')) ?? 'null'),
     ci_budget: JSON.parse((await store.getSystem('kernel:budget')) ?? 'null'),
+    eval: JSON.parse((await store.getSystem('eval:history')) ?? '[]'),
     // Dispatches the engine itself made: used to tell the system's own runs from runs a person started.
     dispatches: await q(`SELECT actor, action, target, created_at FROM audit WHERE actor IN ('heartbeat','kernel') AND (action LIKE '%dispatched%' OR action LIKE 'workflow %') ORDER BY created_at DESC LIMIT 1000`),
   };
@@ -69,4 +72,30 @@ export async function verificationState(store: Store) {
     latest: JSON.parse((await store.getSystem('verification:latest')) ?? 'null'),
     history: JSON.parse((await store.getSystem('verification:history')) ?? '[]'),
   };
+}
+
+// ---------------------------------------------------------------- scored evaluation suite
+// The suite (scripts/eval/suite.mjs) asks the kernel's real patch writer to fix hidden, freshly generated bugs. Its
+// calls are metered as eval:engineer under their own daily cap, so an evaluation never uses up the kernel's repair
+// allowance, and they go through exactly the same code path as a real repair.
+export const EVAL_CALLS_PER_DAY = 30;
+export async function evalPatch(engine: Engine, body: any) {
+  const st = engine.store;
+  const day = new Date(); day.setUTCHours(0, 0, 0, 0);
+  const used = Number((await st.db.all<{ n: number }>(`SELECT COUNT(*) n FROM costs WHERE role='eval:engineer' AND created_at >= ?`, [day.toISOString()]))[0]?.n ?? 0);
+  if (used >= EVAL_CALLS_PER_DAY) return { ok: false, reason: `evaluation daily model-call limit reached (${EVAL_CALLS_PER_DAY})` };
+  const before = Number((await st.db.all<{ r: number }>(`SELECT COALESCE(MAX(rowid),0) r FROM costs`))[0]?.r ?? 0);
+  try {
+    return await writePatch(engine, { kind: 'repair', goal: String(body.goal ?? ''), diagnosis: String(body.diagnosis ?? ''), evidence: String(body.evidence ?? ''), files: Array.isArray(body.files) ? body.files.slice(0, 4) : [], tree: Array.isArray(body.tree) ? body.tree.slice(0, 400) : [] });
+  } catch (e) { return { ok: false, reason: (e as Error).message.slice(0, 400) }; }
+  finally { await st.db.run(`UPDATE costs SET role='eval:engineer' WHERE rowid > ? AND role LIKE 'kernel:%'`, [before]); }
+}
+
+export async function recordEval(store: Store, report: any) {
+  if (!report || typeof report.suite !== 'string' || !Array.isArray(report.results)) return { ok: false, reason: 'not an evaluation report' };
+  const prev = JSON.parse((await store.getSystem('eval:history')) ?? '[]') as any[];
+  const entry = { at: new Date().toISOString(), sha: String(report.sha ?? '').slice(0, 40), url: report.url ?? null, suite: report.suite, tasks: report.tasks, scored: report.scored, fixed: report.fixed, score: report.score, ci95: report.ci95, invalid: !!report.invalid, skipped_resource: report.skipped_resource ?? 0 };
+  await store.setSystem('eval:history', JSON.stringify([...prev, entry].slice(-HISTORY_MAX)));
+  await store.setSystem('eval:latest', JSON.stringify(report).slice(0, 200_000));
+  return { ok: true, entries: prev.length + 1 };
 }

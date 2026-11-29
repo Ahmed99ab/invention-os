@@ -1,7 +1,7 @@
 // Cloudflare Worker: private dashboard + JSON API (fetch) and the scheduler (cron).
 import { Engine } from '../engine/engine.js';
 import { BudgetExceeded, globalBudget } from '../engine/supervisor.js';
-import { recordVerification, verificationEvidence, verificationState } from '../verification/evidence.js';
+import { evalPatch, recordEval, recordVerification, verificationEvidence, verificationState } from '../verification/evidence.js';
 import { loadSeed, type MissionSeed } from '../engine/seed.js';
 import { Supervisor } from '../engine/supervisor.js';
 import { d1Adapter } from '../store/sql.js';
@@ -267,7 +267,7 @@ export default {
     if (req.method === 'GET' && url.pathname === '/api/kernel/budget') return json({ limits: LIMITS, never: NEVER, measured: JSON.parse((await store.getSystem('kernel:budget')) ?? 'null') });
     if (req.method === 'GET' && url.pathname === '/api/kernel/context') return json(await kernelContext(engine));
     if (req.method === 'GET' && url.pathname === '/api/verification/evidence') return json(await verificationEvidence(store));
-    if (req.method === 'GET' && url.pathname === '/api/verification') return json(await verificationState(store));
+    if (req.method === 'GET' && url.pathname === '/api/verification') return json({ ...(await verificationState(store)), eval: JSON.parse((await store.getSystem('eval:history')) ?? '[]') });
     if (req.method === 'GET' && url.pathname === '/api/compute/benchmarks') return json(Object.values(await benchmarks(store)));
     if (url.pathname === '/api/compute/queue') return json(await computeQueue(engine));
     if (url.pathname === '/api/experiments/ready') {
@@ -283,6 +283,8 @@ export default {
     if (req.method !== 'POST') return json({ error: 'not found' }, 404);
     const body: any = await req.json().catch(() => ({}));
     if (url.pathname === '/api/verification') return json(await recordVerification(store, body));
+    if (url.pathname === '/api/eval/patch') return json(await evalPatch(engine, body));
+    if (url.pathname === '/api/eval/results') return json(await recordEval(store, body));
 
     // ---------------- lab writes
     if (url.pathname === '/api/lab/runs') {
