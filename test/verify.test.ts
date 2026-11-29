@@ -110,3 +110,21 @@ test('verification grader: a measured gain counts only after the owner merged th
   assert.equal(st([gate('a'), gate('b'), gate('c', 'NO_GAIN')], ['a', 'b', 'c']), 'PARTIAL');
   assert.equal(st([gate('a'), gate('b'), gate('c')], ['a', 'b', 'c']), 'VERIFIED');
 });
+
+test('verification grader: biology capabilities count only skin-* experiments, and a tool counts only behind a passed result above the best baseline', async () => {
+  const { g, inv, lock } = await load();
+  const exp = (id: string, bench: string, status = 'failed') => ({ id, benchmark: bench, registered_at: '1', test_at: '2', split: 'test', test_runs: 1, status, value: 0.8, metric: 'auroc', rule: 'r' });
+  const st = (compute: any[], origins: any, id: string, tools: any[] = []) => by(g.grade(inv, lock, { at: 'x', engine: { compute, tools }, origins }), id).status;
+  const cats = [exp('a', 'cat-reid-v1', 'passed'), exp('b', 'cat-reid-v1'), exp('c', 'tsp-euc2d-v1')];
+  assert.equal(st(cats, { a: 'engine', b: 'engine', c: 'engine' }, 'biology.measured_experiments'), 'UNTESTED', 'experiments on other benchmarks are not biology evidence');
+  assert.equal(st(cats, { a: 'engine' }, 'biology.validated_programme'), 'UNTESTED');
+  const bio = [exp('d', 'skin-fibrosis-fib-v1'), exp('e', 'skin-fibrosis-fib-v1', 'passed'), exp('f', 'skin-fibrosis-fib-v1')];
+  assert.equal(st(bio, { d: 'engine', e: 'kernel', f: 'schedule' }, 'biology.measured_experiments'), 'VERIFIED');
+  assert.equal(st(bio, {}, 'biology.measured_experiments'), 'PARTIAL', 'runs of unknown origin are not independent');
+  assert.equal(st(bio, { e: 'engine' }, 'biology.validated_programme'), 'VERIFIED');
+  const use = (tool: string, experiment: string, value: number, best: number, passed = true) => ({ id: tool, uses: [{ experiment, benchmark: 'skin-fibrosis-fib-v1', metric: 'auroc', value, best_baseline: best, better: 'higher', passed, run_url: 'u', at: '2' }] });
+  assert.equal(st([], {}, 'tools.measured_use', [{ id: 'scanpy', uses: [] }]), 'UNTESTED', 'installed is not evidence');
+  assert.equal(st([], { e: 'engine' }, 'tools.measured_use', [use('decoupler', 'e', 0.82, 0.73), use('scanpy', 'e', 0.70, 0.73)]), 'PARTIAL', 'below the best baseline gives no credit');
+  assert.equal(st([], { e: 'engine', d: 'engine' }, 'tools.measured_use', [use('decoupler', 'e', 0.82, 0.73), use('scanpy', 'd', 0.85, 0.73)]), 'VERIFIED');
+  assert.equal(st([], {}, 'tools.measured_use', [use('decoupler', 'e', 0.82, 0.73), use('scanpy', 'd', 0.85, 0.73)]), 'PARTIAL');
+});

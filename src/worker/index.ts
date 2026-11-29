@@ -21,6 +21,7 @@ import { PLATFORMS } from '../lab/platforms.js';
 import { computeFinal, computeIteration, computeQueue, planCompute } from '../compute/compute.js';
 import { outputs } from '../compute/outputs.js';
 import { benchmarks, registerBenchmarks } from '../compute/benchmarks.js';
+import { registerTools, tools } from '../compute/tools.js';
 import { catalog, discoverModels, benchmarkOne } from '../kernel/models.js';
 import { mayReceive } from '../security/ai-policy.js';
 import { heartbeat, autonomyWindow, scheduleAutonomy, closeAutonomy, alarmMinutes, recordAutonomyResults, recordAutonomyNotice } from './heartbeat.js';
@@ -270,6 +271,7 @@ export default {
     if (req.method === 'GET' && url.pathname === '/api/verification/evidence') return json(await verificationEvidence(store));
     if (req.method === 'GET' && url.pathname === '/api/verification') return json({ ...(await verificationState(store)), eval: JSON.parse((await store.getSystem('eval:history')) ?? '[]'), gate: JSON.parse((await store.getSystem('gate:history')) ?? '[]') });
     if (req.method === 'GET' && url.pathname === '/api/compute/benchmarks') return json(Object.values(await benchmarks(store)));
+    if (req.method === 'GET' && url.pathname === '/api/compute/tools') return json(await tools(store));
     if (url.pathname === '/api/compute/queue') return json(await computeQueue(engine));
     if (url.pathname === '/api/experiments/ready') {
       // Approved prototype experiments with their code, for the sandbox runner.
@@ -514,7 +516,10 @@ export default {
       return json({ error: 'not found' }, 404);
     }
     if (url.pathname === '/api/compute/benchmarks') {
-      try { return json(await registerBenchmarks(store, (body as any).benchmarks)); }
+      try {
+        const reg = await registerBenchmarks(store, (body as any).benchmarks);
+        return json((body as any).tools ? { ...reg, tools: await registerTools(store, (body as any).tools, (body as any).tools_available ?? {}) } : reg);
+      }
       catch (e) { return json({ error: `${(e as Error).name}: ${(e as Error).message}`.slice(0, 500) }, 500); }
     }
     if (url.pathname === '/api/compute/plan') {

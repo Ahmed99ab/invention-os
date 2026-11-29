@@ -14,6 +14,7 @@ import { backprop } from '../engine/search.js';
 import type { Experiment, Hypothesis, Mission } from '../types.js';
 import { now, sha256, uid } from '../util.js';
 import { benchmarks, benchmarkFor, better, metricDef, type Benchmark } from './benchmarks.js';
+import { noteToolUse } from './tools.js';
 
 export const MAX_ITERATIONS = 6;
 export const PLATEAU = 3;            // stop after this many working versions without a gain of MIN_GAIN
@@ -217,6 +218,10 @@ export async function computeFinal(engine: Engine, exId: string, p: IterationRep
   const result = `MEASURED on the held-out test split: ${p.metrics.sample ?? 'see evidence'} (${pr.benchmark}, version ${p.iteration}): ${pr.metric} ${fmt(value)}${ci ? ` (95% CI ${fmt(ci[0])} to ${fmt(ci[1])})` : ''}${others.length ? `; ${others.join('; ')}` : ''}${Number.isFinite(p.metrics.chance) ? `; chance ${fmt(Number(p.metrics.chance))}` : ''}. `
     + `Baselines: ${baseVals.map(([k, v]) => `${k} ${fmt(v)}`).join(', ') || 'none'}. Pre-registered: ${pr.rule}. ${passed ? 'Passed.' : !meets ? 'Failed: did not reach the pass mark.' : 'Failed: did not beat every baseline.'}`;
   await engine.store.update('experiments', ex.id, { status: passed ? 'passed' : 'failed', result, metric_value: value, updated_at: now() });
+  // Which registered scientific tools this measured result used, and how it compared with the best baseline.
+  const sign = def.better === 'lower' ? -1 : 1;
+  const bestBase = baseVals.length ? baseVals.map(([, v]) => v).reduce((a, b) => (sign * b > sign * a ? b : a)) : null;
+  const toolsUsed = await noteToolUse(engine.store, stored, { experiment: ex.id, benchmark: pr.benchmark, metric: pr.metric, value, best_baseline: bestBase, better: def.better, passed, run_url: p.run_url ?? null });
   if (h) {
     await engine.store.patchHypothesis(h.id, { status: passed ? 'validated' : 'failed', status_reason: result });
     for (const [id, patch] of backprop(h.id, passed ? 1 : 0, await engine.store.hypotheses(m.id))) await engine.store.patchHypothesis(id, patch);
@@ -226,5 +231,5 @@ export async function computeFinal(engine: Engine, exId: string, p: IterationRep
   await engine.store.addArtifact({ mission_id: m.id, hypothesis_id: ex.hypothesis_id, kind: 'evidence', name: `${ex.id}-evidence.json`, content: JSON.stringify({ preregistered: pr, final: p, development: (await runs(engine, ex.id)).filter(r => r.split === 'dev').map(r => ({ iteration: r.iteration, status: r.status, metrics: r.metrics, seconds: r.seconds, code_sha256: r.code_sha256 })) }, null, 1) });
   await engine.store.decide(m.id, m.cycle, 'compute_lab', passed ? 'experiment passed (measured)' : 'experiment failed (measured)', result.slice(0, 900));
   await engine.store.emit(m.id, 'cycle.start');
-  return { ok: true, passed, measured: true, value };
+  return { ok: true, passed, measured: true, value, tools_used: toolsUsed };
 }

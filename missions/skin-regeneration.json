@@ -1,0 +1,34 @@
+{
+  "project": {
+    "name": "Computational Biology Laboratory",
+    "description": "Permanent computational biology lab inside Invention OS. First research programme: scarless skin healing, adult scarring and fibrosis, dermal regeneration, skin graft alternatives, regenerative biomaterials, fibroblast behaviour and gene regulatory networks (EN1, YAP/TAZ, TGF-beta and others). Real tools on real public datasets; computational results only, never clinical claims.",
+    "objectives": [
+      "Find fibroblast programmes that separate fibrotic from non-fibrotic skin and hold on independent cohorts",
+      "Compare competing mechanistic hypotheses (EN1, YAP/TAZ mechanotransduction, TGF-beta, others) on the same measured benchmark",
+      "Grow the lab's tools and datasets as the Evolution Kernel finds better ones"
+    ],
+    "sharing": "isolated",
+    "repos": []
+  },
+  "mission": {
+    "title": "التئام الجلد دون ندبة · Scarless skin healing and fibrosis (fibroblast programmes)",
+    "problem": "Adult skin heals with fibrotic scars, while early fetal skin heals without scarring. Fibroblast lineages and pathways such as EN1, YAP/TAZ mechanotransduction and TGF-beta are implicated, but which programme best marks fibrotic fibroblasts across different skin fibroses is open. Find and compare mechanistic fibroblast programmes on real single-cell data. Success: a programme, scored per fibroblast from gene expression only, that separates fibroblasts of fibrotic skin from controls on an independent held-out cohort of a different fibrotic disease (systemic sclerosis) with AUROC of at least 0.80, and beats every baseline, including collagen expression alone and a technical negative control. This is computational analysis of existing patient data: associations, not causes, and no clinical validation.",
+    "constraints": [
+      "Budget is 0: free compute and public data only.",
+      "Every result is a computational result on public data: never present it as experimental or clinical validation.",
+      "Reuse existing scientific tools (Scanpy, decoupler, PROGENy, CollecTRI, MSigDB) instead of rebuilding them.",
+      "Prefer mechanisms that can be tested later in the wet lab: name the pathway or regulator and its expected direction."
+    ],
+    "policy": {
+      "forbiddenCapabilities": [],
+      "paidCapabilities": [],
+      "budget": { "usdPerCycle": 0, "usdPerDay": 0, "maxModelCallsPerCycle": 40 },
+      "gatedExperimentKinds": ["live", "prototype"],
+      "fetchAllowlist": ["export.arxiv.org", "arxiv.org", "api.openalex.org", "api.semanticscholar.org", "www.ebi.ac.uk", "europepmc.org", "www.biorxiv.org", "github.com", "api.github.com"],
+      "hypothesesPerCycle": 4,
+      "debateRounds": 1
+    },
+    "domains": ["fibroblast biology", "wound healing and scarring", "mechanotransduction", "TGF-beta signalling", "gene regulatory networks", "regenerative biomaterials"]
+  },
+  "claims": []
+}

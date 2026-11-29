@@ -32,6 +32,8 @@ export async function verificationEvidence(store: Store) {
       SUM(CASE WHEN verify_url IS NOT NULL AND verify_url<>'' THEN 1 ELSE 0 END) with_url FROM claims GROUP BY mission_id, status`),
     hypotheses: await q(`SELECT mission_id, status, COUNT(*) n FROM hypotheses GROUP BY mission_id, status`),
     compute,
+    // Scientific tool registry with the measured uses the engine recorded (src/compute/tools.ts).
+    tools: JSON.parse((await store.getSystem('compute:tools')) ?? '[]').map((t: any) => ({ id: t.id, status: t.status, available_in_sandbox: t.available_in_sandbox ?? null, uses: t.uses ?? [] })),
     costs: {
       total: (await q(`SELECT COUNT(*) calls, COALESCE(SUM(usd),0) usd FROM costs`))[0],
       paid_calls: (await q(`SELECT COUNT(*) n FROM costs WHERE usd > 0`))[0].n,

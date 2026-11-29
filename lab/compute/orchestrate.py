@@ -102,6 +102,19 @@ class Bench:
             else: log(f"baseline {name} failed on {split}:\n{t[-2000:]}")
         return out
 
+def tool_registry():
+    """The scientific tool registry, and which of its Python tools actually import inside the sandbox right now."""
+    p = os.path.join(os.path.dirname(PLUGINS), "tools", "registry.json")
+    if not os.path.exists(p): return [], {}
+    reg = json.load(open(p)).get("tools", []); avail = {}
+    for t in reg:
+        mod = t.get("python_import")
+        if not mod or not mod.replace("_", "").isalnum(): continue
+        cmd = ["sudo", "unshare", "--net", "--", "sudo", "-u", "sbx", "env", "-i", f"PATH={os.path.dirname(PY)}:/usr/bin:/bin", "HOME=/tmp", "HF_HUB_OFFLINE=1",
+               "timeout", "120", PY, "-c", f"import {mod}"]
+        avail[t["id"]] = subprocess.run(cmd, capture_output=True, text=True).returncode == 0
+    return reg, avail
+
 def env_info():
     v = subprocess.run([PY, "-c", "import sys,numpy;import importlib.metadata as m\nprint(sys.version.split()[0],numpy.__version__,*(m.version(p) if p in {d.metadata['Name'].lower() for d in m.distributions()} else '-' for p in ('torch','transformers')))"], capture_output=True, text=True).stdout.split()
     return {"python": v[0] if v else None, "numpy": v[1] if len(v) > 1 else None, "torch": v[2] if len(v) > 2 else None, "transformers": v[3] if len(v) > 3 else None,
@@ -147,7 +160,9 @@ def run_job(job):
 def main():
     global ENV
     os.makedirs(EVID, exist_ok=True)
-    reg = api("POST", "/api/compute/benchmarks", {"benchmarks": manifests()})
+    tools, avail = tool_registry()
+    log("tools importable in the sandbox:", json.dumps(avail))
+    reg = api("POST", "/api/compute/benchmarks", {"benchmarks": manifests(), "tools": tools, "tools_available": avail})
     log("registered benchmark plug-ins:", json.dumps(reg)[:500])
     if reg.get("error"): sys.exit(1)
     plan_failed = []

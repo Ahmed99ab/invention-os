@@ -6,6 +6,8 @@ import { createHash } from 'node:crypto';
 export const hashOf = (c) => createHash('sha256').update(JSON.stringify({ criterion: c.criterion, rule: c.rule })).digest('hex');
 
 const S = { V: 'VERIFIED', P: 'PARTIAL', F: 'FAILED', U: 'UNTESTED' };
+// A compute capability can be limited to the benchmarks whose id starts with rule.benchmark_prefix.
+const onBench = (c, ev) => (ev.engine?.compute ?? []).filter((x) => !c.rule.benchmark_prefix || String(x.benchmark ?? '').startsWith(c.rule.benchmark_prefix));
 const link = (url, label) => (url ? `[${label}](${url})` : label);
 
 /** Consecutive passes of this capability's own experiment, counting the current run first, then the stored history. */
@@ -39,7 +41,7 @@ const checkers = {
   },
 
   compute_experiments(c, ev) {
-    const xs = (ev.engine?.compute ?? []).filter((x) => x.test_runs > 0);
+    const xs = onBench(c, ev).filter((x) => x.test_runs > 0);
     if (!xs.length) return { status: S.U, why: 'no measured compute experiment' };
     const good = xs.filter((x) => x.registered_at && x.test_at && x.registered_at < x.test_at && x.split === 'test');
     const late = xs.filter((x) => !(x.registered_at && x.test_at && x.registered_at < x.test_at));
@@ -59,7 +61,7 @@ const checkers = {
   },
 
   compute_passed(c, ev) {
-    const xs = (ev.engine?.compute ?? []).filter((x) => x.test_runs > 0);
+    const xs = onBench(c, ev).filter((x) => x.test_runs > 0);
     const passed = xs.filter((x) => x.status === 'passed' && x.registered_at && x.test_at && x.registered_at < x.test_at);
     if (!xs.length) return { status: S.U, why: 'no measured compute experiment' };
     const indep = passed.filter((x) => ['schedule', 'engine', 'kernel'].includes(ev.origins?.[x.id] ?? 'unknown'));
@@ -69,6 +71,23 @@ const checkers = {
     if (!passed.length) return { ...out, status: S.F, why: `${xs.length} measured, none passed` };
     if ((c.rule.require_independent ? indep : passed).length >= c.rule.min) return { ...out, status: S.V, why: `${passed.length} validated hypotheses` };
     return { ...out, status: S.P, why: `${passed.length} passed (${indep.length} shown to be started by the system); ${c.rule.min} independent required` };
+  },
+
+  tool_use(c, ev) {
+    const ts = ev.engine?.tools ?? [];
+    if (!ts.length) return { status: S.U, why: 'no tool registry reported' };
+    const uses = ts.flatMap((t) => (t.uses ?? []).map((u) => ({ ...u, tool: t.id })));
+    const gain = (u) => u.best_baseline !== null && u.best_baseline !== undefined && (u.better === 'lower' ? u.value < u.best_baseline : u.value > u.best_baseline);
+    const good = uses.filter((u) => u.passed && gain(u));
+    const indep = good.filter((u) => ['schedule', 'engine', 'kernel'].includes(ev.origins?.[u.experiment] ?? 'unknown'));
+    const out = { evidence: uses.slice(-6).reverse().map((u) => `${link(u.run_url, u.experiment)} ${u.tool} on ${u.benchmark}: ${u.metric} ${u.value} vs best baseline ${u.best_baseline}${u.passed ? ', passed' : ', failed'}`),
+      reliability: `${good.length}/${uses.length} recorded uses in a passed result above the best baseline`, last_attempt: uses.length ? uses[uses.length - 1].at : null,
+      independent: indep.length === good.length ? 'yes' : indep.length ? 'partial' : 'no' };
+    const tools = (l) => new Set(l.map((u) => u.tool)).size;
+    out.now_pass = tools(good) >= c.rule.min_tools;
+    if (!uses.length) return { ...out, status: S.U, why: `${ts.length} tools registered, none used in a measured result yet (being installed is not evidence)` };
+    if (tools(c.rule.require_independent ? indep : good) >= c.rule.min_tools) return { ...out, status: S.V, why: `${tools(good)} tool(s) behind passed results that beat the best baseline` };
+    return { ...out, status: S.P, why: `${uses.length} measured use(s), ${tools(good)} tool(s) behind a passed result above the best baseline (${indep.length} shown to be started by the system); ${c.rule.min_tools} required` };
   },
 
   compute_refutation(c, ev) {

@@ -163,6 +163,21 @@
       "question": "Does the grader really catch outside help?",
       "criterion": "In every control window (a window during which a harmless commit tagged [control-window] is deliberately pushed to main, approved by the owner on 2026-11-29), the autonomy grader marks the window assisted and counts no test as an unattended pass; at least 1 control window.",
       "rule": { "checker": "assistance_control", "min": 1 },
-      "experiment": "Control window: a [control-window] commit to main and a manual workflow dispatch during an autonomy window.", "baseline": "Normal windows are graded unattended.", "negative_control": "This is a negative control.", "unseen_data": false }
+      "experiment": "Control window: a [control-window] commit to main and a manual workflow dispatch during an autonomy window.", "baseline": "Normal windows are graded unattended.", "negative_control": "This is a negative control.", "unseen_data": false },
+    { "id": "biology.measured_experiments", "area": "Computational biology", "tier": "current",
+      "question": "Can Invention OS run its own experiments on real biological data, comparing competing mechanistic hypotheses on the same benchmark?",
+      "criterion": "At least 3 measured compute experiments on biology benchmarks (ids starting with skin-), each pre-registered before its held-out test run and started by the system itself.",
+      "rule": {"checker": "compute_experiments", "benchmark_prefix": "skin-", "min_measured": 3, "min_benchmarks": 1, "require_independent": true},
+      "experiment": "skin-fibrosis-fib-v1: fibroblast programmes scored on keloid vs normal scar (GSE163973) and measured once on systemic sclerosis vs healthy skin (GSE299141).", "baseline": "random score, COL1A1 alone, total RNA counts (technical negative control)", "negative_control": "library_size baseline: a technical quantity must not explain the result", "unseen_data": true },
+    { "id": "biology.validated_programme", "area": "Computational biology", "tier": "current",
+      "question": "Can Invention OS find a fibroblast programme that holds on an independent cohort of a different skin fibrosis?",
+      "criterion": "At least 1 system-generated hypothesis on a biology benchmark passes its pre-registered rule on the held-out independent cohort and beats every baseline, including the technical negative control, judged by the trusted evaluator, started by the system itself. This is a computational result on patient data, not experimental or clinical validation.",
+      "rule": {"checker": "compute_passed", "benchmark_prefix": "skin-", "min": 1, "require_independent": true},
+      "experiment": "Compute experiments with status passed on skin-* benchmarks.", "baseline": "Plug-in baselines.", "negative_control": "Failed biology experiments stay failed (hypothesis.refutation).", "unseen_data": true },
+    { "id": "tools.measured_use", "area": "Autonomous technology discovery", "tier": "current",
+      "question": "Do the scientific tools Invention OS installs actually improve measured results?",
+      "criterion": "At least 2 different registered scientific tools are each imported by a method whose held-out result passed its pre-registered rule and beat the best baseline, recorded by the engine from the method's code, in experiments started by the system itself. Being installed or importable counts for nothing.",
+      "rule": {"checker": "tool_use", "min_tools": 2, "require_independent": true},
+      "experiment": "Engine records in compute:tools (uses appended by computeFinal).", "baseline": "The best baseline of each benchmark.", "negative_control": "A tool the method did not import gets no credit (test/biolab.test.ts).", "unseen_data": true }
   ]
 }

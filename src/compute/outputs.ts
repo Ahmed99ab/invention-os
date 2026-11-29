@@ -14,6 +14,19 @@ export const OUTPUT_RULES = {
   validated_inventions: 'A working prototype behind a validated finding, with no close prior art found, that the owner has reviewed and accepted. The owner review step has no automatic substitute.',
 };
 
+/** What kind of evidence each output is. Measured computational results on real data are not experimental (wet-lab)
+ *  or clinical validation, and simulations are not measurements of the real world. */
+export const EVIDENCE_CLASSES = {
+  published_evidence: 'Reported in a published or public source and quoted verbatim. The system collected it; it did not establish it.',
+  computational_result: 'Measured by running code on real data in the compute lab (with a run record). It is a computational analysis: an association or a prediction, not an experimental or clinical validation.',
+  simulated_result: 'Produced by a simulation or model of the system, not by measuring the real world.',
+  unverified_hypothesis: 'An idea that has not been tested to a measured result.',
+};
+const BUCKET_EVIDENCE: Record<string, keyof typeof EVIDENCE_CLASSES | 'mixed'> = {
+  existing_knowledge: 'published_evidence', novel_hypotheses: 'unverified_hypothesis', executed_experiments: 'mixed', validated_findings: 'computational_result',
+  failed_hypotheses: 'mixed', working_prototypes: 'computational_result', validated_inventions: 'computational_result',
+};
+
 export async function outputs(store: Store, missionId: string) {
   const [claims, hyps, exps, sources] = await Promise.all([
     store.claims(missionId), store.hypotheses(missionId, '1=1', []), store.experiments(missionId), store.list<any>('sources', 'mission_id=?', [missionId]),
@@ -27,6 +40,7 @@ export async function outputs(store: Store, missionId: string) {
   const exItem = (e: Experiment) => {
     const rs = runs.filter(r => r.experiment_id === e.id);
     return { id: e.id, hypothesis: hTitle.get(e.hypothesis_id) ?? e.hypothesis_id, kind: e.kind, status: e.status, simulated: e.kind === 'simulation',
+      evidence_class: e.kind === 'simulation' ? 'simulated_result' : rs.length ? 'computational_result' : 'unverified_hypothesis',
       metric: e.metric, value: e.metric_value, preregistered: prereg(e)?.rule ?? e.success_threshold, result: e.result,
       runs: rs.length, development_versions: new Set(rs.filter(r => r.split === 'dev').map(r => r.iteration)).size, evidence: rs.find(r => r.run_url)?.run_url ?? null };
   };
@@ -42,9 +56,9 @@ export async function outputs(store: Store, missionId: string) {
     novel_hypotheses: open.map(h => ({ ...hItem(h), tested: exps.some(e => e.hypothesis_id === h.id && ranIds.has(e.id)) })),
     executed_experiments: executed.map(exItem),
     validated_findings: findings.map(exItem),
-    failed_hypotheses: failed.map(h => ({ ...hItem(h), how: refutedBy.has(h.id) ? 'refuted by a measured experiment' : h.status === 'blocked' ? 'blocked by a verified constraint' : 'rejected by argument or desk evidence (not measured)' })),
+    failed_hypotheses: failed.map(h => ({ ...hItem(h), evidence_class: refutedBy.has(h.id) ? 'computational_result' : 'unverified_hypothesis', how: refutedBy.has(h.id) ? 'refuted by a measured experiment' : h.status === 'blocked' ? 'blocked by a verified constraint' : 'rejected by argument or desk evidence (not measured)' })),
     working_prototypes: prototypes.map(e => ({ ...exItem(e), code_sha256: testOk(e.id)!.code_sha256, version: testOk(e.id)!.iteration })),
     validated_inventions: [] as unknown[],
   };
-  return { rules: OUTPUT_RULES, counts: Object.fromEntries(Object.entries(buckets).map(([k, v]) => [k, v.length])), ...buckets };
+  return { rules: OUTPUT_RULES, evidence_classes: EVIDENCE_CLASSES, bucket_evidence: BUCKET_EVIDENCE, counts: Object.fromEntries(Object.entries(buckets).map(([k, v]) => [k, v.length])), ...buckets };
 }

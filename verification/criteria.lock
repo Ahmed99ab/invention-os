@@ -31,7 +31,10 @@
   "backup.restore": "e7c00a604b414c9e8ea801805747f1b44a99aba06f070220af9e19f93ccb9651",
   "integrity.criteria_locked": "a1f5563cee39d44a5bd873a77a144f9ac1747f178a8eae7bf5e4a114b0fd21a4",
   "integrity.assistance_detection": "e7045a53e79f7e14b2ed67f00577bd7701f385ab719da09449908aed147e84b8",
-  "repair.unseen_bugs": "a5d56c0bd7e8d488d5d38b0942999fcfe257cbbeeb3d5ed7916ff45319989114"
+  "repair.unseen_bugs": "a5d56c0bd7e8d488d5d38b0942999fcfe257cbbeeb3d5ed7916ff45319989114",
+  "biology.measured_experiments": "88057d3b8f01749834bc6985f38df9d37f0723b237f3a6369821caf3323b9483",
+  "biology.validated_programme": "9a1b1eb2c73a58f4891cc301cd825f3154370b060d0c685d37cfb32e8b231946",
+  "tools.measured_use": "a9f9092134174136cebab346e19d9cce5de3290fa109366165e94364216456a1"
  },
  "changes": [
   {
@@ -48,6 +51,21 @@
    "at": "2026-11-29",
    "id": "improve.measured_gain",
    "why": "measured-gain gate built (approved phase); the criterion now names its exact decision rule"
+  },
+  {
+   "at": "2026-11-29",
+   "id": "biology.measured_experiments",
+   "why": "new capability for the computational biology lab and tool registry (owner request 2026-11-29), locked before any biology experiment ran"
+  },
+  {
+   "at": "2026-11-29",
+   "id": "biology.validated_programme",
+   "why": "new capability for the computational biology lab and tool registry (owner request 2026-11-29), locked before any biology experiment ran"
+  },
+  {
+   "at": "2026-11-29",
+   "id": "tools.measured_use",
+   "why": "new capability for the computational biology lab and tool registry (owner request 2026-11-29), locked before any biology experiment ran"
   }
  ]
 }

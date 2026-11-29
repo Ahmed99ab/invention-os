@@ -79,7 +79,7 @@ export const MACHINE_ROUTES: Record<MachineScope, { get: RegExp[]; post: RegExp[
     post: [/^\/api\/evolution\/(radar|proposals|evals|run|rollback)$/, /^\/api\/evolution\/proposals\/[\w-]+\/adopt$/, /^\/api\/strategies(\/[\w-]+\/benchmark)?$/],
   },
   ci: {
-    get: [/^\/api\/(state|evolution|experiments\/ready|projects|lab\/queue|ticker|outputs|compute\/queue|compute\/benchmarks)$/],
+    get: [/^\/api\/(state|evolution|experiments\/ready|projects|lab\/queue|ticker|outputs|compute\/queue|compute\/benchmarks|compute\/tools)$/],
     // Can create projects and missions and import material (used to seed real work), never archive, delete or change limits.
     post: [/^\/api\/missions$/, /^\/api\/tick$/, /^\/api\/experiments\/[\w-]+\/result$/, /^\/api\/lab\/runs\/[\w-]+\/report$/, /^\/api\/projects$/, /^\/api\/projects\/[\w-]+\/documents$/,
       // Compute lab: pre-register and write code (model calls inside the engine's budget), report measured runs.
@@ -88,7 +88,7 @@ export const MACHINE_ROUTES: Record<MachineScope, { get: RegExp[]; post: RegExp[
   // Evolution Kernel watchdog: read health, record incidents, apply the fixed repair playbook, ask for patches.
   // It cannot touch security, settings, autonomy, budgets or approvals, and cannot change missions.
   kernel: {
-    get: [/^\/api\/(state|ticker|evolution|outputs|failures|compute\/queue|kernel\/(incidents|budget|context|autonomy-test|models|missions|eval-profile))$/],
+    get: [/^\/api\/(state|ticker|evolution|outputs|failures|compute\/queue|compute\/tools|kernel\/(incidents|budget|context|autonomy-test|models|missions|eval-profile))$/],
     post: [/^\/api\/kernel\/(incidents|requeue|drill|patch|budget|weaknesses|autonomy-test|models)$/, /^\/api\/evolution\/(radar|proposals)$/, /^\/api\/tick$/],
   },
   // Capability Verification Framework grader: reads raw evidence and records the graded result, nothing else. It is a
