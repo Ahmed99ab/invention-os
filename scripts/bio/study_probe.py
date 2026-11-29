@@ -23,7 +23,7 @@ def series(acc):
     ids = get(f"esearch.fcgi?db=gds&retmode=json&term={acc}[ACCN]+AND+gse[ETYP]")["esearchresult"]["idlist"]
     r = get(f"esummary.fcgi?db=gds&retmode=json&id={ids[0]}")["result"]; return r[r["uids"][0]]
 want = {"dev": ("GSE163973", {"human_keloid_sample1": 1, "human_keloid_sample2": 1, "human_keloid_sample3": 1, "human_normal_scar_sample1": 0, "human_normal_scar_sample2": 0, "human_normal_scar_sample3": 0}),
-        "test": ("GSE299141", {"p1_skin": 1, "p4_skin": 1, "p5_skin": 1, "p7_skin": 1, "p8_skin": 1, "hc6_skin": 0, "hc9_skin": 0, "hc10_skin": 0, "hc11_skin": 0})}
+        "test": ("GSE299141", {"p4_skin": 1, "p5_skin": 1, "p7_skin": 1, "p8_skin": 1, "hc6_skin": 0, "hc9_skin": 0, "hc10_skin": 0, "hc11_skin": 0})}
 spec = {"id": "skin-study-probe0001", "cell_type": "fibroblast"}
 for split, (acc, names) in want.items():
     s = series(acc); print(f"\n{acc}: {len(s['samples'])} samples, e.g. {s['samples'][:4]}, supp {s.get('suppfile')}, pubmed {s.get('pubmedids')}")
