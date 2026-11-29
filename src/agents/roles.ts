@@ -61,12 +61,30 @@ export function parseJson<T>(text: string): T {
       try { return JSON.parse(body); } catch (e) {
         // Models often put raw newlines and tabs inside strings (code above all), which JSON forbids. Escape them.
         const fixed = escapeControlInStrings(body);
-        if (fixed === body) throw e;
-        return JSON.parse(fixed);
+        try { if (fixed === body) throw e; return JSON.parse(fixed); }
+        catch (e2) {
+          // Code inside strings often carries a backslash JSON does not allow (a regex such as \s): keep it literally.
+          const lit = escapeStrayBackslashes(fixed);
+          if (lit === fixed) throw e2;
+          return JSON.parse(lit);
+        }
       }
     }
   }
   throw new Error('unterminated JSON in reply');
+}
+
+/** Inside JSON strings, a backslash that does not start a valid escape is kept as a literal backslash. */
+function escapeStrayBackslashes(s: string) {
+  let out = '', inStr = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (!inStr) { if (ch === '"') inStr = true; out += ch; continue; }
+    if (ch === '\\') { const nx = s[i + 1] ?? ''; if ('"\\/bfnrtu'.includes(nx) && nx) { out += ch + nx; i++; } else out += '\\\\'; continue; }
+    if (ch === '"') inStr = false;
+    out += ch;
+  }
+  return out;
 }
 
 function escapeControlInStrings(s: string) {

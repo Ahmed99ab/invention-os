@@ -298,3 +298,10 @@ test('kernel calls neither use up nor are blocked by a mission cycle allowance',
   assert.ok(rows.length >= 1 && rows.every(r => r.mission_id === null), 'kernel costs are booked to no mission');
   void m;
 });
+
+test('model JSON with stray backslashes from code (a regex like \\s) is still read, valid escapes untouched', async () => {
+  const { parseJson } = await import('../src/agents/roles.js');
+  const raw = '{"files":[{"path":"src/util.ts","content":"const re = /\\s+/g; const q = \\"x\\"; const b = \\\\n;"}]}';
+  const r: any = parseJson(raw);
+  assert.equal(r.files[0].content, 'const re = /\\s+/g; const q = "x"; const b = \\n;');
+});

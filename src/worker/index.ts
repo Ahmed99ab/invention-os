@@ -486,7 +486,7 @@ export default {
     if (url.pathname.startsWith('/api/kernel/') || url.pathname === '/api/chat') {
       try {
         if (url.pathname === '/api/kernel/incidents') return json(await reportIncident(engine, body as any));
-        if (url.pathname === '/api/kernel/requeue') return json(await requeueEvents(engine, Math.min(10, Number(body.limit) || 5)));
+        if (url.pathname === '/api/kernel/requeue') return json(await requeueEvents(engine, Math.min(10, Number(body.limit) || 5), body.drill_only === true));
         if (url.pathname === '/api/kernel/drill') return json(await drill(engine, String(body.kind ?? '')));
         if (url.pathname === '/api/kernel/models') return json(body.action === 'benchmark' ? await benchmarkOne(store, env as any, String(body.provider ?? ''), String(body.model ?? '')) : await discoverModels(store, env as any));
         if (url.pathname === '/api/kernel/autonomy-test' && body.action === 'start_now') return json(await heartbeat(store, env.GH_DISPATCH_TOKEN as string | undefined, String(env.GH_REPO ?? 'Ahmed99ab/invention-os'), fetch, false, async () => { const c = await engine.sup.pool.candidates('engineer'); return (['research', 'code'] as const).every(k => c.some(m => mayReceive(m.family, k))); }));

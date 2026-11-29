@@ -172,14 +172,22 @@ async function engineChecks() {
   // Failed events: requeue once (the engine refuses a second retry of the same event). Injected drill events only
   // are their own incident per run, so repeated drills never count as a recurring engine fault.
   const failedEv = (state.events ?? []).filter((e: any) => e.status === 'failed');
-  const failed = failedEv.reduce((n: number, e: any) => n + e.n, 0);
-  const evSig = failedEv.length && failedEv.every((e: any) => e.type === 'kernel.drill') ? `engine|failed-events|drill|${process.env.GITHUB_RUN_ID ?? Date.now()}` : 'engine|failed-events';
+  const drillFailed = failedEv.filter((e: any) => e.type === 'kernel.drill').reduce((n: number, e: any) => n + e.n, 0);
+  if (drillFailed) {
+    const dSig = `engine|failed-events|drill|${process.env.GITHUB_RUN_ID ?? Date.now()}`;
+    await incident(dSig, 'engine', 'implementation.crash', 'seen', undefined, { failed: drillFailed });
+    const r = await engine('/api/kernel/requeue', { limit: 5, drill_only: true });
+    await incident(dSig, 'engine', 'implementation.crash', 'repaired', `requeued ${r.requeued}, processed ${r.processed}`, r);
+    if (r.processed >= r.requeued) await incident(dSig, 'engine', 'implementation.crash', 'resolved', 'drill events requeued and processed');
+    report.repairs.push({ engine: `${drillFailed} failed drill events`, action: `requeued ${r.requeued}, processed ${r.processed}`, events: r.events });
+  }
+  const failed = failedEv.filter((e: any) => e.type !== 'kernel.drill').reduce((n: number, e: any) => n + e.n, 0);
+  const evSig = 'engine|failed-events';
   if (failed) {
     const inc = await incident(evSig, 'engine', 'implementation.crash', 'seen', undefined, { failed });
     if (inc.may_repair) {
       const r = await engine('/api/kernel/requeue', { limit: 5 });
       await incident(evSig, 'engine', 'implementation.crash', 'repaired', `requeued ${r.requeued}, processed ${r.processed}`, r);
-      if (evSig !== 'engine|failed-events' && r.processed >= failed) await incident(evSig, 'engine', 'implementation.crash', 'resolved', 'drill events requeued and processed');
       report.repairs.push({ engine: `${failed} failed events`, action: `requeued ${r.requeued}, processed ${r.processed}`, events: r.events });
     } else report.escalations.push({ engine: `${failed} failed events` });
   } else await incident('engine|failed-events', 'engine', 'implementation.crash', 'resolved');

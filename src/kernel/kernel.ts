@@ -43,9 +43,10 @@ export async function reportIncident(engine: Engine, p: { signature: string; sou
 }
 
 /** Playbook repair the engine can apply to itself: failed events are retried once more; drill events are cleared. */
-export async function requeueEvents(engine: Engine, maxEvents = 10) {
+export async function requeueEvents(engine: Engine, maxEvents = 10, drillOnly = false) {
   const st = engine.store;
-  const failed = await st.list<any>('events', "status='failed'", [], 'created_at DESC LIMIT 50');
+  // drillOnly: injected drill events, handled apart from real failures (an escalated real failure must not block a drill)
+  const failed = await st.list<any>('events', drillOnly ? "status='failed' AND type='kernel.drill'" : "status='failed'", [], 'created_at DESC LIMIT 50');
   const out: { id: string; type: string; action: string }[] = [];
   for (const ev of failed.slice(0, maxEvents)) {
     const tries = Number((ev.payload ?? {}).kernel_retries ?? 0);
@@ -93,9 +94,12 @@ const CONSTITUTION_TEXT = `You work for the Evolution Kernel of Invention OS. Yo
 export async function writePatch(engine: Engine, p: { kind?: 'repair' | 'development'; goal: string; diagnosis?: string; evidence?: string; files: { path: string; content: string }[]; tree?: string[] }) {
   try { return await writePatchSized(engine, p, { evidence: 6000, tree: 400, files: 40000 }); }
   catch (e) {
+    const msg = (e as Error).message;
     // Too large for every approved free model: try once more with a compact request.
-    if (!/too large/i.test((e as Error).message)) throw e;
-    return writePatchSized(engine, p, { evidence: 2500, tree: 60, files: 14000 });
+    if (/too large/i.test(msg)) return writePatchSized(engine, p, { evidence: 2500, tree: 60, files: 14000 });
+    // A reply that is not valid JSON (run #21, 2026-11-29): asked once more, with the parser's error.
+    if (/JSON/i.test(msg)) return writePatchSized(engine, { ...p, diagnosis: `${p.diagnosis ?? ''}\nYOUR PREVIOUS REPLY WAS NOT VALID JSON (${msg.slice(0, 160)}). Return only the JSON object; escape every backslash and quote inside strings.` }, { evidence: 6000, tree: 400, files: 40000 });
+    throw e;
   }
 }
 
