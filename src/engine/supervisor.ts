@@ -73,7 +73,7 @@ export class Supervisor {
     return null;
   }
 
-  async call(role: Role, mission: Mission, req: ChatRequest, opts: { dataClass?: DataClass; critical?: boolean } = {}): Promise<ChatResponse> {
+  async call(role: Role, mission: Mission, req: ChatRequest, opts: { dataClass?: DataClass; critical?: boolean; kernel?: boolean } = {}): Promise<ChatResponse> {
     try { return await this.callOnce(role, mission, req, opts); }
     catch (e) {
       if (!(e instanceof ResourcesExhausted) || !this.shortWaitMs) throw e;
@@ -85,13 +85,15 @@ export class Supervisor {
     }
   }
 
-  private async callOnce(role: Role, mission: Mission, req: ChatRequest, opts: { dataClass?: DataClass; critical?: boolean } = {}): Promise<ChatResponse> {
+  private async callOnce(role: Role, mission: Mission, req: ChatRequest, opts: { dataClass?: DataClass; critical?: boolean; kernel?: boolean } = {}): Promise<ChatResponse> {
     const { budget } = mission.policy;
     const dayStart = new Date(); dayStart.setUTCHours(0, 0, 0, 0);
     const day = await this.store.spent(dayStart.toISOString(), mission.id);
     const cyc = await this.store.spent('1970-01-01', mission.id, mission.cycle);
-    if (cyc.calls >= budget.maxModelCallsPerCycle) throw new BudgetExceeded(`cycle call cap ${budget.maxModelCallsPerCycle} reached`);
-    if (budget.usdPerDay > 0 && day.usd >= budget.usdPerDay) throw new BudgetExceeded(`daily budget ${budget.usdPerDay} USD reached`);
+    // Kernel work is not a mission's research: it has its own daily cap (LIMITS.kernelCallsPerDay) and the global caps,
+    // and it must not use up a mission's cycle allowance (2026-11-29: the kernel was refused with "cycle call cap 45").
+    if (!opts.kernel && cyc.calls >= budget.maxModelCallsPerCycle) throw new BudgetExceeded(`cycle call cap ${budget.maxModelCallsPerCycle} reached`);
+    if (!opts.kernel && budget.usdPerDay > 0 && day.usd >= budget.usdPerDay) throw new BudgetExceeded(`daily budget ${budget.usdPerDay} USD reached`);
     if (budget.usdPerCycle > 0 && cyc.usd >= budget.usdPerCycle) throw new BudgetExceeded(`cycle budget ${budget.usdPerCycle} USD reached`);
     // Project caps (shared by all the project's missions) and the global cap (all projects together).
     if (mission.project_id) {
@@ -139,7 +141,7 @@ export class Supervisor {
         const res = await p.chat(external ? { ...sent, system: redact(sent.system), user: redact(sent.user) } : sent);
         this.lastModel.set(role, m.id);
         await this.store.addCost({
-          mission_id: mission.id, cycle: mission.cycle, role, provider: res.provider, model: res.model,
+          mission_id: opts.kernel ? null as any : mission.id, cycle: mission.cycle, role, provider: res.provider, model: res.model,
           tokens_in: res.tokensIn, tokens_out: res.tokensOut, usd: res.usd,
         });
         return res;

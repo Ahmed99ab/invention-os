@@ -79,8 +79,10 @@ async function kernelCall(engine: Engine, role: 'engineer' | 'chief_scientist', 
   if (used >= LIMITS.kernelCallsPerDay) throw new Error(`kernel daily model-call limit reached (${LIMITS.kernelCallsPerDay})`);
   const m = (await engine.store.missions()).find((x: Mission) => x.status === 'active') ?? (await engine.store.missions())[0];
   // Kernel work is critical (it may use the reserved part of each free allowance); the Engineer sees source code.
-  const r = await engine.sup.call(role, m, { system, user, maxTokens }, { critical: true, dataClass: role === 'engineer' ? 'code' : 'research' });
+  const r = await engine.sup.call(role, m, { system, user, maxTokens }, { critical: true, kernel: true, dataClass: role === 'engineer' ? 'code' : 'research' });
   await engine.store.db.run(`UPDATE costs SET role=? WHERE rowid=(SELECT MAX(rowid) FROM costs)`, [`kernel:${role}`]);
+  // Earlier kernel calls were booked to the active mission and counted in its cycle cap; they belong to no mission.
+  await engine.store.db.run(`UPDATE costs SET mission_id=NULL, cycle=NULL WHERE role LIKE 'kernel:%' AND mission_id IS NOT NULL`);
   return r.text;
 }
 

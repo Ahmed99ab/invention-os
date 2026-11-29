@@ -35,7 +35,7 @@ const sel = new Set(w.tests ?? [1, 2, 3, 4, 5, 6, 7]), pace = w.pace ?? 'standar
 const results = [];
 // Failure classes (stored with the result; the autopilot's retry policy depends on them, scripts/kernel/test-select.mjs):
 // resource = a free quota, rate or size limit stopped it; harness = the test machinery failed; otherwise capability.
-const RESOURCE = /limit reached|rate.?limit|\b429\b|\b413\b|too large|cooling|quota|held: no free|no model available|resources? exhausted|budget at its stop/i;
+const RESOURCE = /call cap|limit reached|rate.?limit|\b429\b|\b413\b|too large|cooling|quota|held: no free|no model available|resources? exhausted|budget at its stop/i;
 const HARNESS = /dispatch refused|no test window|grader itself|service token|\b5\d\d\b.*(engine|github)|cannot reach the engine/i;
 const classify = (text) => RESOURCE.test(text) ? 'resource' : HARNESS.test(text) ? 'harness' : 'capability';
 const add = (n, name, pass, evidence, logs = []) => { if (sel.has(n)) results.push({ n, name, pass, evidence, logs, class: pass ? undefined : classify(`${evidence}\n${logs.join('\n')}`) }); };

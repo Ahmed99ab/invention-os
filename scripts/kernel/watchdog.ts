@@ -17,6 +17,8 @@ import { classifyCi } from './ci-taxonomy.js';
 const GH = process.env.GITHUB_API_URL ?? 'https://api.github.com', REPO = process.env.GITHUB_REPOSITORY!, GHT = process.env.GITHUB_TOKEN!;
 const ENGINE = process.env.ENGINE_URL!, ET = process.env.ENGINE_TOKEN!;
 const MODE = (process.env.KERNEL_MODE ?? 'watch').split(',');
+/** Workflows that exist only to fail on purpose for drills and the autonomy test. */
+const DRILL_TARGETS = ['drill-target.yml'];
 const SELF = new Set(['kernel.yml', 'kernel-drill.yml']);
 const report: any = { started_at: new Date().toISOString(), mode: MODE, budget: null, checks: [], repairs: [], escalations: [], patch_requests: [], weaknesses: null, errors: [] };
 const log = (...a: unknown[]) => console.log(...a);
@@ -111,7 +113,9 @@ async function workflows(codeFaults: any[]) {
     let logText = '';
     if (failedJob) { try { logText = String(await gh(`/actions/jobs/${failedJob.id}/logs`)); } catch (e) { logText = `could not read log: ${(e as Error).message}`; } }
     const c = classifyCi(logText, latest.conclusion);
-    const sig = `${file}|${latest.head_branch}|${c.category}|${c.signature}`;
+    // A drill target fails on purpose every time it is used; each injected failure is its own incident, so drills do
+    // not add up to a "recurring fault" escalation meant for real workflows (2026-11-29: escalated after a day of drills).
+    const sig = `${file}|${latest.head_branch}|${c.category}|${c.signature}${DRILL_TARGETS.includes(file) ? `|run ${latest.id}` : ''}`;
     const inc = await incident(sig, file, c.category, 'seen', undefined, { run: latest.html_url, error: c.excerpt });
     const entry = { workflow: file, branch: latest.head_branch, run: latest.html_url, category: c.category, signature: c.signature, incident: inc.status };
     if (!inc.may_repair) { report.escalations.push(entry); continue; }
@@ -165,13 +169,17 @@ async function engineChecks() {
     if (inc.may_repair) { await incident('engine|scheduler-stalled', 'engine', 'resource.stalled', 'repaired', 're-armed the scheduler alarm', { next_run: t.next_run }); report.repairs.push({ engine: 'scheduler stalled', action: 're-armed', next_run: t.next_run }); }
     else report.escalations.push({ engine: 'scheduler stalled' });
   } else await incident('engine|scheduler-stalled', 'engine', 'resource.stalled', 'resolved').catch(() => {});
-  // Failed events: requeue once (the engine refuses a second retry of the same event).
-  const failed = (state.events ?? []).filter((e: any) => e.status === 'failed').reduce((n: number, e: any) => n + e.n, 0);
+  // Failed events: requeue once (the engine refuses a second retry of the same event). Injected drill events only
+  // are their own incident per run, so repeated drills never count as a recurring engine fault.
+  const failedEv = (state.events ?? []).filter((e: any) => e.status === 'failed');
+  const failed = failedEv.reduce((n: number, e: any) => n + e.n, 0);
+  const evSig = failedEv.length && failedEv.every((e: any) => e.type === 'kernel.drill') ? `engine|failed-events|drill|${process.env.GITHUB_RUN_ID ?? Date.now()}` : 'engine|failed-events';
   if (failed) {
-    const inc = await incident('engine|failed-events', 'engine', 'implementation.crash', 'seen', undefined, { failed });
+    const inc = await incident(evSig, 'engine', 'implementation.crash', 'seen', undefined, { failed });
     if (inc.may_repair) {
       const r = await engine('/api/kernel/requeue', { limit: 5 });
-      await incident('engine|failed-events', 'engine', 'implementation.crash', 'repaired', `requeued ${r.requeued}, processed ${r.processed}`, r);
+      await incident(evSig, 'engine', 'implementation.crash', 'repaired', `requeued ${r.requeued}, processed ${r.processed}`, r);
+      if (evSig !== 'engine|failed-events' && r.processed >= failed) await incident(evSig, 'engine', 'implementation.crash', 'resolved', 'drill events requeued and processed');
       report.repairs.push({ engine: `${failed} failed events`, action: `requeued ${r.requeued}, processed ${r.processed}`, events: r.events });
     } else report.escalations.push({ engine: `${failed} failed events` });
   } else await incident('engine|failed-events', 'engine', 'implementation.crash', 'resolved');

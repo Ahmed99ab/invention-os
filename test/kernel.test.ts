@@ -287,3 +287,14 @@ test('kernel daily cap counts its own reasoning calls, not model benchmarking', 
   for (let i = 0; i < LIMITS.kernelCallsPerDay; i++) await row('kernel:engineer');
   await assert.rejects(writePatch(engine, { kind: 'repair', goal: 'fix', files: [] }), /daily model-call limit/);
 });
+
+test('kernel calls neither use up nor are blocked by a mission cycle allowance', async () => {
+  const { engine, store, m } = await setup(() => JSON.stringify({ summary: 's', root_cause: 'r', test: 't', files: [{ path: 'src/util.ts', content: 'export const x = 1;\n' }] }));
+  const mm: any = (await store.missions())[0];
+  for (let i = 0; i < mm.policy.budget.maxModelCallsPerCycle; i++) await store.addCost({ mission_id: mm.id, cycle: mm.cycle, role: 'protocol_researcher', provider: 'p', model: 'm', tokens_in: 1, tokens_out: 1, usd: 0 } as any);
+  const ok: any = await writePatch(engine, { kind: 'repair', goal: 'fix', files: [] });
+  assert.equal(ok.ok, true, 'the mission is at its cycle cap, the kernel still works');
+  const rows = await store.db.all<any>(`SELECT mission_id FROM costs WHERE role LIKE 'kernel:%'`);
+  assert.ok(rows.length >= 1 && rows.every(r => r.mission_id === null), 'kernel costs are booked to no mission');
+  void m;
+});
