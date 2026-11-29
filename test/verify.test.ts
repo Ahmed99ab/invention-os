@@ -80,3 +80,12 @@ test('verification grader: probes need consecutive passes, money spent fails, re
   const paid = g.grade(inv, lock, { at: 'x', engine: { costs: { total: { calls: 500, usd: 0.01 }, paid_calls: 1, by_provider: [] } } });
   assert.equal(by(paid, 'cost.zero_usd').status, 'FAILED');
 });
+
+test('verification grader: a control window with a commit to main must be graded assisted', async () => {
+  const { g, inv, lock } = await load();
+  const ctl = [{ sha: 'c', at: '2026-11-29T05:05:00Z' }];
+  const win = (assisted: boolean) => [{ number: 30, url: 'u', created_at: '2026-11-29T05:20:00Z', window_start: '2026-11-29T05:00:00Z', assisted, results: { 1: 'PASS' } }];
+  assert.equal(by(g.grade(inv, lock, { at: 'x', autonomy_reports: win(true), control_commits: ctl }), 'integrity.assistance_detection').status, 'VERIFIED');
+  assert.equal(by(g.grade(inv, lock, { at: 'x', autonomy_reports: win(false), control_commits: ctl }), 'integrity.assistance_detection').status, 'FAILED');
+  assert.equal(by(g.grade(inv, lock, { at: 'x', autonomy_reports: win(false), control_commits: [] }), 'integrity.assistance_detection').status, 'UNTESTED');
+});

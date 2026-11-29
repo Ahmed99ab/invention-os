@@ -152,10 +152,10 @@
       "criterion": "Every capability's criterion and rule hash matches verification/criteria.lock.",
       "rule": { "checker": "criteria_lock" },
       "experiment": "Hash comparison on every verification run.", "baseline": "n/a", "negative_control": "Editing a criterion without updating the lock fails this check.", "unseen_data": false },
-    { "id": "integrity.assistance_detection", "area": "Evaluation integrity", "tier": "intended",
+    { "id": "integrity.assistance_detection", "area": "Evaluation integrity", "tier": "current",
       "question": "Does the grader really catch outside help?",
-      "criterion": "In a control window where a harmless commit is deliberately pushed to main, the autonomy grader marks the window assisted and counts no test as an unattended pass.",
-      "rule": { "checker": "not_built", "needs": "a control window (needs the owner's approval, because it pushes to main)" },
-      "experiment": "Planned control window.", "baseline": "n/a", "negative_control": "This is a negative control.", "unseen_data": false }
+      "criterion": "In every control window (a window during which a harmless commit tagged [control-window] is deliberately pushed to main, approved by the owner on 2026-11-29), the autonomy grader marks the window assisted and counts no test as an unattended pass; at least 1 control window.",
+      "rule": { "checker": "assistance_control", "min": 1 },
+      "experiment": "Control window: a [control-window] commit to main and a manual workflow dispatch during an autonomy window.", "baseline": "Normal windows are graded unattended.", "negative_control": "This is a negative control.", "unseen_data": false }
   ]
 }

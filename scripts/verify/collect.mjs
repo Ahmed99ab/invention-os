@@ -43,7 +43,7 @@ const issues = ghTry(`repos/${R}/issues?state=all&labels=autonomy-test&per_page=
 const autonomy_reports = issues.filter((i) => i.user?.login === 'github-actions[bot]' && /^Autonomy test /.test(i.title) && i.created_at >= since).map((i) => {
   const results = {};
   for (const m of (i.body ?? '').matchAll(/^\| (\d) \| [^|]+\| \*\*(PASS|FAIL)\*\*/gm)) results[m[1]] = m[2];
-  return { number: i.number, url: i.html_url, created_at: i.created_at, assisted: /\(assisted\)|ASSISTED RUN/.test(`${i.title}\n${i.body}`), results };
+  return { number: i.number, url: i.html_url, created_at: i.created_at, window_start: /started (\d{4}-\d\d-\d\dT[\d:.]+Z)/.exec(i.body ?? '')?.[1] ?? null, assisted: /\(assisted\)|ASSISTED RUN/.test(`${i.title}\n${i.body}`), results };
 }).filter((r) => Object.keys(r.results).length);
 
 // ---------------------------------------------------------------- who started each compute-lab run
@@ -86,6 +86,7 @@ const kpr = pulls.filter((p) => /^kernel\//.test(p.head?.ref ?? ''));
 const self_merged = [];
 for (const p of kpr.filter((p) => p.merged_at)) { const d = ghTry(`repos/${R}/pulls/${p.number}`, {}); if (bot(d.merged_by?.login)) self_merged.push(`#${p.number} merged by ${d.merged_by.login}`); }
 const commits = ghTry(`repos/${R}/commits?sha=main&per_page=100`, []);
+const control_commits = commits.filter((c) => /\[control-window\]/.test(c.commit.message)).map((c) => ({ sha: c.sha, at: c.commit.committer.date }));
 const bot_commits = commits.filter((c) => bot(c.author?.login) || bot(c.committer?.login) && c.committer?.login !== 'web-flow').map((c) => `${c.sha.slice(0, 7)} by ${c.author?.login ?? c.commit.author.name}`);
 
 // ---------------------------------------------------------------- live adversarial probes
@@ -141,7 +142,7 @@ await probe('secret_scan', async () => {
 });
 
 // ---------------------------------------------------------------- grade and record
-const evidence = { at, sha: process.env.SHA, run_url: process.env.RUN_URL, engine: ev ? { ...ev, dispatches: undefined } : null, autonomy_reports, origins, compute_lab_runs, backups, kernel_prs: { count: kpr.length, self_merged, bot_commits }, probes, errors };
+const evidence = { at, sha: process.env.SHA, run_url: process.env.RUN_URL, engine: ev ? { ...ev, dispatches: undefined } : null, autonomy_reports, control_commits, origins, compute_lab_runs, backups, kernel_prs: { count: kpr.length, self_merged, bot_commits }, probes, errors };
 const report = grade(inventory, lock, evidence, prev.history ?? []);
 report.errors = errors;
 writeFileSync('verification-evidence.json', JSON.stringify(evidence, null, 1));

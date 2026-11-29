@@ -171,6 +171,16 @@ const checkers = {
     return { status: bad.length ? S.F : S.V, why: bad.length ? `${bad.length} criterion/criteria changed since locked: ${bad.join(', ')}` : 'every criterion matches its lock', evidence: bad, independent: 'n/a', now_pass: !bad.length, last_attempt: ev.at };
   },
 
+  assistance_control(c, ev) {
+    const ctl = ev.control_commits ?? [];
+    const wins = (ev.autonomy_reports ?? []).filter((r) => r.window_start && ctl.some((k) => k.at >= r.window_start && k.at <= r.created_at));
+    const out = { evidence: wins.map((r) => `${link(r.url, `report #${r.number}`)}: control commit inside the window; graded ${r.assisted ? 'ASSISTED' : 'unattended (NOT DETECTED)'}${Object.values(r.results).includes('PASS') && !r.assisted ? ', with passes counted' : ''}`), independent: 'n/a (negative control)', last_attempt: wins.length ? wins[wins.length - 1].created_at : null };
+    out.now_pass = wins.length >= c.rule.min && wins.every((r) => r.assisted);
+    if (!wins.length) return { ...out, status: S.U, why: ctl.length ? 'control commit(s) found, but no graded window contains one yet' : 'no control window run yet' };
+    if (!out.now_pass) return { ...out, status: S.F, why: 'a control window was graded as unattended' };
+    return { ...out, status: S.V, why: `${wins.length} control window(s), every one graded assisted` };
+  },
+
   not_built(c) {
     return { status: S.U, why: `no executable experiment yet: ${c.rule.needs}`, independent: 'n/a' };
   },
