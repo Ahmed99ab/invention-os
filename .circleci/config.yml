@@ -1,0 +1,40 @@
+# Compute lab on CircleCI Free (second provider; see src/compute/router.ts). Nothing runs on a push: the pipeline
+# runs only when the engine starts it through the API with run_lab=true and a short-lived ticket, so no credits are
+# used otherwise and no long-lived engine credential is stored here. Free plan: no card, jobs stop (never bill) when
+# the 30,000 monthly credits run out; the engine's router also stops at 80%, paced over the month.
+# Project environment variables (set by the owner): CF_ACCESS_CLIENT_ID, CF_ACCESS_CLIENT_SECRET (a Cloudflare
+# Access service token for this provider only). The project is private: logs, caches and artifacts are owner-only.
+version: 2.1
+parameters:
+  run_lab: { type: boolean, default: false }
+  ticket: { type: string, default: '' }
+  plan: { type: string, default: '1' }
+  benchmark: { type: string, default: '' }
+jobs:
+  lab:
+    machine: { image: ubuntu-2404:current }
+    resource_class: medium            # 2 vCPU, 7.5 GB, 10 credits a minute (the router's cost model)
+    environment:
+      ENGINE_URL: https://invention-engine.invention-os.workers.dev
+      PROVIDER: circleci
+      RUN_DEADLINE_MIN: '45'          # start no new experiment after 45 minutes; the rest wait for the next run
+    steps:
+      - checkout
+      - run: { name: Python environment for the sandbox (/opt/venv, pinned), command: bash scripts/compute/lab-run.sh setup }
+      - run: { name: Cache key, command: "cat lab/benchmarks/*/setup.sh lab/benchmarks/*/prepare.py lab/bio/*.py | sha256sum > /tmp/lab-key" }
+      - restore_cache: { keys: ['lab-v1-{{ checksum "/tmp/lab-key" }}', 'lab-v1-'] }
+      - run: { name: Prepare every benchmark plug-in, command: bash scripts/compute/lab-run.sh prepare, no_output_timeout: 40m }
+      - save_cache: { key: 'lab-v1-{{ checksum "/tmp/lab-key" }}', paths: [bench, ~/models] }
+      - run: { name: Set up the sandbox and prove its isolation, command: bash scripts/compute/lab-run.sh sandbox }
+      - run:
+          name: Run the experiments
+          no_output_timeout: 30m
+          command: |
+            export ENGINE_TOKEN='<< pipeline.parameters.ticket >>' PLAN='<< pipeline.parameters.plan >>' ONLY_BENCHMARK='<< pipeline.parameters.benchmark >>'
+            export RUN_URL="$CIRCLE_BUILD_URL"
+            bash scripts/compute/lab-run.sh run
+      - store_artifacts: { path: evidence, destination: compute-evidence }
+workflows:
+  compute-lab:
+    when: << pipeline.parameters.run_lab >>
+    jobs: [lab]

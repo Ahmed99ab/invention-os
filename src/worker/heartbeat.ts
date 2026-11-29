@@ -6,6 +6,7 @@
 import type { Store } from '../store/store.js';
 import { now, uid } from '../util.js';
 import { computeWorkDue } from '../compute/compute.js';
+import { circleciProvider, githubProvider, routeCompute, settleRuns, type Provider } from '../compute/router.js';
 
 /** The unattended self-improvement experiment: 3 trials, the first from this time, at least 12 hours apart. */
 export const IMPROVE_EXPERIMENT = { from: '2026-11-29T06:30:00Z', trials: 3, every_h: 6 };
@@ -18,7 +19,16 @@ export const WATCHED: Record<string, number> = {
 };
 
 /** Runs on every 15-minute alarm: the test window (when one is open) every time, the overdue check once an hour. */
-export async function heartbeat(store: Store, token: string | undefined, repo: string, fetchFn: typeof fetch = fetch, hourly = true, aiReady?: () => Promise<boolean>) {
+export interface ComputeOpts { circleciToken?: string; circleciProject?: string }
+/** The compute providers, in the router's order of preference when their free allowance left is equal. */
+export function computeProviders(store: Store, token: string | undefined, repo: string, fetchFn: typeof fetch, blocked: () => Promise<boolean>, opts: ComputeOpts = {}): Provider[] {
+  return [
+    githubProvider({ token, repo, fetchFn, blocked }),
+    circleciProvider({ token: opts.circleciToken, project: opts.circleciProject ?? `gh/${repo}`, fetchFn }),
+  ];
+}
+
+export async function heartbeat(store: Store, token: string | undefined, repo: string, fetchFn: typeof fetch = fetch, hourly = true, aiReady?: () => Promise<boolean>, opts: ComputeOpts = {}) {
   if (!token) return { enabled: false };
   const h = { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'user-agent': 'invention-os-heartbeat', 'x-github-api-version': '2022-11-28' };
   const dispatch = async (file: string, inputs?: Record<string, string>) => {
@@ -98,20 +108,17 @@ export async function heartbeat(store: Store, token: string | undefined, repo: s
   try {
     const w = await autonomyWindow(store), prev = await store.getSystem('heartbeat:compute');
     const why = await computeWorkDue(store);
+    // Settle finished runs on every hourly beat (actual minutes, ticket revoked), even when nothing new starts.
+    const providers = computeProviders(store, token, repo, fetchFn, actionsBlocked, opts);
+    await settleRuns(store, providers).catch(() => null);
     if (!why) research = 'nothing to run';
     else if (w && w.state !== 'done') research = `${why}; waits: a test window is open`;
-    else if (await actionsBlocked()) research = `${why}; held: GitHub is not starting jobs (free Actions minutes used up)`;
     else if (prev && Date.now() - Date.parse(prev) < COMPUTE_EVERY_H * 3600_000) research = `${why}; started one less than ${COMPUTE_EVERY_H} h ago`;
     else {
-      const r = await fetchFn(`https://api.github.com/repos/${repo}/actions/workflows/compute-lab.yml/runs?per_page=1`, { headers: h });
-      const run = r.ok ? ((await r.json()) as any).workflow_runs?.[0] : null;
-      if (run && run.status !== 'completed') research = `${why}; a compute lab run is still going`;
-      else {
-        const code = await dispatch('compute-lab.yml', { plan: '1', benchmark: '', origin: 'engine' });
-        await store.setSystem('heartbeat:compute', now());
-        research = code === 204 ? `dispatched: ${why}` : `dispatch refused (${code})`;
-        await store.insert('audit', { id: uid('aud'), actor: 'heartbeat', action: `compute lab: ${research}`, target: 'compute-lab.yml', detail: { reason: why }, created_at: now() } as any);
-      }
+      const r = await routeCompute(store, providers, { kind: 'compute-lab', privacy: 'private', needs_sandbox: true, est_minutes: 60, inputs: { plan: '1', benchmark: '', origin: 'engine' } });
+      if (r.provider) await store.setSystem('heartbeat:compute', now());
+      research = `${why}; ${r.action}${r.provider ? '' : ` (${r.considered.map(c => `${c.id}: ${c.reason}`).join('; ')})`}`;
+      if (!r.provider) await store.insert('audit', { id: uid('aud'), actor: 'heartbeat', action: `compute lab: ${research}`.slice(0, 400), target: 'compute-router', detail: { reason: why, considered: r.considered }, created_at: now() } as any);
     }
   } catch (e) { research = `error: ${(e as Error).message.slice(0, 120)}`; }
   await store.setSystem('heartbeat:last', JSON.stringify({ at: now(), workflows: out, autopilot, improve, research }));
