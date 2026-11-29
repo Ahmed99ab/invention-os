@@ -15,8 +15,8 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
-      - name: Fibroblast atlas details
-        run: pip -q install anndata pandas h5py && python scripts/bio/atlas_probe.py
+      - name: GEO series designs
+        run: python scripts/bio/geo_probe.py GSE186527 GSE219158 GSE163973 GSE282885 GSE243716 GSE299141 GSE175650 GSE174598
       - name: Tool installs (time and size)
         if: false
         run: |
