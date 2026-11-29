@@ -199,7 +199,16 @@ export async function recordAutonomyNotice(store: Store, body: any) {
 }
 export const autonomyActive = (w: AutonomyWindow | null) => !!w && w.state !== 'done' && Date.now() >= Date.parse(w.start_at) - 15 * 60_000;
 /** Minutes between alarms: 3 while a fast window is open, otherwise the normal 15 (event pace needs no ticks). */
-export async function alarmMinutes(store: Store) { const w = await autonomyWindow(store); return autonomyActive(w) && w!.pace === 'fast' ? 3 : 15; }
+export async function alarmMinutes(store: Store) {
+  const w = await autonomyWindow(store);
+  if (autonomyActive(w) && w!.pace === 'fast') return 3;
+  return (await researchDue(store)) ? 5 : 15;
+}
+/** True when an active mission has research work due now: the alarm then comes every 5 minutes instead of 15. */
+export async function researchDue(store: Store) {
+  const r = await store.db.all<{ n: number }>(`SELECT COUNT(*) AS n FROM events e JOIN missions m ON m.id = e.mission_id WHERE e.status='pending' AND e.run_after <= ? AND m.status='active'`, [new Date().toISOString()]);
+  return Number(r[0]?.n ?? 0) > 0;
+}
 
 async function aiCoolingDown(store: Store) {
   const v = await store.getSystem('cooldown:family:workers-ai');

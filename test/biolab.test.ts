@@ -170,3 +170,12 @@ test('engine: due events are shared fairly between missions, so a new mission is
   assert.equal(ev.length, 4);
   assert.ok(ev.some(e => e.mission_id === 'mis_new'), 'the new mission gets a turn in the first batch');
 });
+
+test('scheduler: the alarm comes every 5 minutes while an active mission has research due, else every 15', async () => {
+  const { alarmMinutes } = await import('../src/worker/heartbeat.js');
+  const store = new Store(nodeSqlite()); await store.migrate(schema);
+  assert.equal(await alarmMinutes(store), 15);
+  const m = await loadSeed(store, JSON.parse(readFileSync(new URL('missions/skin-regeneration.json', root), 'utf8')));
+  await store.emit(m.id, 'cycle.start');
+  assert.equal(await alarmMinutes(store), 5);
+});

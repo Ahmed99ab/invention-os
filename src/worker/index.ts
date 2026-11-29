@@ -26,7 +26,7 @@ import { ledger, studyPrepared, type GeoFetch } from '../compute/studies.js';
 import { acquisitions, installPlan, reportTrial, vetRequests, type HttpJson } from '../compute/acquire.js';
 import { catalog, discoverModels, benchmarkOne } from '../kernel/models.js';
 import { mayReceive } from '../security/ai-policy.js';
-import { heartbeat, autonomyWindow, scheduleAutonomy, closeAutonomy, alarmMinutes, recordAutonomyResults, recordAutonomyNotice } from './heartbeat.js';
+import { heartbeat, autonomyWindow, scheduleAutonomy, closeAutonomy, alarmMinutes, recordAutonomyResults, recordAutonomyNotice, researchDue } from './heartbeat.js';
 import { chat, drill, findWeaknesses, kernelContext, reportIncident, requeueEvents, writePatch } from '../kernel/kernel.js';
 import { LIMITS, NEVER } from '../kernel/constitution.js';
 
@@ -609,14 +609,21 @@ export class Ticker {
     return new Response(JSON.stringify({ next_run: new Date(at).toISOString(), runs: (await this.state.storage.get<number>('runs')) ?? 0, last_run: (await this.state.storage.get<string>('last_run')) ?? null }), { headers: { 'content-type': 'application/json' } });
   }
   async alarm() {
-    // 15 minutes normally; every 3 minutes while a fast (accelerated) test window is open. Research work keeps its
-    // 15-minute pace either way; only the test schedule and its heartbeat move faster.
+    // 15 minutes normally; every 5 minutes while research work is due (a small batch of research events runs in
+    // between the full runs); every 3 minutes while a fast (accelerated) test window is open.
     const store = new Store(d1Adapter(this.env.DB));
     const every = await alarmMinutes(store).catch(() => 15);
     await this.state.storage.setAlarm(Date.now() + every * 60_000);
     const last = (await this.state.storage.get<string>('last_full')) ?? '1970-01-01';
     const full = Date.now() - Date.parse(last) >= 14 * 60_000;
-    if (!full) { await heartbeat(store, this.env.GH_DISPATCH_TOKEN as string | undefined, String(this.env.GH_REPO ?? 'Ahmed99ab/invention-os'), fetch, false).catch(e => console.log(`heartbeat: ${(e as Error).message}`)); return; }
+    if (!full) {
+      await heartbeat(store, this.env.GH_DISPATCH_TOKEN as string | undefined, String(this.env.GH_REPO ?? 'Ahmed99ab/invention-os'), fetch, false).catch(e => console.log(`heartbeat: ${(e as Error).message}`));
+      if (await researchDue(store).catch(() => false)) {
+        const { engine } = await engineFor(this.env, await allowlist(store));
+        await engine.tick(3).catch(e => console.log(`research tick: ${(e as Error).message}`));
+      }
+      return;
+    }
     const runs = ((await this.state.storage.get<number>('runs')) ?? 0) + 1;
     await this.state.storage.put({ runs, last_run: new Date().toISOString(), last_full: new Date().toISOString() });
     await backgroundWork(this.env, runs % 4 === 0);
