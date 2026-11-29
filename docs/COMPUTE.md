@@ -18,9 +18,9 @@ The code is `src/compute/router.ts`; the heartbeat's research driver calls it.
 |---|---|---|---|
 | GitHub Actions | integrated | 2,000 min/month (account-wide) | own budget gate |
 | CircleCI Free | integrated, needs owner sign-up | 30,000 credits = 3,000 min/month on Linux VM medium | no card, private repos, jobs stop (never bill) when credits run out; AUP and terms have no rule against this workload |
-| Azure Pipelines | not yet | 1,800 min/month for private projects, after a free-grant request form | needs the owner's request; later |
-| Kaggle notebooks | not yet | free CPU sessions | container without network namespaces, so the sandbox cannot be proven; only for public, generic work |
-| Google Cloud Build | rejected | free minutes only with a billing account and card | usage past the free tier is billed, so 0 SAR cannot be guaranteed |
+| Azure Pipelines | next candidate | free grant for private projects needs a request form (limits to be checked) | needs the owner's request |
+| Kaggle notebooks | not yet | free CPU sessions | the no-network sandbox is not yet proven there; only for public, generic work until it is |
+| Google Cloud Build | not used | needs a billing account | usage past the free tier is billed, so 0 SAR cannot be guaranteed |
 
 ## CircleCI setup (owner)
 1. Sign up at https://circleci.com/signup/ with GitHub, Free plan, no card. Set up the project `invention-os` using the existing `.circleci/config.yml`.
