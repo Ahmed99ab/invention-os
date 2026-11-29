@@ -47,7 +47,7 @@ jobs:
           path: |
             bench
             /home/runner/models
-          key: "lab-${{ hashFiles('lab/benchmarks/*/setup.sh', 'lab/benchmarks/*/prepare.py') }}"
+          key: "lab-${{ hashFiles('lab/benchmarks/*/setup.sh', 'lab/benchmarks/*/prepare.py', 'lab/bio/*.py') }}"
           restore-keys: lab-
       - name: Prepare every benchmark plug-in (data and weights; skips what the cache restored)
         run: |
@@ -59,7 +59,7 @@ jobs:
           path: |
             bench
             /home/runner/models
-          key: "lab-${{ hashFiles('lab/benchmarks/*/setup.sh', 'lab/benchmarks/*/prepare.py') }}"
+          key: "lab-${{ hashFiles('lab/benchmarks/*/setup.sh', 'lab/benchmarks/*/prepare.py', 'lab/bio/*.py') }}"
       - name: Set up the sandbox and prove its isolation
         run: |
           sudo useradd --system --no-create-home --shell /usr/sbin/nologin sbx

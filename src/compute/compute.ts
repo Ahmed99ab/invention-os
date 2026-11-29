@@ -13,7 +13,8 @@ import type { Engine } from '../engine/engine.js';
 import { backprop } from '../engine/search.js';
 import type { Experiment, Hypothesis, Mission } from '../types.js';
 import { now, sha256, uid } from '../util.js';
-import { benchmarks, benchmarkFor, better, metricDef, type Benchmark } from './benchmarks.js';
+import { benchmarks, benchmarkFor, better, metricDef, templateFor, type Benchmark } from './benchmarks.js';
+import { designStudy, studies, type GeoFetch } from './studies.js';
 import { noteToolUse } from './tools.js';
 
 export const MAX_ITERATIONS = 6;
@@ -54,14 +55,24 @@ const extractCode = (r: any) => String(r?.code ?? r?.python ?? r?.method ?? '').
 
 /** The Experimenter pre-registers; the Engineer writes version 1. Hypotheses that a benchmark can test get a
  *  compute experiment even when an earlier desk study exists, because a measurement settles more than reading. */
-export async function planCompute(engine: Engine, m: Mission, limit = 2) {
-  const bench = await benchmarkFor(engine.store, m); if (!bench) return { benchmark: null, planned: [] as string[] };
+export async function planCompute(engine: Engine, m: Mission, limit = 2, geo?: GeoFetch) {
+  const fixed = await benchmarkFor(engine.store, m), tpl = await templateFor(engine.store, m);
+  const reg = await benchmarks(engine.store);
+  const own = Object.values(await studies(engine)).filter(st => st.mission_id === m.id && st.status !== 'unusable' && reg[st.id]).map(st => reg[st.id]);
+  const options = [...(fixed ? [fixed] : []), ...own];
+  if (!options.length && !(tpl && geo)) return { benchmark: null, planned: [] as string[] };
   const exps = await engine.store.experiments(m.id);
-  const tested = new Set(exps.filter(e => e.kind === 'compute').map(e => e.hypothesis_id));
+  // A hypothesis whose study could not be built (cancelled) may get another study, at most twice.
+  const tested = new Set(exps.filter(e => e.kind === 'compute' && e.status !== 'cancelled').map(e => e.hypothesis_id));
+  const tries = (id: string) => exps.filter(e => e.kind === 'compute' && e.hypothesis_id === id && e.status === 'cancelled').length;
   const hyps = (await engine.store.hypotheses(m.id, "status IN ('proposed','unverified','feasible','testing')"))
-    .filter(h => !tested.has(h.id)).sort((a, b) => (b.scores.composite ?? 0) - (a.scores.composite ?? 0)).slice(0, limit);
-  const planned: string[] = [];
+    .filter(h => !tested.has(h.id) && tries(h.id) < 3).sort((a, b) => (b.scores.composite ?? 0) - (a.scores.composite ?? 0)).slice(0, limit);
+  const planned: string[] = [], used = new Set<string>();
   for (const h of hyps) {
+    const bench = await chooseBenchmark(engine, m, h, options, tpl && geo ? { tpl, geo } : null);
+    if (typeof bench === 'string') { await engine.store.decide(m.id, m.cycle, 'experimenter', 'no benchmark for hypothesis', `"${h.title}": ${bench}`); continue; }
+    if (!options.some(o => o.id === bench.id)) options.push(bench);
+    used.add(bench.id);
     const d = await ask<{ applicable: boolean; reason: string; plan: string; control: string; metric: string; threshold?: number; min?: number; rationale: string }>(engine.sup, 'experimenter', m,
       `Can this hypothesis be tested by running code on the benchmark below? If yes, pre-register the test NOW, before any result exists: the metric (one of ${bench.metrics.map(x => `${x.id} (${x.better} is better)`).join(', ')}; ${bench.primary} is the main one) and the pass mark on the held-out test split that would count as support: a value the metric must reach (at least, when higher is better; at most, when lower is better), on the metric's own scale (shares and gaps as fractions, e.g. 0.05 for 5%). Base the pass mark on what would be useful for the mission, not on what you expect to get. The method must also beat every baseline (${bench.baselines.join(', ')}); that rule is fixed.
 Return {"applicable": boolean, "reason": string, "plan": string, "control": string, "metric": string, "threshold": number, "rationale": string}.`,
@@ -85,7 +96,42 @@ Return {"applicable": boolean, "reason": string, "plan": string, "control": stri
     await engine.store.decide(m.id, m.cycle, 'experimenter', 'pre-registered compute experiment', `"${h.title}": ${pr.rule}. Engineer wrote version 1${v1.notes ? `: ${v1.notes}` : ''}`);
     planned.push(ex.id);
   }
-  return { benchmark: bench.id, planned };
+  return { benchmark: [...used][0] ?? fixed?.id ?? null, benchmarks: [...used], planned };
+}
+
+/** Which benchmark tests this hypothesis: the only one there is, one the Experimenter picks, or a new study it designs. */
+async function chooseBenchmark(engine: Engine, m: Mission, h: Hypothesis, options: Benchmark[], design: { tpl: Benchmark; geo: GeoFetch } | null): Promise<Benchmark | string> {
+  if (options.length === 1 && !design) return options[0];
+  const c = await ask<{ benchmark: string; reason: string }>(engine.sup, 'experimenter', m,
+    `Which benchmark can test this hypothesis best? Pick one by id${design ? ', or answer "new_study" when none of them measures what the hypothesis is about and a new study on other public single-cell data would' : ''}.
+Return {"benchmark": string, "reason": string}.`,
+    { hypothesis: { title: h.title, mechanism: h.mechanism }, benchmarks: options.map(b => ({ id: b.id, title: b.title, task: b.task.slice(0, 600), data: b.data.slice(0, 600) })) }, 400);
+  const pick = options.find(o => o.id === c?.benchmark);
+  if (pick) return pick;
+  if (design && (c?.benchmark === 'new_study' || !options.length)) return designStudy(engine, m, h, design.tpl, design.geo);
+  return options[0] ?? 'no benchmark chosen';
+}
+
+/** What the lab learned in this mission's earlier compute experiments: each one's hypothesis, benchmark, verdict and
+ *  numbers, and the code of the best measured method on the same benchmark family, so a new method starts from the
+ *  lab's best rather than from nothing. Built from stored runs only: no model writes it. */
+export async function notebook(engine: Engine, m: Mission, ex: Experiment, bench: Benchmark) {
+  const reg = await benchmarks(engine.store), family = (id: string) => reg[id]?.template ?? id;
+  const done = (await engine.store.experiments(m.id)).filter(e => e.kind === 'compute' && e.id !== ex.id && (e.status === 'passed' || e.status === 'failed'));
+  const entries = [];
+  let bestPrior: { ex: Experiment; v: number; value: number; sign: number } | null = null;
+  for (const e of done.slice(-12)) {
+    const pr = prereg(e); if (!pr) continue;
+    const rs = await runs(engine, e.id), b = best(rs, pr), fin = rs.find(r => r.split === 'test');
+    const h = await engine.store.get<Hypothesis>('hypotheses', e.hypothesis_id);
+    entries.push({ hypothesis: h?.title ?? '', benchmark: pr.benchmark, verdict: e.status, preregistered: pr.rule,
+      best_dev: b?.metrics?.[pr.metric] ?? null, held_out_test: fin?.metrics?.[pr.metric] ?? null, versions: rs.filter(r => r.split === 'dev').length,
+      result: String(e.result ?? '').slice(0, 300) });
+    const v = fin?.metrics?.[pr.metric], sign = direction(pr) === 'lower' ? -1 : 1;
+    if (b && family(pr.benchmark) === family(bench.id) && Number.isFinite(v) && pr.metric === (prereg(ex)?.metric ?? pr.metric) && (!bestPrior || sign * v > bestPrior.sign * bestPrior.value)) bestPrior = { ex: e, v: b.iteration, value: v, sign };
+  }
+  const code0 = bestPrior ? await code(engine, bestPrior.ex.id, bestPrior.v) : null;
+  return { earlier_experiments: entries, best_prior_method: code0 ? { experiment: bestPrior!.ex.id, held_out_value: bestPrior!.value, note: 'measured on another hypothesis or study; reuse what helps, the evaluator judges this one afresh', code: code0.slice(0, 6000) } : null };
 }
 
 async function writeMethod(engine: Engine, m: Mission, h: Hypothesis, bench: Benchmark, ex: Experiment, history: ComputeRun[]) {
@@ -102,7 +148,7 @@ async function writeMethod(engine: Engine, m: Mission, h: Hypothesis, bench: Ben
 Return {"analysis": string, "change": string, "code": string} where code is the complete new Python module.`
       : `Write the first version of a method that tests the hypothesis on this benchmark. Start with the simplest faithful implementation of the hypothesis.
 Return {"notes": string, "code": string} where code is the complete Python module.`,
-    { hypothesis: { title: h.title, mechanism: h.mechanism }, interface: bench.interface, task: bench.task, metrics: bench.metrics, preregistered: prereg(ex), baselines_on_dev: base, attempts, last_version_code: prev }, 3500);
+    { hypothesis: { title: h.title, mechanism: h.mechanism }, interface: bench.interface, task: bench.task, metrics: bench.metrics, preregistered: prereg(ex), baselines_on_dev: base, attempts, last_version_code: prev, lab_notebook: await notebook(engine, m, ex, bench) }, 3500);
   return { code: extractCode(r), notes: String(r?.change ?? r?.notes ?? '').slice(0, 300), analysis: String(r?.analysis ?? '').slice(0, 600) };
 }
 
@@ -110,7 +156,7 @@ Return {"notes": string, "code": string} where code is the complete Python modul
  *  version has already run (the loop stopped), the runner goes straight to the held-out test with best_iteration. */
 export async function computeQueue(engine: Engine) {
   const list = await engine.store.list<Experiment>('experiments', "kind='compute' AND status IN ('ready','running')");
-  const reg = await benchmarks(engine.store);
+  const reg = await benchmarks(engine.store), allStudies = await studies(engine);
   const out = [];
   for (const ex of list) {
     const pr = prereg(ex); if (!pr || !reg[pr.benchmark]) continue;
@@ -121,8 +167,10 @@ export async function computeQueue(engine: Engine) {
     const h = await engine.store.get<Hypothesis>('hypotheses', ex.hypothesis_id);
     if (ex.status === 'ready') await engine.store.update('experiments', ex.id, { status: 'running', updated_at: now() });
     const b = best(done, pr);
+    const bench = reg[pr.benchmark], st = bench.template ? allStudies[pr.benchmark] : undefined;
     out.push({
-      id: ex.id, benchmark: pr.benchmark, preregistered: pr, hypothesis: h?.title ?? '', max_iterations: MAX_ITERATIONS,
+      id: ex.id, benchmark: pr.benchmark, plugin: bench.template ?? pr.benchmark,
+      study: st ? { id: st.id, cell_type: st.cell_type, dev: st.dev, test: st.test } : null, preregistered: pr, hypothesis: h?.title ?? '', max_iterations: MAX_ITERATIONS,
       iteration: latest.v, code: latest.content, code_sha256: await sha256(latest.content),
       already_ran: done.some(r => r.split === 'dev' && r.iteration === latest.v),
       best_iteration: b?.iteration ?? null, best_code: b ? versions.find(x => x.v === b.iteration)?.content ?? null : null,

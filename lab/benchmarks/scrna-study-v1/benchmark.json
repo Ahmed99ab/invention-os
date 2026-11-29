@@ -1,0 +1,60 @@
+{
+ "id": "scrna-study-v1",
+ "title": "Engine-designed single-cell study: a case-vs-control cell programme found in one public cohort and tested on an independent one",
+ "study_template": true,
+ "areas": [
+  "skin",
+  "lung",
+  "liver",
+  "heart",
+  "kidney",
+  "gut",
+  "immune",
+  "musculoskeletal",
+  "nervous",
+  "other"
+ ],
+ "cell_types": [
+  "fibroblast",
+  "keratinocyte",
+  "endothelial",
+  "myeloid",
+  "t_cell",
+  "pericyte_smc",
+  "all"
+ ],
+ "match": "biolog|single[- ]cell|scRNA|transcriptom|gene regulat|fibroblast|fibro|scar|wound|regenerat|tissue|disease|immun|tumou?r|cancer|بيولوج|خلي|جين|نسيج|مرض|ندب|تليف|تجدد|التئام",
+ "task": "Each cell is one cell of the study's cell type, measured by single-cell RNA sequencing. A method gives every cell a score: higher means more like a cell from the case group (for example a disease or a non-regenerating state). It sees only gene expression, never which sample or group a cell came from. The development cohort and the held-out test cohort are two independent public GEO series chosen for this study. Success is a programme (a pathway, a regulator's targets, a cell state) that ranks case cells above control cells in BOTH cohorts, the way a shared mechanism would.",
+ "data": "Two public GEO series, processed identically by lab/bio/scrna.py (quality control, the same marker rule for the cell type, normalisation to 10,000 counts and log1p, genes measured in both, at most 2,500 cells per sample, at least 50 per sample). The cohorts, the samples and their case or control labels are fixed in the study's specification before any method runs; the test cohort is used once, for the final measurement.",
+ "metrics": [
+  {
+   "id": "auroc",
+   "meaning": "probability that a random case cell scores above a random control cell (0.5 is chance, 1 is perfect)",
+   "better": "higher",
+   "format": "number"
+  },
+  {
+   "id": "sample_auroc",
+   "meaning": "the same on each sample's mean score (few samples per group, so coarse)",
+   "better": "higher",
+   "format": "number"
+  }
+ ],
+ "primary": "auroc",
+ "entrypoint": "score",
+ "interface": "A Python 3.11 module that defines score(adata) -> numpy array of shape (adata.n_obs,), one float per cell, higher = more like the case group. adata is an anndata.AnnData: adata.X is log1p of counts normalised to 10,000 per cell (scipy sparse, float32), adata.layers['counts'] the raw counts, adata.var_names human gene symbols (the genes measured in both cohorts). No sample, donor or label information is given.\nIt runs offline in a sandbox: no network, no environment variables, 2 CPU cores, about 5 GB RAM, 15 minutes.\nInstalled packages: numpy, scipy, pandas, scikit-learn, anndata, scanpy, decoupler, torch (CPU). Prior-knowledge tables exist ONLY at these local files (read with pandas.read_csv):\n- /models/decoupler/progeny_human.csv  (PROGENy pathway footprints: columns source=pathway e.g. TGFb, Hypoxia, NFkB, WNT; target=gene; weight)\n- /models/decoupler/collectri_human.csv (CollecTRI regulons: source=transcription factor e.g. TEAD1, SMAD3, EN1 if present; target; weight = +1 activation or -1 repression)\n- /models/decoupler/hallmark_human.csv (MSigDB hallmark gene sets: source=set name e.g. HALLMARK_TGF_BETA_SIGNALING; target=gene)\nThe column names of each file are listed in /models/decoupler/README.json. decoupler methods (for example decoupler ulm/mlm/aucell) can be run on adata with these tables as the network. Do not read or write any other file.",
+ "baselines": [
+  "random_score",
+  "library_size",
+  "detected_genes"
+ ],
+ "limitations": [
+  "Few samples per group: sample-level conclusions are weak; the interval resamples whole samples to reflect this.",
+  "Case and control labels come from the GEO sample descriptions as read when the study was designed; a mislabelled sample would bias the result.",
+  "Cells are selected by a fixed marker rule, not by each study's own annotation.",
+  "Associations in patient or donor tissue, not interventions: a high score shows a programme marks case cells, not that it causes the condition or that targeting it would treat it.",
+  "Computational result only: no experimental or clinical validation."
+ ],
+ "sandbox_timeout": 900,
+ "sandbox_check": "python -c \"import anndata,scanpy,decoupler,pandas as pd;[pd.read_csv(f'/models/decoupler/{n}.csv',nrows=3) for n in ('progeny_human','collectri_human','hallmark_human')];print('ok: offline anndata, scanpy, decoupler and every prior-knowledge table')\""
+}

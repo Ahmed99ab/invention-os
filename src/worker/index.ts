@@ -22,6 +22,7 @@ import { computeFinal, computeIteration, computeQueue, planCompute } from '../co
 import { outputs } from '../compute/outputs.js';
 import { benchmarks, registerBenchmarks } from '../compute/benchmarks.js';
 import { registerTools, tools } from '../compute/tools.js';
+import { ledger, studyPrepared, type GeoFetch } from '../compute/studies.js';
 import { catalog, discoverModels, benchmarkOne } from '../kernel/models.js';
 import { mayReceive } from '../security/ai-policy.js';
 import { heartbeat, autonomyWindow, scheduleAutonomy, closeAutonomy, alarmMinutes, recordAutonomyResults, recordAutonomyNotice } from './heartbeat.js';
@@ -50,6 +51,16 @@ async function routes(env: Env, store: Store) {
   for (const m of pool.models) { const u = await pool.coolingUntil(m); if (u) cooling[m.id] = u; }
   return { models: pool.models.map(m => ({ id: m.id, tier: m.tier, family: m.family, model: m.provider.model, free: m.provider.price[0] === 0 && m.provider.price[1] === 0 })), by_role: out, cooling };
 }
+
+/** NCBI E-utilities (public, read-only, free; at most 3 requests a second without a key): GEO dataset discovery for
+ *  the biology lab. Only this fixed host is reachable through it, and only GET. */
+const geoFetch: GeoFetch = async (path) => {
+  if (!/^(esearch|esummary)\.fcgi\?/.test(path)) throw new Error('only GEO search and summary are allowed');
+  await new Promise(r => setTimeout(r, 400));
+  const r = await fetch(`https://eutils.ncbi.nlm.nih.gov/entrez/eutils/${path}`, { headers: { 'user-agent': 'invention-os-biolab/1.0' } });
+  if (!r.ok) throw new Error(`GEO ${r.status}`);
+  return r.json();
+};
 
 async function allowlist(store: Store) {
   return [...new Set((await store.missions()).flatMap(m => m.policy.fetchAllowlist ?? []))];
@@ -273,6 +284,7 @@ export default {
     if (req.method === 'GET' && url.pathname === '/api/compute/benchmarks') return json(Object.values(await benchmarks(store)));
     if (req.method === 'GET' && url.pathname === '/api/compute/tools') return json(await tools(store));
     if (url.pathname === '/api/compute/queue') return json(await computeQueue(engine));
+    if (req.method === 'GET' && (m = url.pathname.match(/^\/api\/biolab\/([\w-]+)$/))) return json(await ledger(engine, m[1]));
     if (url.pathname === '/api/experiments/ready') {
       // Approved prototype experiments with their code, for the sandbox runner.
       const ready = await store.list<any>('experiments', "status='ready' AND kind='prototype'");
@@ -529,14 +541,15 @@ export default {
         const lim = Math.min(3, Number(body.limit) || 2);
         try {
           let r;
-          try { r = await planCompute(engine, mi, lim); }
-          catch (e) { if (!(engine.opts.rollCycleOnCap && e instanceof BudgetExceeded && /^cycle call cap/.test(e.message) && await engine.rollCycle(mi, e.message))) throw e; r = await planCompute(engine, mi, lim); }
+          try { r = await planCompute(engine, mi, lim, geoFetch); }
+          catch (e) { if (!(engine.opts.rollCycleOnCap && e instanceof BudgetExceeded && /^cycle call cap/.test(e.message) && await engine.rollCycle(mi, e.message))) throw e; r = await planCompute(engine, mi, lim, geoFetch); }
           out.push({ mission: mi.id, ...r });
         }
         catch (e) { out.push({ mission: mi.id, error: `${(e as Error).name}: ${(e as Error).message}`.slice(0, 500) }); await store.decide(mi.id, mi.cycle, 'compute_lab', 'planning failed', (e as Error).message); }
       }
       return json(out);
     }
+    if ((m = url.pathname.match(/^\/api\/compute\/studies\/([\w-]+)\/prepared$/))) return json(await studyPrepared(engine, m[1], body as any));
     if ((m = url.pathname.match(/^\/api\/compute\/([\w-]+)\/(iteration|final)$/))) {
       let r: any;
       try { r = m[2] === 'iteration' ? await computeIteration(engine, m[1], body) : await computeFinal(engine, m[1], body); }

@@ -4,7 +4,7 @@ name: Biology lab feasibility probe
 on:
   push:
     branches: ['gateway-*']
-    paths: ['scripts/bio/**', '.github/workflows/bio-feasibility.yml']
+    paths: ['lab/bio/**', 'lab/benchmarks/scrna-study-v1/**', 'scripts/bio/**', '.github/workflows/bio-feasibility.yml']
 permissions: { contents: read }
 jobs:
   probe:
@@ -15,7 +15,15 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
+      - name: Engine study path on real data (GEO discovery, GSM-based study built by the template, trusted baselines)
+        run: |
+          python -m venv /tmp/venv && /tmp/venv/bin/pip install -q -r lab/compute/requirements.txt
+          bash lab/benchmarks/scrna-study-v1/setup.sh "$PWD/bench/x" "$PWD/models" /tmp/venv/bin/python
+          sudo mkdir -p /models && sudo cp -r models/. /models/
+          /tmp/venv/bin/python scripts/bio/study_probe.py "$PWD/bench/skin-study-probe0001"
+          /usr/bin/time -v /tmp/venv/bin/python scripts/bio/dryrun.py lab/benchmarks/scrna-study-v1 bench/skin-study-probe0001 2>&1 | grep -E "auroc|Maximum resident|Elapsed|FAILED|Error"
       - name: Dry run of the skin fibrosis plug-in (real data, trusted baselines only)
+        if: false
         run: |
           python -m venv /tmp/venv && /tmp/venv/bin/pip install -q -r lab/compute/requirements.txt
           s=$(date +%s); bash lab/benchmarks/skin-fibrosis-fib-v1/setup.sh "$PWD/bench" "$PWD/models" /tmp/venv/bin/python; echo "setup: $(( $(date +%s)-s ))s"

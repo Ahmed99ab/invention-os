@@ -10,7 +10,7 @@ The sandbox: a separate Unix user (no access to this process's environment or fi
 with no interfaces (no network at all), an empty environment, a time limit, and inputs without labels. Truth exists
 only in this process's memory.
 Env: ENGINE_URL, ENGINE_TOKEN, CF_ACCESS_CLIENT_ID/SECRET, DATA_ROOT, EVIDENCE_DIR, RUN_URL, SANDBOX_PY."""
-import hashlib, importlib.util, json, os, platform, shutil, subprocess, sys, time, urllib.request
+import hashlib, importlib.util, json, os, platform, re, shutil, subprocess, sys, time, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGINS = os.path.join(os.path.dirname(HERE), "benchmarks")
@@ -52,14 +52,16 @@ class Bench:
     """A loaded plug-in with its data, staged splits and baseline results (loaded on first use)."""
     _cache = {}
     @classmethod
-    def get(cls, bid):
-        if bid not in cls._cache: cls._cache[bid] = Bench(bid)
+    def get(cls, bid, plugin=None):
+        if bid not in cls._cache: cls._cache[bid] = Bench(bid, plugin or bid)
         return cls._cache[bid]
-    def __init__(self, bid):
-        self.id, self.dir = bid, os.path.join(PLUGINS, bid)
-        if not os.path.isdir(self.dir) or os.path.sep in bid: raise ValueError(f"unknown benchmark plug-in {bid}")
+    def __init__(self, bid, plugin):
+        """bid names the data (bench/<bid>); plugin the code that runs it (the template, for an engine-designed study)."""
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,60}", bid) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,60}", plugin): raise ValueError(f"bad benchmark id {bid}")
+        self.id, self.dir = bid, os.path.join(PLUGINS, plugin)
+        if not os.path.isdir(self.dir): raise ValueError(f"unknown benchmark plug-in {plugin}")
         self.meta = json.load(open(os.path.join(self.dir, "benchmark.json")))
-        spec = importlib.util.spec_from_file_location(f"plugin_{bid.replace('-', '_')}", os.path.join(self.dir, "plugin.py"))
+        spec = importlib.util.spec_from_file_location(f"plugin_{plugin.replace('-', '_')}", os.path.join(self.dir, "plugin.py"))
         sys.path.insert(0, self.dir); self.mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(self.mod); sys.path.pop(0)
         self.data = os.path.join(DATA_ROOT, bid)
         raw = open(os.path.join(self.data, "manifest.json"), "rb").read()
@@ -124,9 +126,31 @@ ENV = None
 def fmt(m, metric):
     return f"{metric}={m[metric]:.4f}" + (f" (95% CI {m['ci95'][metric][0]:.4f}-{m['ci95'][metric][1]:.4f})" if m.get("ci95", {}).get(metric) else "")
 
+def prepare_study(job):
+    """Builds an engine-designed study's data with its template's prepare.py (on the runner, with network, outside the
+    sandbox) and tells the engine whether it worked. Returns True when the data is there."""
+    st, bid = job["study"], job["benchmark"]; out = os.path.join(DATA_ROOT, bid)
+    if os.path.exists(os.path.join(out, "manifest.json")): return True
+    spec = os.path.join(EVID, f"study-{bid}.json"); json.dump(st, open(spec, "w"), indent=1)
+    log(f"\n=== preparing study {bid}: {st['cell_type']} cells, dev {st['dev']['gse']}, test {st['test']['gse']}")
+    t0 = time.time()
+    p = subprocess.run([PY, os.path.join(PLUGINS, job["plugin"], "prepare.py"), out, spec], capture_output=True, text=True, timeout=3600)
+    text = (p.stdout + "\n" + p.stderr)[-20000:]; open(os.path.join(EVID, f"study-{bid}.log"), "w").write(text)
+    ok = p.returncode == 0 and os.path.exists(os.path.join(out, "manifest.json"))
+    summary = None
+    if ok:
+        man = json.load(open(os.path.join(out, "manifest.json")))
+        summary = {k: {kk: vv for kk, vv in v.items() if kk not in ("labels", "sample_of_cell")} for k, v in man["splits"].items()}
+    else: shutil.rmtree(out, ignore_errors=True)
+    err = next((l for l in reversed(text.strip().splitlines()) if l.strip()), "no output")[:400] if not ok else None
+    log(f"  study {bid}: {'built' if ok else 'unusable: ' + err} ({round(time.time() - t0)}s)")
+    api("POST", f"/api/compute/studies/{bid}/prepared", {"ok": ok, "summary": summary, "error": err, "run_url": RUN_URL})
+    return ok
+
 def run_job(job):
     ex = job["id"]; pr = job["preregistered"]; metric = pr["metric"]
-    b = Bench.get(job["benchmark"])
+    if job.get("study") and not prepare_study(job): return
+    b = Bench.get(job["benchmark"], job.get("plugin"))
     log(f"\n=== {ex} [{b.id}]: {job['hypothesis']}\n    pre-registered: {pr['rule']}")
     code, it, history = job["code"], job["iteration"], []
     common = {"env": ENV, "data_sha256": b.data_sha, "run_url": RUN_URL}

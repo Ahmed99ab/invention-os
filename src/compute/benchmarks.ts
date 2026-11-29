@@ -19,6 +19,12 @@ export interface Benchmark {
   baselines: string[];
   limitations: string[];
   registered_at?: string;
+  /** A template plug-in (no data of its own): the engine designs studies on it (src/compute/studies.ts). */
+  study_template?: boolean;
+  areas?: string[];
+  cell_types?: string[];
+  /** Set on a study's benchmark: the template plug-in whose code (prepare, stage, evaluate, baselines) runs it. */
+  template?: string;
 }
 
 const KEY = 'compute:benchmarks';
@@ -37,11 +43,38 @@ export function validBenchmark(b: any): Benchmark | string {
     id: b.id, title: s(b.title, 200), match: s(b.match, 400), task: s(b.task, 2000), data: s(b.data, 2000), metrics, primary: b.primary,
     entrypoint: b.entrypoint, interface: s(b.interface, 4000), baselines: (Array.isArray(b.baselines) ? b.baselines : []).slice(0, 8).map((x: unknown) => s(x, 60)),
     limitations: (Array.isArray(b.limitations) ? b.limitations : []).slice(0, 10).map((x: unknown) => s(x, 400)),
+    ...(b.study_template === true ? {
+      study_template: true,
+      areas: (Array.isArray(b.areas) ? b.areas : []).filter((x: unknown) => /^[a-z_]{2,30}$/.test(String(x))).slice(0, 30),
+      cell_types: (Array.isArray(b.cell_types) ? b.cell_types : []).filter((x: unknown) => /^[a-z_]{2,30}$/.test(String(x))).slice(0, 30),
+    } : {}),
   };
 }
 
+/** The registered plug-ins plus one benchmark per usable engine-designed study whose template is registered. */
 export async function benchmarks(store: Store): Promise<Record<string, Benchmark>> {
-  try { return JSON.parse((await store.getSystem(KEY)) ?? '{}'); } catch { return {}; }
+  let reg: Record<string, Benchmark> = {}, studies: Record<string, any> = {};
+  try { reg = JSON.parse((await store.getSystem(KEY)) ?? '{}'); } catch { /* empty */ }
+  try { studies = JSON.parse((await store.getSystem(STUDIES_KEY)) ?? '{}'); } catch { /* empty */ }
+  for (const st of Object.values(studies)) {
+    const tpl = reg[st.template];
+    if (tpl?.study_template && st.status !== 'unusable') reg[st.id] = studyBenchmark(tpl, st);
+  }
+  return reg;
+}
+export const STUDIES_KEY = 'compute:studies';
+
+/** A study's benchmark: the template's metrics, interface and baselines, with the study's own cohorts. Never matched
+ *  by mission text (only the study's own mission plans on it). */
+export function studyBenchmark(tpl: Benchmark, st: any): Benchmark {
+  const c = (x: any) => `${x.gse} (${String(x.title ?? '').slice(0, 160)}): ${x.case.length} ${x.case_label} vs ${x.control.length} ${x.control_label} samples`;
+  return {
+    ...tpl, id: st.id, template: tpl.id, study_template: undefined, areas: undefined, cell_types: undefined, match: '(?!)',
+    title: `Study ${st.id}: ${String(st.question ?? '').slice(0, 160)}`,
+    task: `${tpl.task}\nThis study: ${st.cell_type} cells. Question: ${String(st.question ?? '').slice(0, 400)}`,
+    data: `${tpl.data}\nDevelopment cohort: ${c(st.dev)}. Held-out test cohort: ${c(st.test)}.`,
+    limitations: [...tpl.limitations, ...(st.assumptions ? [`Design assumptions: ${String(st.assumptions).slice(0, 300)}`] : [])],
+  };
 }
 
 /** Replaces the registry with the plug-ins the runner carries (a plug-in removed from the repository disappears). */
@@ -61,9 +94,17 @@ export const better = (d: MetricDef, a: number, b: number) => d.better === 'lowe
 
 /** The benchmark that serves a mission: the one whose pattern matches its title and problem most often. */
 export async function benchmarkFor(store: Store, m: Pick<Mission, 'title' | 'problem'>): Promise<Benchmark | null> {
+  return bestMatch(store, m, b => !b.study_template && !b.template);
+}
+/** The study template a mission can design its own studies on (for example scrna-study-v1 for biology missions). */
+export async function templateFor(store: Store, m: Pick<Mission, 'title' | 'problem'>): Promise<Benchmark | null> {
+  return bestMatch(store, m, b => !!b.study_template);
+}
+async function bestMatch(store: Store, m: Pick<Mission, 'title' | 'problem'>, keep: (b: Benchmark) => boolean) {
   const text = `${m.title} ${m.problem}`;
   let best: Benchmark | null = null, hits = 0;
   for (const b of Object.values(await benchmarks(store))) {
+    if (!keep(b)) continue;
     const n = (text.match(new RegExp(b.match, 'gi')) ?? []).length;
     if (n > hits) { best = b; hits = n; }
   }
