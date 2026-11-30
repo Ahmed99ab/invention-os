@@ -18,12 +18,22 @@ for i in 1 2 3 4 5 6 7 8; do curl -fsS "${auth[@]}" "$ENGINE_URL/api/state" -o /
 [ -s /tmp/state.json ] || { echo "::error::could not read /api/state as the ci identity"; exit 1; }
 curl -fsS "${auth[@]}" "$ENGINE_URL/api/ticker" -o /tmp/ticker.json || echo '{}' > /tmp/ticker.json
 unauth=$(curl -s -o /dev/null -w '%{http_code}' "$ENGINE_URL/api/state")
+# Cloudflare's own counters for the free daily limits (D1 rows read: 5,000,000; Workers requests: 100,000).
+daily_usage() {
+  local cf=https://api.cloudflare.com/client/v4 id d q
+  id=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$cf/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database?name=invention-engine" 2>/dev/null | jq -r '.result[0].uuid // empty') || true
+  d=$(date -u +%F)
+  q=$(jq -n --arg a "$CLOUDFLARE_ACCOUNT_ID" --arg d "$d" --arg id "$id" '{query: "query($a:String!,$d:Date!,$id:String!){viewer{accounts(filter:{accountTag:$a}){d1AnalyticsAdaptiveGroups(limit:1,filter:{date:$d,databaseId:$id}){sum{rowsRead rowsWritten}} workersInvocationsAdaptive(limit:1,filter:{date:$d}){sum{requests}}}}}", variables: {a: $a, d: $d, id: $id}}')
+  curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'content-type: application/json' "$cf/graphql" --data "$q" 2>/dev/null \
+    | jq -r '.data.viewer.accounts[0] | "D1 rows read \(.d1AnalyticsAdaptiveGroups[0].sum.rowsRead // "?") of 5000000, rows written \(.d1AnalyticsAdaptiveGroups[0].sum.rowsWritten // "?") of 100000; Workers requests \(.workersInvocationsAdaptive[0].sum.requests // "?") of 100000"' 2>/dev/null || echo "not readable with this token"
+}
 {
   echo "## Invention OS health $(date -u +%Y-%m-%dT%H:%MZ)"
   echo "- Cloudflare token: $status; expires ${exp:-never}${days:+ (in $days days)}"
   echo "- Scheduler: $(jq -r '"\(.scheduler) · runs \(.runs) · last \(.last_run) · next \(.next_run)"' /tmp/ticker.json)"
   echo "- Unauthenticated /api/state answers: $unauth (must not be 200)"
   echo "- Access lock: $([ -n "${CF_ACCESS_CLIENT_ID:-}" ] && echo on || echo 'off (OWNER_EMAIL secret missing)')"
+  echo "- Free daily limits used today (UTC): $(daily_usage)"
   jq -r '
     "### Mission: \(.mission.title // "none")",
     "- Status \(.mission.status // "-") · cycle \(.mission.cycle // 0) · project \(.mission.project_id // "-")",

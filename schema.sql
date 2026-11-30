@@ -91,6 +91,18 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE INDEX IF NOT EXISTS idx_events_pending ON events(status, run_after);
 CREATE INDEX IF NOT EXISTS idx_hyp_mission ON hypotheses(mission_id, status);
 CREATE INDEX IF NOT EXISTS idx_claims_cap ON claims(mission_id, capability);
+-- Free D1 plan: 5 million rows read a day, and a scan without an index reads the whole table. Every model call checks
+-- the day's usage in costs (per provider, mission, project, all), so these lookups must use indexes (2026-11-30: the
+-- engine stopped answering for about three hours until the daily reset).
+CREATE INDEX IF NOT EXISTS idx_costs_provider_day ON costs(provider, created_at);
+CREATE INDEX IF NOT EXISTS idx_costs_mission_day ON costs(mission_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_costs_day ON costs(created_at);
+CREATE INDEX IF NOT EXISTS idx_decisions_mission ON decisions(mission_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_experiments_mission ON experiments(mission_id, status);
+CREATE INDEX IF NOT EXISTS idx_experiments_kind ON experiments(kind, status);
+CREATE INDEX IF NOT EXISTS idx_sources_mission ON sources(mission_id);
+CREATE INDEX IF NOT EXISTS idx_gaps_mission ON gaps(mission_id, status);
+CREATE INDEX IF NOT EXISTS idx_events_mission ON events(mission_id, status);
 -- Evolution engine. One table for radar findings, roadmap proposals and model evaluations; one for releases
 -- (versioned snapshots of the runtime configuration, used for rollback). Every change is also an audit row.
 CREATE TABLE IF NOT EXISTS evolution_items (
@@ -108,6 +120,7 @@ CREATE TABLE IF NOT EXISTS releases (
 CREATE TABLE IF NOT EXISTS audit (
   id TEXT PRIMARY KEY, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT, detail TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_audit_day ON audit(created_at);
 -- Owner-only security. Passkeys (WebAuthn) are the sign-in; sessions are server-side and revocable; every
 -- sign-in attempt is logged. Only hashes of session tokens and recovery codes are stored.
 CREATE TABLE IF NOT EXISTS passkeys (
