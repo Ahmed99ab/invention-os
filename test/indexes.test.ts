@@ -18,10 +18,13 @@ test('hot lookups use indexes, not full table scans', async () => {
     ["SELECT * FROM experiments WHERE kind='compute' AND status IN ('ready','running')", []],
     ['SELECT * FROM experiments WHERE mission_id=?', ['m']],
     ['SELECT * FROM decisions WHERE mission_id=? ORDER BY created_at DESC LIMIT 20', ['m']],
+    ["SELECT COUNT(*) n FROM claims c WHERE mission_id=? AND status='verified' AND updated_at>=? AND NOT EXISTS (SELECT 1 FROM sources s WHERE s.kind='seed' AND c.source_ids LIKE '%'||s.id||'%' AND c.quote IS NULL)", ['m', t]],
+    ["SELECT * FROM sources WHERE url=? AND IFNULL(content_hash,'')=IFNULL(?,'')", ['u', null]],
+    ['SELECT MIN(created_at) t FROM decisions WHERE mission_id=? AND cycle>=?', ['m', 1]],
     ["SELECT COUNT(*) AS n FROM events e JOIN missions m ON m.id = e.mission_id WHERE e.status='pending' AND e.run_after <= ? AND m.status='active'", [t]],
   ];
   for (const [q, p] of hot) {
     const plan = (await s.db.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${q}`, p)).map(r => r.detail).join(' | ');
-    assert.doesNotMatch(plan, /^SCAN (costs|experiments|decisions|events)\b|\| SCAN (costs|experiments|decisions|events)\b/, `${q}\n  ${plan}`);
+    assert.doesNotMatch(plan, /(^|\| )SCAN (costs|experiments|decisions|events|sources|claims|s|c|e)\b/, `${q}\n  ${plan}`);
   }
 });
