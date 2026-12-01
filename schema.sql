@@ -103,6 +103,16 @@ CREATE INDEX IF NOT EXISTS idx_experiments_kind ON experiments(kind, status);
 CREATE INDEX IF NOT EXISTS idx_sources_mission ON sources(mission_id);
 CREATE INDEX IF NOT EXISTS idx_gaps_mission ON gaps(mission_id, status);
 CREATE INDEX IF NOT EXISTS idx_events_mission ON events(mission_id, status);
+-- 2026-12-01: still 3 million rows read by 09:00 UTC. The progress check's "seed source" subquery scanned every source
+-- for every verified claim, and each fetched source was de-duplicated by scanning all sources.
+CREATE INDEX IF NOT EXISTS idx_sources_kind ON sources(kind);
+CREATE INDEX IF NOT EXISTS idx_sources_url ON sources(url);
+CREATE INDEX IF NOT EXISTS idx_decisions_cycle ON decisions(mission_id, cycle);
+CREATE INDEX IF NOT EXISTS idx_history_mission ON history(mission_id, cycle);
+CREATE INDEX IF NOT EXISTS idx_critiques_hyp ON critiques(hypothesis_id);
+CREATE INDEX IF NOT EXISTS idx_approvals_status ON approvals(status);
+CREATE INDEX IF NOT EXISTS idx_artifacts_mission ON artifacts(mission_id, kind);
+CREATE INDEX IF NOT EXISTS idx_method_changes_mission ON method_changes(mission_id, status);
 -- Evolution engine. One table for radar findings, roadmap proposals and model evaluations; one for releases
 -- (versioned snapshots of the runtime configuration, used for rollback). Every change is also an audit row.
 CREATE TABLE IF NOT EXISTS evolution_items (

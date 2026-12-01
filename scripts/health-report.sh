@@ -19,6 +19,13 @@ for i in 1 2 3 4 5 6 7 8; do curl -fsS "${auth[@]}" "$ENGINE_URL/api/state" -o /
 curl -fsS "${auth[@]}" "$ENGINE_URL/api/ticker" -o /tmp/ticker.json || echo '{}' > /tmp/ticker.json
 unauth=$(curl -s -o /dev/null -w '%{http_code}' "$ENGINE_URL/api/state")
 # Cloudflare's own counters for the free daily limits (D1 rows read: 5,000,000; Workers requests: 100,000).
+top_queries() {
+  local cf=https://api.cloudflare.com/client/v4 id q
+  id=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$cf/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database?name=invention-engine" 2>/dev/null | jq -r '.result[0].uuid // empty') || true
+  q=$(jq -n --arg a "$CLOUDFLARE_ACCOUNT_ID" --arg d "$(date -u +%F)T00:00:00Z" --arg id "$id" '{query: "query($a:String!,$d:Time!,$id:String!){viewer{accounts(filter:{accountTag:$a}){d1QueriesAdaptiveGroups(limit:8,filter:{datetime_geq:$d,databaseId:$id},orderBy:[sum_rowsRead_DESC]){count sum{rowsRead} dimensions{query}}}}}", variables: {a: $a, d: $d, id: $id}}')
+  curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'content-type: application/json' "$cf/graphql" --data "$q" 2>/dev/null \
+    | jq -r '.data.viewer.accounts[0].d1QueriesAdaptiveGroups[]? | "  - \(.sum.rowsRead) rows, \(.count) runs: \(.dimensions.query[0:160])"' 2>/dev/null || echo "  not readable with this token"
+}
 daily_usage() {
   local cf=https://api.cloudflare.com/client/v4 id d q
   id=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$cf/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database?name=invention-engine" 2>/dev/null | jq -r '.result[0].uuid // empty') || true
@@ -34,6 +41,7 @@ daily_usage() {
   echo "- Unauthenticated /api/state answers: $unauth (must not be 200)"
   echo "- Access lock: $([ -n "${CF_ACCESS_CLIENT_ID:-}" ] && echo on || echo 'off (OWNER_EMAIL secret missing)')"
   echo "- Free daily limits used today (UTC): $(daily_usage)"
+  echo "- Heaviest database queries today (rows read):"; top_queries
   jq -r '
     "### Mission: \(.mission.title // "none")",
     "- Status \(.mission.status // "-") · cycle \(.mission.cycle // 0) · project \(.mission.project_id // "-")",
