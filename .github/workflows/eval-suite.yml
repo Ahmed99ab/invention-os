@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { ref: main, persist-credentials: false }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with: { node-version: 22 }
       - run: npm ci && npx tsc -p .
       - name: Harness self-test (oracle patches must fix every task; no model calls)
