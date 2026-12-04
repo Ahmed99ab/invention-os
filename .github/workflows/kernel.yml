@@ -30,7 +30,7 @@ jobs:
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       KERNEL_MODE: ${{ inputs.mode || (github.event.schedule == '47 4 * * *' && 'watch,evolve' || 'watch') }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
@@ -75,7 +75,7 @@ jobs:
       passed: ${{ steps.after.outcome == 'success' && steps.guard.outcome == 'success' }}
     steps:
       - name: Trusted guard, built from main
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with: { path: trusted, persist-credentials: false }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
@@ -87,7 +87,7 @@ jobs:
       - id: base
         run: echo "ref=$(node -e "console.log(JSON.parse(require('fs').readFileSync('patch/patch.json','utf8')).base||'main')")" >> "$GITHUB_OUTPUT"
       - name: Patch base, without credentials
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with: { path: work, ref: '${{ steps.base.outputs.ref }}', persist-credentials: false }
       - run: cd work && npm ci
       - name: Tests before the patch
@@ -123,7 +123,7 @@ jobs:
     env:
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
