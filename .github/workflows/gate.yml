@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { ref: main, persist-credentials: false, fetch-depth: 0 }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with: { node-version: 22 }
       - run: npm ci && npx tsc -p .
       - name: Candidate checkout and build (its code is only ever run inside the sandbox)
