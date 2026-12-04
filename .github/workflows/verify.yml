@@ -50,7 +50,7 @@ jobs:
           body=$(jq -r '"Capabilities that were VERIFIED and no longer are:\n\n" + (.regressions | map("- **" + .id + "**: " + .from + " → " + .to + " (" + .why + ")") | join("\n")) + "\n\nRun: " + .url' verification-report.json)
           gh issue create -R "$R" --title "Capability regression $(date -u +%F): $n capability(ies)" --label capability-regression --body "$body" 2>/dev/null \
             || gh issue create -R "$R" --title "Capability regression $(date -u +%F): $n capability(ies)" --body "$body"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: verification

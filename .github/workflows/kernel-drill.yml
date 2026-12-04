@@ -100,6 +100,6 @@ jobs:
             [ "$b" = "$DRILL_BRANCH" ] && continue
             c=$(gh api "repos/$R/branches/$b" -q .commit.commit.committer.date); [ $(( $(date +%s) - $(date -d "$c" +%s) )) -gt 1209600 ] && gh api -X DELETE "repos/$R/git/refs/heads/$b" || true
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with: { name: kernel-drill-report, path: 'drill-report.md', retention-days: 90, if-no-files-found: ignore }

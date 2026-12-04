@@ -38,6 +38,6 @@ jobs:
           bash scripts/machine-auth.sh cleanup
           { echo '## Scored evaluation suite'; echo '```'; grep -E '^(FIXED|MISSED|SCORE|[0-9]+ task)' eval.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit $s
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with: { name: eval-report, path: eval-report.json, retention-days: 90, if-no-files-found: ignore }

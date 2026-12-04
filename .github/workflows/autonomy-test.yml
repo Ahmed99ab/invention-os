@@ -143,7 +143,7 @@ jobs:
             gh api -X POST "repos/$R/actions/workflows/kernel.yml/dispatches" -f ref=main -f "inputs[mode]=$mode"
             echo "Kernel started at $(date -u +%H:%M:%S) with mode $mode" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: env.PHASE == 'inject'
         with: { name: autonomy-inject, path: inject.json, retention-days: 90 }
       - name: Grade, report and restore normal scheduling
@@ -173,7 +173,7 @@ jobs:
             -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" -d @cert.json | jq -c .
           gh issue create -R "$R" --title "Verified baseline $tag" --label autonomy-test --body "All seven functional tests have valid unattended passes on ${GITHUB_SHA::7}. Tagged \`$tag\`; an encrypted backup with restore test was started. Real-time reliability stays pending until normal operation has produced enough evidence. Report run: $RUN_URL"
           echo "Certified: $tag" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always() && env.PHASE == 'report'
         with: { name: autonomy-report, path: 'autonomy-report.md', retention-days: 90, if-no-files-found: ignore }
       - name: Remove this run's service token

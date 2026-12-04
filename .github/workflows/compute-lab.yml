@@ -91,6 +91,6 @@ jobs:
         if: always()
         run: |
           { echo "## Compute lab"; echo '```'; cat evidence/sandbox-selftest.txt 2>/dev/null; grep -E "^===|pre-registered|^  v|FINAL|verdict|stopped|baselines|implementation" evidence/orchestrator.log 2>/dev/null | head -120; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with: { name: compute-evidence, path: evidence/, retention-days: 90 }

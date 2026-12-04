@@ -45,6 +45,6 @@ jobs:
           if [ "$(date -u +%u)" = 7 ] || [ "${{ github.event_name }}" = workflow_dispatch ]; then node dist/scripts/internal-research.js | tee -a evolution.log; fi
           bash scripts/machine-auth.sh cleanup
           exit $s
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with: { name: 'evolution-${{ github.run_id }}', path: 'evolution.log', retention-days: 90, if-no-files-found: ignore }

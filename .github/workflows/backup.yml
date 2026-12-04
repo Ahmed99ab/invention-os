@@ -53,7 +53,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_NEW || secrets.CLOUDFLARE_API_TOKEN }}
           ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with: { name: 'invention-engine-${{ github.run_id }}', path: 'invention-os-backup.*', retention-days: 90 }
       - name: Copy to the independent backup repository (when configured)
         env: { BACKUP_REPO_TOKEN: '${{ secrets.BACKUP_REPO_TOKEN }}', OWNER: '${{ github.repository_owner }}' }
@@ -126,6 +126,6 @@ jobs:
         run: |
           shred -u /tmp/r/db.sql /tmp/r/restore.sql 2>/dev/null || true; rm -rf /tmp/r
           cat restore-report.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with: { name: 'restore-test-${{ github.run_id }}', path: restore-report.md, retention-days: 90, if-no-files-found: ignore }
