@@ -80,7 +80,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: cd trusted && npm ci && npx tsc -p .
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: { name: kernel-patch, path: patch }
       - id: guard
         run: node trusted/dist/scripts/kernel/guard.js patch/patch.json
@@ -128,9 +128,9 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm ci && npx tsc -p .
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: { name: kernel-patch }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: { name: kernel-test-evidence }
       - name: Re-check, push a kernel/* branch, open a pull request
         env: { GITHUB_TOKEN: '${{ github.token }}' }
