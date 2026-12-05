@@ -810,7 +810,7 @@ Return {"summary": string, "next_questions":[{"question","capability"}]}.`,
     const r = await ask<{ role: Role; content: string; rationale: string } | { none: true }>(this.sup, 'supervisor', m,
       `Review how the lab is working. Using the metrics and recent decisions, propose ONE concrete change to one agent's instructions that should raise verified discoveries per model call, or {"none": true}. Do not repeat reverted or denied changes.
 Return {"role": <agent role>, "content": <one instruction sentence to add>, "rationale": string}.`,
-      { metrics: await this.store.metrics(m.id), recent_decisions: (await this.store.list<any>('decisions', 'mission_id=?', [m.id], 'rowid DESC LIMIT 40')).map(d => `${d.agent}: ${d.action} - ${d.rationale}`), previous_changes: history.map(h => ({ role: h.role, content: h.content, status: h.status, outcome: h.outcome })) });
+      { metrics: await this.store.metrics(m.id), recent_decisions: (await this.store.list<any>('decisions', 'mission_id=?', [m.id], 'created_at DESC, rowid DESC LIMIT 40')).map(d => `${d.agent}: ${d.action} - ${d.rationale}`), previous_changes: history.map(h => ({ role: h.role, content: h.content, status: h.status, outcome: h.outcome })) });
     if ('none' in r || !r.content) return;
     const ch: MethodChange = { id: uid('mch'), mission_id: m.id, role: r.role, content: r.content, rationale: r.rationale, status: 'pending', baseline: null, trial_from_cycle: null, outcome: null, created_at: now() };
     // Tiered autonomy: a short instruction that stays clear of policy, evidence and security wording starts
