@@ -6,7 +6,12 @@ const base = process.env.ENGINE_URL, token = process.env.ENGINE_TOKEN;
 if (!base || !token) { console.error('ENGINE_URL and ENGINE_TOKEN are required'); process.exit(1); }
 const h: Record<string, string> = { authorization: `Bearer ${token}`, 'content-type': 'application/json',
   ...(process.env.CF_ACCESS_CLIENT_ID ? { 'CF-Access-Client-Id': process.env.CF_ACCESS_CLIENT_ID, 'CF-Access-Client-Secret': process.env.CF_ACCESS_CLIENT_SECRET ?? '' } : {}) };
-const ready: { id: string; code: string }[] = await (await fetch(`${base}/api/experiments/ready`, { headers: h })).json();
+const response = await (await fetch(`${base}/api/experiments/ready`, { headers: h }));
+const ready = await response.json();
+if (!Array.isArray(ready)) {
+  console.error('API response is not an array');
+  process.exit(1);
+}
 console.log(`${ready.length} approved prototype(s) to run`);
 for (const ex of ready) {
   const r = await runPrototype(ex.code);
