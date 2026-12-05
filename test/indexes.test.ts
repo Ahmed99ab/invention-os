@@ -23,6 +23,11 @@ test('hot lookups use indexes, not full table scans', async () => {
     ['SELECT MIN(created_at) t FROM decisions WHERE mission_id=? AND cycle>=?', ['m', 1]],
     ["SELECT COUNT(*) AS n FROM events e JOIN missions m ON m.id = e.mission_id WHERE e.status='pending' AND e.run_after <= ? AND m.status='active'", [t]],
   ];
+  // Newest-first decision lists must read only LIMIT rows from the index, not every decision of the mission and sort.
+  for (const q of ['SELECT * FROM decisions WHERE mission_id=? ORDER BY created_at DESC, rowid DESC LIMIT 40']) {
+    const plan = (await s.db.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${q}`, ['m'])).map(r => r.detail).join(' | ');
+    assert.doesNotMatch(plan, /TEMP B-TREE FOR ORDER BY/, `${q}\n  ${plan}`);
+  }
   for (const [q, p] of hot) {
     const plan = (await s.db.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${q}`, p)).map(r => r.detail).join(' | ');
     assert.doesNotMatch(plan, /(^|\| )SCAN (costs|experiments|decisions|events|sources|claims|s|c|e)\b/, `${q}\n  ${plan}`);
