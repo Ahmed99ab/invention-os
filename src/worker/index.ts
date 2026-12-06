@@ -14,6 +14,7 @@ import { silent, telegramOwner } from '../tools/notify.js';
 import { Evolution } from '../evolution/evolution.js';
 import { PROTECTED, AUTONOMOUS_SURFACES } from '../evolution/policy.js';
 import { Security, machineAllowed, verifyAccess } from '../security/auth.js';
+import { CAP_FRACTION, LEDGER_KEY } from '../compute/router.js';
 import { LOGIN_PAGE } from '../security/login-page.js';
 import { claimLab, enqueueLab, finishLab, labCatalogue, type LabRun } from '../lab/queue.js';
 import { comparePredictions, type Observation } from '../lab/experiment.js';
@@ -297,6 +298,10 @@ export default {
     if (req.method === 'GET' && url.pathname === '/api/compute/benchmarks') return json(Object.values(await benchmarks(store)));
     if (req.method === 'GET' && url.pathname === '/api/compute/tools') return json(await tools(store));
     if (req.method === 'GET' && url.pathname === '/api/compute/acquisitions') return json(await acquisitions(engine));
+    if (req.method === 'GET' && url.pathname === '/api/compute/providers') {
+      const l = JSON.parse((await store.getSystem(LEDGER_KEY)) ?? '{"runs":[]}');
+      return json({ ledger: { month: l.month, runs: (l.runs ?? []).map(({ ticket, ...r }: any) => r) }, circleci_configured: !!env.CIRCLECI_TOKEN, cap_fraction: CAP_FRACTION });
+    }
     if (url.pathname === '/api/compute/queue') return json(await computeQueue(engine));
     if (req.method === 'GET' && (m = url.pathname.match(/^\/api\/biolab\/([\w-]+)$/))) return json(await ledger(engine, m[1]));
     if (url.pathname === '/api/experiments/ready') {
@@ -593,7 +598,7 @@ async function backgroundWork(env: Env, hourly: boolean) {
     const cands = await engine.sup.pool.candidates('engineer');
     return (['research', 'code'] as const).every(c => cands.some(m => mayReceive(m.family, c)));
   };
-  await heartbeat(store, env.GH_DISPATCH_TOKEN as string | undefined, String(env.GH_REPO ?? 'Ahmed99ab/invention-os'), fetch, hourly, aiReady).catch(e => console.log(`heartbeat: ${(e as Error).message}`));
+  await heartbeat(store, env.GH_DISPATCH_TOKEN as string | undefined, String(env.GH_REPO ?? 'Ahmed99ab/invention-os'), fetch, hourly, aiReady, { circleciToken: env.CIRCLECI_TOKEN as string | undefined, circleciProject: env.CIRCLECI_PROJECT as string | undefined }).catch(e => console.log(`heartbeat: ${(e as Error).message}`));
 }
 
 /**

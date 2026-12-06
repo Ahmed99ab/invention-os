@@ -67,7 +67,7 @@ class Bench:
         raw = open(os.path.join(self.data, "manifest.json"), "rb").read()
         self.man, self.data_sha = json.loads(raw), hashlib.sha256(raw).hexdigest()
         self.timeout = int(self.meta.get("sandbox_timeout", 1200))
-        self.staged = {s: self.mod.stage(self.man, self.data, s, os.path.join(SBX, "in", bid), os.environ.get("GITHUB_RUN_ID", "0")) for s in ("dev", "test")}
+        self.staged = {s: self.mod.stage(self.man, self.data, s, os.path.join(SBX, "in", bid), os.environ.get("GITHUB_RUN_ID") or os.environ.get("CIRCLE_BUILD_NUM", "0")) for s in ("dev", "test")}
         self.base = {"dev": self.baselines("dev"), "test": self.baselines("test")}
         json.dump(self.base, open(os.path.join(EVID, f"baselines-{bid}.json"), "w"), indent=1)
         p = self.meta["primary"]
@@ -290,7 +290,11 @@ def main():
     if not jobs:
         if plan_failed: log("planning failed and nothing is queued"); sys.exit(1)
         return
+    t0, budget = time.time(), float(os.environ.get("RUN_DEADLINE_MIN", "0") or 0)
     for job in jobs:
+        # A provider with a short job limit sets a time budget; jobs not started in time stay queued for the next run.
+        if budget and time.time() - t0 > budget * 60:
+            log(f"time budget of {budget:g} min reached; {len(jobs) - jobs.index(job)} experiment(s) wait for the next run"); break
         try: run_job(job)
         except Exception as e: log(f"  {job['id']} could not run: {type(e).__name__}: {e}")
 

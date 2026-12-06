@@ -15,7 +15,7 @@ import type { Store } from '../store/store.js';
 import { now, uid } from '../util.js';
 
 export interface SecurityEnv { ADMIN_TOKEN: string; ACCESS_TEAM_DOMAIN?: string; ACCESS_AUD?: string; OWNER_EMAIL?: string }
-export type MachineScope = 'runner' | 'ci' | 'kernel' | 'verifier';
+export type MachineScope = 'runner' | 'ci' | 'kernel' | 'verifier' | 'compute';
 export type Who = { kind: 'owner'; sessionId: string } | { kind: 'machine'; scope: MachineScope };
 
 const SESSION_COOKIE = '__Host-ie_sid';
@@ -67,9 +67,18 @@ export async function verifyPassword(pw: string, stored: string) {
 }
 
 /** Machine tokens: HMAC-SHA256(ADMIN_TOKEN, label). Derivable by the owner's CI, useless outside their scope. */
-export async function scopedToken(admin: string, scope: MachineScope) {
+export async function scopedToken(admin: string, scope: Exclude<MachineScope, 'compute'>) {
   const key = await crypto.subtle.importKey('raw', enc.encode(admin), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   return hex(await crypto.subtle.sign('HMAC', key, enc.encode(scope === 'runner' ? 'evolution-runner' : scope === 'kernel' ? 'kernel-runner' : scope === 'verifier' ? 'verification-runner' : 'ci-runner')));
+}
+
+/** Short-lived compute lab tickets (src/compute/router.ts) for runners outside GitHub: stored as a hash, expire, and
+ * give only the 'compute' scope. There is no HMAC token for that scope, so it cannot be derived from ADMIN_TOKEN. */
+export const TICKET_PREFIX = 'compute:ticket:';
+export async function ticketValid(store: Store, raw: string) {
+  if (!/^[0-9a-f]{64}$/.test(raw)) return false;
+  const t = JSON.parse((await store.getSystem(TICKET_PREFIX + await sha256hex(raw))) ?? 'null');
+  return !!t && typeof t.expires === 'string' && t.expires > new Date().toISOString();
 }
 
 /** What each machine scope may call. Everything else, including all security and policy routes, is owner-only. */
@@ -89,10 +98,16 @@ export const MACHINE_ROUTES: Record<MachineScope, { get: RegExp[]; post: RegExp[
       // Capability acquisition: get the vetted install plan, report each install and sandbox import.
       /^\/api\/compute\/acquisitions\/plan$/, /^\/api\/compute\/acquisitions\/[\w.-]+\/trial$/],
   },
+  // Compute lab runner on another provider (CircleCI): only the lab's own calls, nothing else.
+  compute: {
+    get: [/^\/api\/compute\/queue$/],
+    post: [/^\/api\/compute\/(plan|benchmarks)$/, /^\/api\/compute\/[\w-]+\/(iteration|final)$/, /^\/api\/compute\/studies\/[\w-]+\/prepared$/,
+      /^\/api\/compute\/acquisitions\/plan$/, /^\/api\/compute\/acquisitions\/[\w.-]+\/trial$/],
+  },
   // Evolution Kernel watchdog: read health, record incidents, apply the fixed repair playbook, ask for patches.
   // It cannot touch security, settings, autonomy, budgets or approvals, and cannot change missions.
   kernel: {
-    get: [/^\/api\/(state|ticker|evolution|outputs|failures|compute\/queue|compute\/tools|compute\/acquisitions|kernel\/(incidents|budget|context|autonomy-test|models|missions|eval-profile))$/, /^\/api\/biolab\/[\w-]+$/],
+    get: [/^\/api\/(state|ticker|evolution|outputs|failures|compute\/queue|compute\/tools|compute\/acquisitions|compute\/providers|kernel\/(incidents|budget|context|autonomy-test|models|missions|eval-profile))$/, /^\/api\/biolab\/[\w-]+$/],
     post: [/^\/api\/kernel\/(incidents|requeue|drill|patch|budget|weaknesses|autonomy-test|models)$/, /^\/api\/evolution\/(radar|proposals)$/, /^\/api\/tick$/],
   },
   // Capability Verification Framework grader: reads raw evidence and records the graded result, nothing else. It is a
@@ -196,6 +211,7 @@ export class Security {
     const bearer = req.headers.get('authorization')?.replace(/^Bearer /, '') ?? '';
     if (bearer.length === 64) {
       for (const scope of ['runner', 'ci', 'kernel', 'verifier'] as const) if (safeEq(bearer, await scopedToken(this.env.ADMIN_TOKEN, scope))) return { kind: 'machine', scope };
+      if (await ticketValid(this.store, bearer)) return { kind: 'machine', scope: 'compute' };
     }
     return null;
   }
