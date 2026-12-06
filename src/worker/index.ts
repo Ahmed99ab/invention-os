@@ -133,6 +133,22 @@ async function importDocument(store: Store, projectId: string, b: any, env: Env)
 }
 
 export default {
+  // An uncaught exception shows Cloudflare's bare "Error 1101" page with nothing to go on (2026-12-06). Every request
+  // is now answered: the error is logged (Workers Logs) and the owner sees which route failed and why.
+  async fetch(req: Request, env: Env): Promise<Response> {
+    try { return await worker.fetch(req, env); }
+    catch (e) {
+      const path = new URL(req.url).pathname, msg = (e as Error)?.message ?? String(e);
+      console.error(JSON.stringify({ at: new Date().toISOString(), path, method: req.method, error: msg, stack: (e as Error)?.stack?.slice(0, 1500) }));
+      const busy = /D1_|database|overloaded|rows read|limit/i.test(msg);
+      const text = busy ? 'The database is busy or over its free daily limit; please try again in a minute.' : 'Something failed while answering this request.';
+      return path.startsWith('/api/') ? json({ error: text, detail: msg.slice(0, 300) }, 503)
+        : new Response(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><body style="font:16px system-ui;padding:24px"><h1>Invention OS</h1><p>${text}</p><pre style="white-space:pre-wrap;color:#666">${msg.slice(0, 300).replace(/[<&]/g, c => c === '<' ? '&lt;' : '&amp;')}</pre><p><a href="/">Reload</a></p>`, { status: 503, headers: HTML });
+    }
+  },
+  async scheduled(c: ScheduledController, env: Env, ctx: ExecutionContext) { return worker.scheduled(c, env, ctx); },
+};
+const worker = {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     if (!env.ADMIN_TOKEN) return new Response('ADMIN_TOKEN secret is not set', { status: 500 });
