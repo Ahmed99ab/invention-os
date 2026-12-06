@@ -202,7 +202,7 @@ export default {
         gaps: await store.list('gaps', 'mission_id=?', [id], 'rowid DESC'),
         experiments: await store.experiments(id),
         approvals: await store.list('approvals', 'mission_id=?', [id], 'rowid DESC'),
-        decisions: await store.list('decisions', 'mission_id=?', [id], 'rowid DESC LIMIT 80'),
+        decisions: await store.list('decisions', 'mission_id=?', [id], 'created_at DESC, rowid DESC LIMIT 80'),
         history: await store.list('history', 'mission_id=?', [id], 'cycle DESC'),
         artifacts: await store.list('artifacts', 'mission_id=?', [id], 'rowid DESC LIMIT 30'),
         metrics: await store.metrics(id),

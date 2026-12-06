@@ -103,6 +103,7 @@ CREATE INDEX IF NOT EXISTS idx_experiments_kind ON experiments(kind, status);
 CREATE INDEX IF NOT EXISTS idx_sources_mission ON sources(mission_id);
 CREATE INDEX IF NOT EXISTS idx_gaps_mission ON gaps(mission_id, status);
 CREATE INDEX IF NOT EXISTS idx_events_mission ON events(mission_id, status);
+CREATE INDEX IF NOT EXISTS idx_events_mission_due ON events(mission_id, run_after);
 -- 2026-12-01: still 3 million rows read by 09:00 UTC. The progress check's "seed source" subquery scanned every source
 -- for every verified claim, and each fetched source was de-duplicated by scanning all sources.
 CREATE INDEX IF NOT EXISTS idx_sources_kind ON sources(kind);
