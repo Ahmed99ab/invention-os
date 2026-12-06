@@ -189,7 +189,8 @@ export class Security {
       const t = new Date().toISOString();
       const idleCut = new Date(Date.now() - SESSION_IDLE_DAYS * 864e5).toISOString();
       if (row && !row.revoked_at && row.expires_at > t && row.last_seen > idleCut) {
-        if (Date.now() - Date.parse(row.last_seen) > 10 * 60_000) await this.store.update('sessions', row.id, { last_seen: t, ip: clientInfo(req).ip });
+        // Best effort: when D1's free daily write limit is used up the owner must still be able to read the dashboard.
+        if (Date.now() - Date.parse(row.last_seen) > 10 * 60_000) await this.store.update('sessions', row.id, { last_seen: t, ip: clientInfo(req).ip }).catch(e => console.error(`session last_seen not saved: ${(e as Error).message}`));
         return { kind: 'owner', sessionId: row.id };
       }
     }
