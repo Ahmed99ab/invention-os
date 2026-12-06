@@ -136,6 +136,8 @@ export default {
   // An uncaught exception shows Cloudflare's bare "Error 1101" page with nothing to go on (2026-12-06). Every request
   // is now answered: the error is logged (Workers Logs) and the owner sees which route failed and why.
   async fetch(req: Request, env: Env): Promise<Response> {
+    // Owner pause (2026-12-06): PAUSED=1 in wrangler.toml stops all work; nothing reads or writes the database.
+    if (env.PAUSED === '1') return new Response('<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><body style="font:16px system-ui;padding:24px" dir=rtl><h1>Invention OS</h1><p>متوقف مؤقتاً بطلب المالك · Paused by the owner</p>', { status: 503, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
     try { return await worker.fetch(req, env); }
     catch (e) {
       const path = new URL(req.url).pathname, msg = (e as Error)?.message ?? String(e);
@@ -146,7 +148,7 @@ export default {
         : new Response(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><body style="font:16px system-ui;padding:24px"><h1>Invention OS</h1><p>${text}</p><pre style="white-space:pre-wrap;color:#666">${msg.slice(0, 300).replace(/[<&]/g, c => c === '<' ? '&lt;' : '&amp;')}</pre><p><a href="/">Reload</a></p>`, { status: 503, headers: HTML });
     }
   },
-  async scheduled(c: ScheduledController, env: Env, ctx: ExecutionContext) { return worker.scheduled(c, env, ctx); },
+  async scheduled(c: ScheduledController, env: Env, ctx: ExecutionContext) { if (env.PAUSED === '1') return; return worker.scheduled(c, env, ctx); },
 };
 const worker = {
   async fetch(req: Request, env: Env): Promise<Response> {
@@ -620,11 +622,14 @@ async function backgroundWork(env: Env, hourly: boolean) {
 export class Ticker {
   constructor(private state: DurableObjectState, private env: Env) {}
   async fetch(): Promise<Response> {
+    if (this.env.PAUSED === '1') { await this.state.storage.deleteAlarm(); return new Response(JSON.stringify({ paused: true }), { headers: { 'content-type': 'application/json' } }); }
     let at = await this.state.storage.getAlarm();
     if (at == null) { at = Date.now() + 30_000; await this.state.storage.setAlarm(at); }
     return new Response(JSON.stringify({ next_run: new Date(at).toISOString(), runs: (await this.state.storage.get<number>('runs')) ?? 0, last_run: (await this.state.storage.get<string>('last_run')) ?? null }), { headers: { 'content-type': 'application/json' } });
   }
   async alarm() {
+    // Owner pause: remove the alarm entirely so the scheduler stops until it is re-armed after unpausing.
+    if (this.env.PAUSED === '1') { await this.state.storage.deleteAlarm(); return; }
     // 15 minutes normally; every 5 minutes while research work is due (a small batch of research events runs in
     // between the full runs); every 3 minutes while a fast (accelerated) test window is open.
     const store = new Store(d1Adapter(this.env.DB));

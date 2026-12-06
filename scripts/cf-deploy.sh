@@ -48,6 +48,10 @@ for k in GROQ_API_KEY GEMINI_API_KEY OPENROUTER_API_KEY; do   # free AI provider
 done
 if [ -n "${PATENTSVIEW_API_KEY:-}" ]; then printf '%s' "$PATENTSVIEW_API_KEY" | $W secret put PATENTSVIEW_API_KEY >/dev/null; echo "patent search: enabled"; else echo "patent search: off (no PATENTSVIEW_API_KEY secret)"; fi
 
+if grep -q '^PAUSED = "1"' wrangler.toml; then
+  # Owner pause: the Worker answers a fixed "paused" page and its scheduler deletes its own alarm; no smoke test.
+  code=$(curl -s -o /dev/null -w '%{http_code}' "$ENGINE_URL/api/state"); echo "paused deploy: /api/state answers $code"; exit 0
+fi
 echo "== Smoke test against $ENGINE_URL"
 # A release that fails its smoke test is rolled back to the previous Worker version automatically.
 rollback() { echo "::error::smoke test failed, rolling back the Worker to the previous version"; $W rollback --message "automatic rollback: smoke test failed" -y || $W rollback --message "automatic rollback: smoke test failed"; exit 1; }

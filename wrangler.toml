@@ -27,3 +27,7 @@ binding = "AI"
 # Workers Logs (free plan): keeps exceptions and console output so failures can be diagnosed.
 [observability]
 enabled = true
+
+# Owner pause (2026-12-06): "1" stops the scheduler and all database use. Set to "0" and deploy to resume.
+[vars]
+PAUSED = "1"

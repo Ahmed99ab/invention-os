@@ -9,6 +9,7 @@ import type { Role } from '../engine/supervisor.js';
 
 export interface Env {
   DB: D1Database;
+  PAUSED?: string;   // "1": owner pause, all work stopped
   TICKER?: DurableObjectNamespace;
   AI?: Ai;
   ADMIN_TOKEN: string;
